@@ -1,0 +1,48 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: h5test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/h5test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/h5dev
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @h5/games build
+      - run: pnpm -r typecheck
+      - run: pnpm --filter @h5/games-core test
+      - run: pnpm --filter @h5/sdk test
+      - run: pnpm --filter @h5/api test
+      - run: pnpm audit --prod --audit-level high || true
+      - name: Start stack
+        run: |
+          PGPASSWORD=postgres createdb -h localhost -U postgres h5dev
+          DEV_ADMIN_EMAIL=admin@example.test DEV_ADMIN_PASSWORD='dev admin password' pnpm db:seed
+          nohup pnpm --filter @h5/api start > api.log 2>&1 &
+          sleep 5
+          pnpm --filter @h5/web build
+          nohup pnpm --filter @h5/web start > web.log 2>&1 &
+          sleep 5
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+        env: { PW_CHANNEL: chromium }
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: |
+            *.log
+            test-results

@@ -1,0 +1,25 @@
+{
+  "name": "@h5/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "echo \"web is covered by Playwright E2E (pnpm test:e2e)\""
+  },
+  "dependencies": {
+    "@h5/sdk": "workspace:*",
+    "next": "^16.5.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0"
+  }
+}

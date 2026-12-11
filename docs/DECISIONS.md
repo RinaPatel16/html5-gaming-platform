@@ -1,0 +1,33 @@
+# Architecture & product decisions (ADRs)
+
+Each decision is reversible unless stated. Format: context → decision → consequences → status.
+
+## ADR-001 Modular monolith, TypeScript end to end (2026-12-11)
+Context: charter §28 prefers a modular monolith and TypeScript stack. Decision: one Express 5 API with route modules per domain (auth, games, play, me, admin), Next.js portal, shared packages. Consequences: simple ops; boundaries enforced by folders, not services. Status: accepted.
+
+## ADR-002 PostgreSQL instead of MongoDB (2026-12-11)
+Context: charter §28 *prefers* MongoDB. The core of this product is a money-like reward ledger, idempotent score submission, per-day uniqueness rules and ranked queries. MongoDB was also not installable in the build environment (image registries blocked), so it could not be tested here. Decision: PostgreSQL 16 with JSONB for flexible fields (controls, replays, stats, config), `pg_trgm` for typo-tolerant search, generated `tsvector` for full-text. Consequences: ACID transactions and unique partial indexes give tested guarantees (concurrent duplicate submissions reward exactly once; one ranked daily attempt). Alternative kept open: the data layer is plain SQL in route/service modules; a Mongo adapter would need replacing those queries. Status: accepted; owner may overrule.
+
+## ADR-003 Games on an isolated origin, sandboxed iframe (2026-12-11)
+Decision: games are served from `GAMES_ORIGIN` (dev: :4100) with CSP `frame-ancestors <portal>`, `connect-src 'self'`; the portal embeds them with `sandbox="allow-scripts allow-same-origin allow-pointer-lock"` (same-origin refers to the games origin, needed for game-local storage). Production: a separate registrable domain with per-game subdomains (SEC-008) so third-party games cannot share storage. Session cookie is httpOnly; CORS allows only the portal origin; writes need a custom header. Status: accepted.
+
+## ADR-004 Server-chosen seeds + replay verification for leaderboards (2026-12-11)
+Decision: every run starts with `POST /game-sessions` (server picks the seed). Deterministic games submit a replay that the server re-simulates using the same `@h5/games-core` code; non-deterministic games are plausibility-checked (bounds, timing, minimum durations). Rejections are stored with an internal reason and shown neutrally. Consequences: strong integrity for 3 of 5 originals; third-party games default to `unverified` (personal only). Status: accepted.
+
+## ADR-005 Guests are real users (2026-12-11)
+Decision: guest play creates a `users` row (`kind='guest'`) with an httpOnly session. Registering upgrades the same row (keeps progress); logging in offers merge-or-discard. Status: accepted.
+
+## ADR-006 In-memory rate limiting for now (2026-12-11)
+Decision: fixed-window in-process limiter. Must move to Redis before running more than one API instance (FND-015). Status: accepted, tracked as tech debt.
+
+## ADR-007 Plain CSS design tokens instead of Tailwind (2026-12-11)
+Context: charter suggests Tailwind plus an original design system. Decision: CSS custom-property tokens and a small component stylesheet. Rationale: fewer dependencies, smaller CSS, easy theming (dark, Lite Mode, large text). Revisit if the component count grows. Status: accepted.
+
+## ADR-008 Admin console inside the portal for the first slice (2026-12-11)
+Context: charter §26 wants a separate secured admin app. Decision: ship `/admin` (noindex, API-enforced RBAC, audit log) now; split into `apps/admin` on its own origin with MFA before production (FND-016, ADM-007). Status: temporary.
+
+## ADR-009 Working brand name "Joyloop" (2026-12-11)
+Placeholder only, configurable via `NEXT_PUBLIC_BRAND_NAME`. Trademark/domain checks are pending (BUS-001). Status: provisional.
+
+## ADR-010 Progress metric (2026-12-11)
+Owner asked for % complete at each phase. Decision: % = requirements with status `Tested` ÷ all non-excluded requirements in `docs/requirements/REQUIREMENTS.csv`, reported overall and per phase by `scripts/req-stats.mjs`. It is a count, not effort-weighted: small P0 items and large P3 items count the same, so early percentages run ahead of remaining effort. Status: accepted.

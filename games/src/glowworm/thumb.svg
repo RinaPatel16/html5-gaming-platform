@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Glowworm">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#1c2a52"/><stop offset="1" stop-color="#070b18"/></radialGradient>
+    <filter id="g" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <g filter="url(#g)">
+    <rect x="70" y="170" width="34" height="34" rx="10" fill="#3fbf4a"/>
+    <rect x="106" y="170" width="34" height="34" rx="10" fill="#52d05a"/>
+    <rect x="142" y="170" width="34" height="34" rx="10" fill="#66dd66"/>
+    <rect x="142" y="134" width="34" height="34" rx="10" fill="#7be872"/>
+    <rect x="178" y="134" width="34" height="34" rx="10" fill="#8ff27c"/>
+    <rect x="214" y="134" width="38" height="38" rx="12" fill="#b4ff9a"/>
+    <circle cx="300" cy="153" r="14" fill="#ffd166"/>
+    <path d="M318 82l5 12 13 1-10 8 3 13-11-7-11 7 3-13-10-8 13-1z" fill="#7cf3ff"/>
+  </g>
+  <circle cx="242" cy="146" r="4" fill="#0b1020"/><circle cx="242" cy="161" r="4" fill="#0b1020"/>
+  <text x="200" y="262" text-anchor="middle" font-family="system-ui,sans-serif" font-size="40" font-weight="800" fill="#f4f1ff">Glowworm</text>
+</svg>

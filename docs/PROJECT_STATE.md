@@ -1,0 +1,39 @@
+# Project state
+
+Last updated: 2026-12-11 (end of Phase 1 / first Phase 2 slice)
+
+## Progress (count-based, see ADR-010)
+**Overall: 31.5% complete** (117 of 372 requirements tested; 47 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
+
+| Phase | Requirements | Tested | Implemented (untested) | % complete |
+|---|---|---|---|---|
+| 0 | 18 | 0 | 14 | 0% |
+| 1 | 14 | 12 | 2 | 85.7% |
+| 2 | 143 | 103 | 31 | 72% |
+| 3 | 66 | 1 | 0 | 1.5% |
+| 4 | 49 | 0 | 0 | 0% |
+| 5 | 19 | 1 | 0 | 5.3% |
+| 6 | 33 | 0 | 0 | 0% |
+| 7 | 17 | 0 | 0 | 0% |
+| 8 | 13 | 0 | 0 | 0% |
+
+| Priority | Requirements | Tested | % complete |
+|---|---|---|---|
+| P0 | 165 | 115 | 69.7% |
+| P1 | 72 | 2 | 2.8% |
+| P2 | 91 | 0 | 0% |
+| P3 | 40 | 0 | 0% |
+| P4 | 4 | 0 | 0% |
+
+% = requirements with status **Tested** ÷ all non-excluded requirements in `docs/requirements/REQUIREMENTS.csv`. Regenerate with `pnpm req:stats --md`.
+
+## What works today (locally verified)
+- Portal (Next.js): home with Smart Play chips and rails, catalogue with filters, search + autocomplete, 37 categories, A–Z directory, Surprise me, game pages with JSON-LD, daily hub with Passport and archive, leaderboards, profile (favourites, recents, history, saves, export, delete), login/register with guest upgrade, admin (games, reports, flags, audit), info pages, sitemap/robots/manifest, preferences (theme, lite, reduced motion, large text, mute).
+- Five original games (Glowworm, Pair Bloom, Sprint Sums, Reflex Lab, Prism Breaker), sandboxed on an isolated origin with strict CSP, talking through SDK protocol v1.
+- API (Express + Postgres): guest/real accounts, sessions, CSRF guard, rate limits, server-chosen seeds, replay/plausibility verification, idempotent XP/achievement ledger, daily ranked attempt, leaderboards, saves with optimistic versioning, reports, feature flags, audit log, OpenAPI.
+
+## Blocked / needs owner
+See KNOWN_ISSUES.md §Owner decisions.
+
+## Next
+Phase 2 remainder: cloud-save bridge in games, Challenge Links, password reset (needs email provider approval), cross-browser E2E (Firefox/WebKit), first green CI run, independent review.

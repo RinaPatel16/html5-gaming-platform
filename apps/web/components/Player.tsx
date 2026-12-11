@@ -1,0 +1,270 @@
+'use client';
+/**
+ * Universal game player (charter §10). The game runs in a sandboxed iframe on a separate origin.
+ * All communication goes through the validated HostBridge; scores are sent to the API, which
+ * verifies them before anything is ranked or rewarded.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { HostBridge, type InspectorEntry } from '@h5/sdk/host';
+import type { GameMessage, PayloadMap, PlayMode } from '@h5/sdk/protocol';
+import { api, ensureUser, refreshMe } from '@/lib/client-api';
+import { SITE_URL } from '@/lib/config';
+import { readPrefs } from './PrefsMenu';
+
+type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
+interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string }
+interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string }
+
+const LOAD_TIMEOUT_MS = 15_000;
+
+export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked' }: {
+  slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode;
+}) {
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const bridgeRef = useRef<HostBridge | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  const loadedRef = useRef(false);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [mode, setMode] = useState<PlayMode>(initialMode);
+  const [session, setSession] = useState<Session | null>(null);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [liveScore, setLiveScore] = useState<number | null>(null);
+  const [log, setLog] = useState<InspectorEntry[]>([]);
+  const [inspector, setInspector] = useState(false);
+  const [declared, setDeclared] = useState<string[] | null>(null);
+
+  useEffect(() => { setInspector(new URLSearchParams(location.search).has('inspector')); setMuted(readPrefs().muted); }, []);
+
+  const startSession = useCallback(async (m: PlayMode): Promise<Session> => {
+    await ensureUser();
+    const s = await api<Session>('/game-sessions', { method: 'POST', body: { gameSlug: slug, mode: m } });
+    sessionRef.current = s;
+    setSession(s);
+    return s;
+  }, [slug]);
+
+  const onEvent = useCallback(async (msg: GameMessage) => {
+    switch (msg.type) {
+      case 'GAME_READY': setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); setPhase('ready'); break;
+      case 'GAME_START': setPhase('playing'); setLiveScore(0); break;
+      case 'GAME_SCORE_UPDATE': setLiveScore((msg.payload as PayloadMap['GAME_SCORE_UPDATE']).score); break;
+      case 'GAME_ERROR': {
+        const p = msg.payload as PayloadMap['GAME_ERROR'];
+        if (p.fatal) { setError(`The game reported a problem (${p.code}).`); setPhase('error'); }
+        break;
+      }
+      case 'GAME_OVER': {
+        const p = msg.payload as PayloadMap['GAME_OVER'];
+        const s = sessionRef.current;
+        if (!s) return;
+        setPhase('submitting');
+        try {
+          const v = await api<Verdict>(`/game-sessions/${s.sessionId}/finish`, { method: 'POST', body: { score: p.score, durationMs: p.durationMs, replay: p.replay, assisted: p.assisted } });
+          setVerdict(v);
+          refreshMe();
+          window.dispatchEvent(new CustomEvent('h5:score', { detail: { slug } }));
+        } catch (e) {
+          setVerdict({ status: 'rejected', integrity: 'unverified', xpAwarded: 0, achievements: [], message: (e as Error).message });
+        }
+        setPhase('result');
+        break;
+      }
+    }
+  }, [slug]);
+
+  // Create the bridge once the iframe exists.
+  useEffect(() => {
+    if (phase === 'idle') return;
+    if (bridgeRef.current) return;
+    bridgeRef.current = new HostBridge({
+      frame: () => frameRef.current?.contentWindow ?? null,
+      gamesOrigin,
+      onEvent: (m) => { void onEvent(m); },
+      onInspect: (e) => setLog((l) => [...l.slice(-199), e]),
+    });
+    return () => { bridgeRef.current?.destroy(); bridgeRef.current = null; };
+  }, [phase === 'idle', gamesOrigin, onEvent]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load timeout with retry (charter §10).
+  useEffect(() => {
+    if (phase !== 'loading') return;
+    const t = setTimeout(() => { setError('The game is taking too long to load.'); setPhase('error'); }, LOAD_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [phase]);
+
+  // Warn before leaving mid-run.
+  useEffect(() => {
+    if (phase !== 'playing') return;
+    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', h);
+    return () => window.removeEventListener('beforeunload', h);
+  }, [phase]);
+
+  function sendInit(s: Session) {
+    const prefs = readPrefs();
+    const reducedMotion = prefs.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en' });
+  }
+
+  async function play(m: PlayMode = mode) {
+    setError(null); setVerdict(null); setLiveScore(null);
+    setPhase(loadedRef.current ? 'starting' : 'loading');
+    try {
+      const s = await startSession(m);
+      if (loadedRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed }); setPhase('ready'); }
+      // otherwise HOST_INIT is sent from the iframe onLoad handler
+    } catch (e) {
+      setError((e as Error).message);
+      setPhase('error');
+    }
+  }
+
+  function onFrameLoad() {
+    loadedRef.current = true;
+    const s = sessionRef.current;
+    if (s) sendInit(s);
+  }
+
+  function retry() {
+    loadedRef.current = false;
+    setDeclared(null);
+    if (frameRef.current) frameRef.current.src = frameSrc();
+    void play();
+  }
+
+  function toggleMute() {
+    const m = !muted;
+    setMuted(m);
+    bridgeRef.current?.send('HOST_SETTINGS', { muted: m });
+  }
+
+  async function fullscreen() {
+    const el = wrapRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) await document.exitFullscreen();
+    else await el.requestFullscreen?.().catch(() => undefined);
+    // Some games lock orientation better in fullscreen on mobile.
+    const o = (screen as unknown as { orientation?: { lock?: (o: string) => Promise<void> } }).orientation;
+    if (document.fullscreenElement && orientation !== 'any') await o?.lock?.(orientation).catch(() => undefined);
+    frameRef.current?.focus();
+  }
+
+  const frameSrc = () => `${entryUrl}?host=${encodeURIComponent(location.origin)}`;
+  const canDaily = capabilities.includes('daily');
+  const shareText = verdict?.score !== undefined ? `I scored ${verdict.score} in ${title}. Can you beat it?` : '';
+
+  return (
+    <div>
+      <div ref={wrapRef} className={`player ${orientation === 'portrait' ? 'portrait' : ''}`}>
+        {phase !== 'idle' && (
+          <iframe
+            ref={frameRef}
+            title={`${title} game`}
+            src={typeof window !== 'undefined' ? frameSrc() : undefined}
+            onLoad={onFrameLoad}
+            sandbox="allow-scripts allow-same-origin allow-pointer-lock"
+            allow="fullscreen; autoplay; gamepad"
+            referrerPolicy="no-referrer"
+            loading="eager"
+          />
+        )}
+        {phase === 'idle' && (
+          <div className="player-overlay">
+            <h2 style={{ margin: 0 }}>{title}</h2>
+            <div className="row" style={{ justifyContent: 'center' }} role="group" aria-label="Play mode">
+              <button className={`chip ${mode === 'ranked' ? 'active' : ''}`} aria-pressed={mode === 'ranked'} onClick={() => setMode('ranked')}>Ranked</button>
+              {canDaily && <button className={`chip ${mode === 'daily' ? 'active' : ''}`} aria-pressed={mode === 'daily'} onClick={() => setMode('daily')}>Daily challenge</button>}
+              <button className={`chip ${mode === 'practice' ? 'active' : ''}`} aria-pressed={mode === 'practice'} onClick={() => setMode('practice')}>Practice</button>
+            </div>
+            <button className="btn" style={{ background: 'var(--accent)', color: '#1a1330', fontSize: '1.2rem', padding: '14px 32px' }} onClick={() => play()}>▶ Play now</button>
+            <p className="small" style={{ opacity: 0.8, margin: 0 }}>No sign-up needed. Your progress is saved as a guest on this device.</p>
+          </div>
+        )}
+        {(phase === 'loading' || phase === 'starting') && (
+          <div className="player-overlay" aria-live="polite">
+            <p>Loading {title}…</p>
+            <div className="progress" role="progressbar" aria-label="Loading"><i style={{ width: phase === 'starting' ? '70%' : '35%' }} /></div>
+          </div>
+        )}
+        {phase === 'submitting' && <div className="player-overlay" aria-live="polite"><p>Checking your result…</p></div>}
+        {phase === 'result' && verdict && (
+          <div className="player-overlay" aria-live="polite">
+            <div className="result">
+              {verdict.status === 'finished' ? (
+                <>
+                  <span className={`badge ${verdict.integrity === 'verified' ? 'verified' : ''}`}>{verdict.integrity === 'verified' ? '✓ Verified score' : verdict.integrity === 'plausible' ? 'Checked score' : 'Personal score'}</span>
+                  <div className="score">{verdict.score}</div>
+                  <p style={{ margin: 0 }}>
+                    {session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.' : 'Counted for the leaderboard.'}
+                    {verdict.personalBest !== undefined && <> Personal best: <b>{verdict.personalBest}</b>.</>}
+                  </p>
+                  {verdict.xpAwarded > 0 && <p style={{ margin: 0 }}>+{verdict.xpAwarded} XP</p>}
+                  {verdict.achievements.map((a) => <p key={a.id} style={{ margin: 0 }}>🏅 Achievement unlocked: <b>{a.name}</b></p>)}
+                </>
+              ) : (
+                <>
+                  <h2 style={{ margin: 0 }}>Result not counted</h2>
+                  <p style={{ maxWidth: 360 }}>{verdict.message ?? 'This score could not be confirmed, so it was not added to leaderboards.'} If you think this is wrong, use “Report a problem” below.</p>
+                </>
+              )}
+              <div className="row" style={{ justifyContent: 'center' }}>
+                <button className="btn" style={{ background: 'var(--accent)', color: '#1a1330' }} onClick={() => play(session?.mode === 'daily' ? 'practice' : mode)}>Play again</button>
+                {shareText && <ShareButton text={shareText} url={`${SITE_URL}/game/${slug}`} />}
+              </div>
+            </div>
+          </div>
+        )}
+        {phase === 'error' && (
+          <div className="player-overlay" role="alert">
+            <h2 style={{ margin: 0 }}>Something went wrong</h2>
+            <p>{error}</p>
+            <div className="row" style={{ justifyContent: 'center' }}>
+              <button className="btn" onClick={retry}>Try again</button>
+              <a className="btn secondary" href="/surprise">Play something else</a>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="player-bar">
+        <div className="row small">
+          {session && <span className="chip">{session.mode === 'daily' ? `Daily · ${session.dailyDate}` : session.mode === 'ranked' ? 'Ranked' : 'Practice'}</span>}
+          {liveScore !== null && phase === 'playing' && <span className="chip" aria-live="off">Score {liveScore}</span>}
+          {session?.note && <span className="muted">{session.note}</span>}
+        </div>
+        <div className="row">
+          <button className="icon-btn" onClick={toggleMute} aria-label={muted ? 'Unmute game' : 'Mute game'} aria-pressed={muted} disabled={phase === 'idle'}>{muted ? '🔇' : '🔊'}</button>
+          {phase !== 'idle' && declared?.includes('pause') && <button className="icon-btn" aria-label="Pause game" onClick={() => bridgeRef.current?.send('HOST_PAUSE', {})}>⏸</button>}
+          <button className="icon-btn" onClick={fullscreen} aria-label="Fullscreen" disabled={phase === 'idle'}>⛶</button>
+          {phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; }}>Change mode</button>}
+        </div>
+      </div>
+
+      {inspector && (
+        <details open className="card" style={{ padding: 12 }}>
+          <summary><b>SDK inspector</b> <span className="small muted">({log.length} events, {bridgeRef.current?.rejected.count ?? 0} rejected)</span></summary>
+          <p className="small muted">Declared capabilities: {declared?.join(', ') ?? '–'}</p>
+          <div className="inspector" role="log">
+            {log.map((e, i) => (
+              <div key={i} className={e.ok ? '' : 'bad'}>{new Date(e.at).toISOString().slice(11, 23)} {e.direction === 'in' ? '←' : '→'} {e.type} {e.error ? `✗ ${e.error}` : JSON.stringify(e.payload)?.slice(0, 140)}</div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ShareButton({ text, url }: { text: string; url: string }) {
+  const [copied, setCopied] = useState(false);
+  async function share() {
+    if (navigator.share) { await navigator.share({ title: text, text, url }).catch(() => undefined); return; }
+    await navigator.clipboard?.writeText(`${text} ${url}`);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+  return <button className="btn secondary" style={{ background: '#ffffff2a', color: '#fff' }} onClick={share}>{copied ? 'Link copied' : 'Challenge a friend'}</button>;
+}

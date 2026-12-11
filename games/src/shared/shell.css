@@ -1,0 +1,21 @@
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;color:#f4f1ff;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+#app{position:relative;width:100%;height:100%;display:flex;align-items:center;justify-content:center}
+canvas{display:block;image-rendering:auto;outline:none}
+canvas:focus-visible{box-shadow:0 0 0 3px #ffd166}
+.hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;pointer-events:none;font-weight:700;text-shadow:0 1px 2px #000a;z-index:2}
+.hud .pill{background:#0008;border-radius:999px;padding:4px 12px;font-variant-numeric:tabular-nums}
+.hud button{pointer-events:auto}
+.btn{appearance:none;border:0;border-radius:12px;padding:12px 22px;font:700 17px system-ui,sans-serif;background:#ffd166;color:#1b1035;cursor:pointer;min-height:44px;min-width:44px}
+.btn:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.btn.secondary{background:#ffffff1f;color:#fff}
+.btn.icon{padding:8px 12px;background:#0008;color:#fff;font-size:15px}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#06061acc;text-align:center;padding:24px;z-index:5}
+.overlay[hidden]{display:none}
+.overlay h1{font-size:clamp(26px,6vw,40px);letter-spacing:.5px}
+.overlay p{max-width:34ch;opacity:.9}
+.overlay .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.overlay .big{font-size:clamp(34px,9vw,56px);font-weight:800;font-variant-numeric:tabular-nums}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:#ffffff26;text-transform:uppercase;letter-spacing:.6px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

@@ -1,0 +1,74 @@
+'use client';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { api, getMe, refreshMe, ApiError } from '@/lib/client-api';
+import type { User } from '@/lib/types';
+
+export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
+  const router = useRouter();
+  const [me, setMe] = useState<User | null>(null);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('');
+  const [guestProgress, setGuestProgress] = useState<'merge' | 'discard'>('merge');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  useEffect(() => { getMe().then(setMe); }, []);
+  const isGuest = me?.kind === 'guest';
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true); setError(null); setFieldErrors({});
+    try {
+      if (mode === 'register') await api('/auth/register', { method: 'POST', body: { email, password, username } });
+      else await api('/auth/login', { method: 'POST', body: { email, password, guestProgress } });
+      refreshMe();
+      router.push('/profile');
+    } catch (x) {
+      const err = x as ApiError;
+      if (Array.isArray(err.details)) setFieldErrors(Object.fromEntries((err.details as { path: string; message: string }[]).map((d) => [d.path, d.message])));
+      setError(err.message);
+    } finally { setBusy(false); }
+  }
+
+  if (me?.kind === 'player') return <div className="notice">You&apos;re signed in as <b>{me.displayName}</b>. <Link href="/profile">Go to your profile</Link>.</div>;
+  return (
+    <form onSubmit={submit} className="card" style={{ maxWidth: 440 }} noValidate>
+      <h1>{mode === 'login' ? 'Sign in' : 'Create your account'}</h1>
+      {mode === 'register' && isGuest && <p className="notice">Your guest progress (scores, XP, favourites) will be kept.</p>}
+      <div className="field">
+        <label htmlFor="email">Email</label>
+        <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!fieldErrors.email} aria-describedby={fieldErrors.email ? 'email-err' : undefined} />
+        {fieldErrors.email && <span id="email-err" className="error-text small">{fieldErrors.email}</span>}
+      </div>
+      {mode === 'register' && (
+        <div className="field">
+          <label htmlFor="username">Username</label>
+          <input id="username" autoComplete="username" required pattern="[A-Za-z0-9_]{3,20}" value={username} onChange={(e) => setUsername(e.target.value)} aria-describedby="username-hint" aria-invalid={!!fieldErrors.username} />
+          <span id="username-hint" className="hint">3–20 letters, numbers or underscores. Shown on leaderboards.</span>
+          {fieldErrors.username && <span className="error-text small">{fieldErrors.username}</span>}
+        </div>
+      )}
+      <div className="field">
+        <label htmlFor="password">Password</label>
+        <input id="password" type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} required minLength={mode === 'register' ? 10 : 1} value={password} onChange={(e) => setPassword(e.target.value)} aria-describedby={mode === 'register' ? 'pw-hint' : undefined} aria-invalid={!!fieldErrors.password} />
+        {mode === 'register' && <span id="pw-hint" className="hint">At least 10 characters. A short phrase works well.</span>}
+        {fieldErrors.password && <span className="error-text small">{fieldErrors.password}</span>}
+      </div>
+      {mode === 'login' && isGuest && (
+        <fieldset className="field" style={{ border: 0, padding: 0 }}>
+          <legend style={{ fontWeight: 600 }}>Progress you made as a guest on this device</legend>
+          <label style={{ fontWeight: 400 }}><input type="radio" name="gp" checked={guestProgress === 'merge'} onChange={() => setGuestProgress('merge')} style={{ minHeight: 0 }} /> Add it to my account</label>
+          <label style={{ fontWeight: 400 }}><input type="radio" name="gp" checked={guestProgress === 'discard'} onChange={() => setGuestProgress('discard')} style={{ minHeight: 0 }} /> Leave it behind</label>
+        </fieldset>
+      )}
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="btn" disabled={busy} style={{ width: '100%' }}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
+      <p className="small muted" style={{ marginTop: 12 }}>
+        {mode === 'login' ? <>New here? <Link href="/register">Create an account</Link>. Password resets arrive with email delivery (planned).</> : <>Already have an account? <Link href="/login">Sign in</Link>. By creating an account you agree to the <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy notice</Link>.</>}
+      </p>
+    </form>
+  );
+}

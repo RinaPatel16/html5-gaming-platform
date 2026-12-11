@@ -1,0 +1,61 @@
+name,url,category,status,access_result,confidence,notes
+CrazyGames,https://www.crazygames.com/,consumer benchmark,active,fetched (homepage + game page + docs.crazygames.com),High,Curl blocked (403) by proxy; WebFetch worked. Developer docs fetched.
+Poki,https://poki.com/,consumer benchmark,active,fetched (homepage + game page + developers.poki.com),High,Dev landing page omits revenue share/SDK details.
+Y8,https://www.y8.com/,consumer benchmark,active,fetched (homepage + developer.y8.com + docs.y8.com),High,50% ad revenue share documented.
+Friv,https://www.friv.com/,consumer benchmark,active,fetched (homepage + help page),Medium,Loaded fine this time; homepage shows outbound promo pop-up for another site.
+Lagged,https://lagged.com/,consumer benchmark,active,fetched (homepage + lagged.dev),High,Game page not fetched.
+Kizi,https://kizi.com/,consumer benchmark,active,fetched (homepage),Medium,Developer docs not fetched.
+Agame,https://www.agame.com/,consumer benchmark,active,fetched (homepage),Medium,Owned by Spil Games (Azerion group per footer copyright); loaded fine this time.
+GamesGames,https://www.gamesgames.com/,consumer benchmark,active,fetched (homepage),Medium,Spil Games sister site; loaded fine this time.
+Coolmath Games,https://www.coolmathgames.com/,consumer benchmark,active,fetched (homepage + review policy page),High,Subscription price only from third-party aggregator (Low).
+Armor Games,https://armorgames.com/,consumer benchmark,active (per Wikipedia),blocked (WebFetch client_error); search-only,Low,Evidence from Wikipedia and search result URLs only.
+Kongregate,https://www.kongregate.com/,consumer benchmark,active,fetched (homepage),Medium,2020 press: submissions frozen and forums/chat closed; 2026 homepage shows Become a Developer - current submission status Not verified.
+Newgrounds,https://www.newgrounds.com/games,consumer benchmark,active,blocked (WebFetch client_error on /games); wiki pages fetched,Medium,Evidence from newgrounds.com/wiki pages.
+itch.io,https://itch.io/games/html5,consumer benchmark,active,fetched (HTML5 browse page),High,Creator storefront/marketplace model.
+Arkadium,https://www.arkadium.com/,consumer benchmark,active,fetched (homepage + Plus blog),High,Arkadium Plus subscription; B2B powering media sites.
+Addicting Games,https://www.addictinggames.com/,consumer benchmark,active,fetched (homepage + 2020 Destructoid article),High,Game Pass subscription (2020) current status Not verified.
+Play123,https://www.play123.com/,consumer benchmark,active,fetched (homepage),Medium,PlayBuddy AI guide observed.
+HTML5Games,https://html5games.com/,consumer benchmark,active,fetched (homepage),Medium,Powered by Famobi; doubles as B2B showcase.
+Gameflare,https://www.gameflare.com/,consumer benchmark,active,fetched (homepage),Medium,Comments and % ratings observed.
+SilverGames,https://www.silvergames.com/,consumer benchmark,active,fetched (homepage),Medium,Has Casino/Slots categories - differs from our no-real-money stance.
+247 Games,https://www.247games.com/,consumer benchmark,active,fetched (homepage),Medium,Classic card/board/puzzle focus; apps.
+GameDistribution,https://gamedistribution.com/,distribution,active,fetched,Medium,Owned by Azerion; white label + licensed content + direct integration.
+GamePix,https://www.gamepix.com/,distribution,active,fetched (homepage + partners page),Medium,Free account adds cloud save and favorites.
+GameMonetize,https://gamemonetize.com/,distribution,active,fetched,Medium,Self-reported catalog 38884 games; RSS builder; embeds.
+Famobi,https://famobi.com/,distribution,active,fetched,Medium,Licensing; branded games; partner placements listed.
+GameSnacks,https://gamesnacks.com/,distribution,active,fetched,Medium,Google service; uses AdSense.
+Playgama,https://playgama.com/,distribution,active,fetched,Medium,Playgama Bridge open-source multi-platform SDK.
+SOFTGAMES,https://softgames.com/,distribution,active,fetched,Medium,Now instant-games operator (Facebook Instant focus); acquisitions in 2026.
+CoolGames,https://www.coolgames.com/,distribution,active,fetched,Medium,Acquired by Keesing Media Group (2023).
+MarketJS,https://www.marketjs.com/,distribution,active,fetched,High,HTML5 game licensing tiers USD 999-15999; white-label portals.
+Playtouch,https://playtouch.net/,distribution,active,fetched,Medium,400+ proprietary games; telco/VAS portals; in-car gaming.
+GDevelop,https://gdevelop.io/,creation/development,active,fetched,High,No-code open-source; AI tutor; gd.games.
+Construct 3,https://www.construct.net/en,creation/development,active,fetched,High,Browser-based editor; free online arcade; asset store; education.
+Unity,https://unity.com/,creation/development,active,fetched,Medium,Homepage did not detail web export; Unity 6.7 LTS referenced.
+Godot,https://godotengine.org/,creation/development,active,fetched,High,Godot 4.8 released 10 Dec 2026 per page.
+Phaser,https://phaser.io/,creation/development,active,fetched (stored copy appears dated 2024),Medium,Cached copy shows v3.85; current version Not verified.
+PixiJS,https://pixijs.com/,creation/development,active,fetched,High,v8.23.0; WebGPU/WebGL.
+PlayCanvas,https://playcanvas.com/,creation/development,active,fetched,High,MIT open source; free hosting.
+Defold,https://defold.com/,creation/development,active,fetched,High,Free; Poki listed as target platform.
+Cocos Creator,https://www.cocos.com/en,creation/development,active,fetched,Low,Page gave little detail on web export.
+Babylon.js,https://www.babylonjs.com/,creation/development,active,fetched,High,Babylon.js 9.0; WebGPU.
+Yandex Games,https://yandex.com/games/,social/instant,active,fetched,Medium,~24 languages; developer program page not opened.
+FRVR,https://frvr.com/,social/instant,active,fetched,Medium,Browser portal plus apps; AI creation not observed.
+GAMEE,https://www.gamee.com/,social/instant,active (pivoted to Web3),fetched (stored copy date unknown),Low,Page focuses on GMEE token/Web3 ad network.
+YouTube Playables,https://developers.google.com/youtube/gaming/playables,social/instant,active,fetched (developer docs),High,Early access via interest form; SDK + certification.
+Facebook Instant Games,https://developers.facebook.com/documentation/games,social/instant,active (Web Games sunset 2026-09-30),fetched (Meta developer blog),High,Zero Permissions Instant Games now required.
+Telegram Gaming Platform,https://core.telegram.org/bots/games,social/instant,active,fetched (developer docs),High,HTML5 games via bots; per-chat high scores.
+Discord Activities,https://discord.com/build/embedded-app-sdk,social/instant,active,fetched,Medium,Embedded App SDK; integrated payments.
+Microsoft Casual Games (MSN Games / The Zone),https://zone.msn.com/,social/instant,active (replaces msn.com/play which blocked fetch),blocked (robots_disallowed on msn.com/play); search-only,Low,Search results show zone.msn.com titled Microsoft Casual Games - The Zone.
+AirConsole,https://www.airconsole.com/,social/instant,active,fetched (minimal device-test page),Low,Only metadata visible: phones as gamepads; 130+ multiplayer games.
+Roblox,https://create.roblox.com/docs/production/earning-on-roblox,social/instant,active,fetched (creator docs),High,DevEx; creator rewards; subscriptions; rewarded video.
+CodeCanyon (Envato),https://codecanyon.net/category/html5/games,marketplace/developer platform,active,fetched,High,9300+ HTML5 game source items; hand-reviewed.
+GameDev Market,https://www.gamedevmarket.net/,marketplace/developer platform,active,fetched,Medium,36000+ assets; manual review; Pro subscription.
+Unity Asset Store,https://assetstore.unity.com/,marketplace/developer platform,active,fetched,High,Publisher portal; ratings; sales.
+GitHub (html5-game topic),https://github.com/topics/html5-game,marketplace/developer platform,active,fetched (stored copy Nov 2026),Medium,3422 public repos tagged html5-game.
+Kenney,https://kenney.nl/assets,marketplace/developer platform,active,fetched,Medium,CC0 assets; used instead of itch.io asset side to avoid double counting itch.io.
+Gamezop Business,https://business.gamezop.com/,enterprise/white-label,active,fetched (gamezop.com + business blog),High,50% ad revenue share; branded game centre; 200+ games. Counted here not under distribution.
+Xsolla,https://xsolla.com/,enterprise/white-label,active,fetched,Medium,Web Shop; subscriptions; partner network for web games.
+Azerion,https://www.azerion.com/,enterprise/white-label,active,fetched,Medium,Parent of GameDistribution; ad tech; casual gaming.
+Playwire,https://www.playwire.com/,enterprise/white-label,active,fetched,Medium,Publisher ad monetization; gaming vertical.
+GamePush,https://gamepush.com/en/whitelabel,enterprise/white-label,active (per search result),search-only (redirect to http not followed),Low,Search result title: turnkey game storefront on your website.

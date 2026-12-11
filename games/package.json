@@ -1,0 +1,15 @@
+{
+  "name": "@h5/games",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@h5/games-core": "workspace:*",
+    "@h5/sdk": "workspace:*"
+  }
+}

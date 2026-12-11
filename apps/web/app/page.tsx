@@ -1,0 +1,56 @@
+import Link from 'next/link';
+import { getJson } from '@/lib/server-api';
+import type { HomeSection } from '@/lib/types';
+import { Rail } from '@/components/GameCard';
+import { ContinuePlaying } from '@/components/ContinuePlaying';
+import { BRAND } from '@/lib/config';
+
+export const revalidate = 30;
+
+const MOODS = [['relax', '😌 Relax'], ['focus', '🎯 Focus'], ['brain', '🧠 Brain'], ['excitement', '⚡ Excitement'], ['competition', '🏆 Compete'], ['family', '👪 Family']] as const;
+const TIMES = [[1, '1 min'], [3, '3 min'], [5, '5 min'], [15, '15 min']] as const;
+
+export default async function Home() {
+  let sections: HomeSection[] = [];
+  let failed = false;
+  try { sections = (await getJson<{ sections: HomeSection[] }>('/home')).sections; } catch { failed = true; }
+  const featured = sections.find((s) => s.key === 'featured')?.games[0];
+  return (
+    <>
+      <section className="hero">
+        <div>
+          <h1>Play something great in seconds.</h1>
+          <p>{BRAND} is home to original browser games with fair, verified leaderboards. No downloads, no sign-up needed.</p>
+          <div className="row">
+            {featured && <Link className="btn" href={`/game/${featured.slug}`}>▶ Play {featured.title}</Link>}
+            <Link className="btn secondary" href="/daily">Today&apos;s challenges</Link>
+          </div>
+        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {featured && <img src={featured.thumbnailUrl} alt="" width={400} height={300} />}
+      </section>
+
+      <section className="section" aria-labelledby="smart-play">
+        <h2 id="smart-play">Smart Play: what fits right now?</h2>
+        <div className="chips" style={{ marginBottom: 10 }}>
+          <span className="muted small" style={{ alignSelf: 'center' }}>I have</span>
+          {TIMES.map(([m, l]) => <Link key={m} className="chip" href={`/games?maxMinutes=${m}`}>{l}</Link>)}
+        </div>
+        <div className="chips">
+          <span className="muted small" style={{ alignSelf: 'center' }}>I want to</span>
+          {MOODS.map(([m, l]) => <Link key={m} className="chip" href={`/games?mood=${m}`}>{l}</Link>)}
+          <Link className="chip" href="/games?accessibility=keyboard-only">⌨ Keyboard only</Link>
+          <Link className="chip" href="/games?accessibility=one-hand">✋ One hand</Link>
+          <Link className="chip" href="/surprise">🎁 Surprise me</Link>
+        </div>
+      </section>
+
+      <ContinuePlaying />
+
+      {failed && <div className="notice warn" role="alert">We couldn&apos;t load games right now. Please refresh in a moment.</div>}
+      {sections.filter((s) => s.kind !== 'continue').map((s) => (
+        <Rail key={s.key} title={s.title} games={s.games} href={s.kind === 'daily' ? '/daily' : '/games'} />
+      ))}
+    </>
+  );
+}

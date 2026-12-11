@@ -1,0 +1,33 @@
+// Builds each original game into dist/<slug>/{index.html, game.js, thumb.svg}.
+// Output is fully self-contained (no CDNs, no third-party assets) for the isolated games origin.
+import { build } from 'esbuild';
+import { mkdirSync, readFileSync, writeFileSync, copyFileSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const GAMES = [
+  ['glowworm', 'Glowworm', '#0b1020'],
+  ['pair-bloom', 'Pair Bloom', '#12201a'],
+  ['sprint-sums', 'Sprint Sums', '#1a1230'],
+  ['reflex-lab', 'Reflex Lab', '#101a24'],
+  ['prism-breaker', 'Prism Breaker', '#0d0b1e'],
+];
+const css = readFileSync(join(root, 'src/shared/shell.css'), 'utf8');
+const report = [];
+for (const [slug, title, bg] of GAMES) {
+  const out = join(root, 'dist', slug);
+  mkdirSync(out, { recursive: true });
+  await build({ entryPoints: [join(root, 'src', slug, 'main.ts')], bundle: true, minify: true, format: 'iife', target: ['es2020', 'safari15', 'chrome90', 'firefox90'], outfile: join(out, 'game.js'), legalComments: 'none' });
+  writeFileSync(join(out, 'index.html'), `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>${title}</title>
+<style>${css}body{background:${bg}}</style>
+</head><body><main id="app" aria-label="${title} game"></main><script src="game.js"></script></body></html>`);
+  copyFileSync(join(root, 'src', slug, 'thumb.svg'), join(out, 'thumb.svg'));
+  const kb = (statSync(join(out, 'game.js')).size + statSync(join(out, 'index.html')).size) / 1024;
+  report.push(`${slug}: ${kb.toFixed(1)} KB`);
+}
+console.log('Built games:\n  ' + report.join('\n  '));

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Pair Bloom">
+  <rect width="400" height="300" fill="#12201a"/>
+  <g transform="translate(40 40)">
+    <rect width="92" height="122" rx="14" fill="#f7f3e8"/>
+    <g transform="translate(46 61)"><g fill="#ff7aa2"><ellipse cy="-22" rx="11" ry="20"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(72)"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(144)"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(216)"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(288)"/></g><circle r="10" fill="#1b1035"/></g>
+  </g>
+  <g transform="translate(154 40)"><rect width="92" height="122" rx="14" fill="#2c5a3c" stroke="#ffffff33" stroke-width="2"/><circle cx="46" cy="61" r="18" fill="#ffffff22"/></g>
+  <g transform="translate(268 40)">
+    <rect width="92" height="122" rx="14" fill="#f7f3e8"/>
+    <g transform="translate(46 61)"><g fill="#ff7aa2"><ellipse cy="-22" rx="11" ry="20"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(72)"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(144)"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(216)"/><ellipse cy="-22" rx="11" ry="20" transform="rotate(288)"/></g><circle r="10" fill="#1b1035"/></g>
+  </g>
+  <text x="200" y="250" text-anchor="middle" font-family="system-ui,sans-serif" font-size="40" font-weight="800" fill="#f4f1ff">Pair Bloom</text>
+</svg>

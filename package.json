@@ -9,9 +9,13 @@
     "dev:api": "pnpm --filter @h5/api dev",
     "dev:web": "pnpm --filter @h5/web dev",
     "db:migrate": "pnpm --filter @h5/api migrate",
-    "db:seed": "pnpm --filter @h5/api seed"
+    "db:seed": "pnpm --filter @h5/api seed",
+    "req:stats": "node scripts/req-stats.mjs",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "~1.66.0",
     "esbuild": "^0.28.2",
     "typescript": "~5.9.3",
     "vitest": "^3.2.7"

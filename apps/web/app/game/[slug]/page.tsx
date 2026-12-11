@@ -1,0 +1,97 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { Fragment } from 'react';
+import { notFound } from 'next/navigation';
+import { getJson, NotFoundError } from '@/lib/server-api';
+import type { GameDetail } from '@/lib/types';
+import { Player } from '@/components/Player';
+import { Leaderboard } from '@/components/Leaderboard';
+import { ReportForm } from '@/components/ReportForm';
+import { FavButton } from '@/components/FavButton';
+import { Rail } from '@/components/GameCard';
+import { SITE_URL } from '@/lib/config';
+
+export const revalidate = 60;
+
+async function load(slug: string): Promise<GameDetail | null> {
+  try { return await getJson<GameDetail>(`/games/${encodeURIComponent(slug)}`, 60); } catch (e) { if (e instanceof NotFoundError) return null; throw e; }
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+  const g = await load((await params).slug);
+  if (!g) return { title: 'Game not found' };
+  return {
+    title: `${g.title}: play free online`, description: g.shortDescription,
+    alternates: { canonical: `/game/${g.slug}` },
+    openGraph: { title: g.title, description: g.shortDescription, images: [{ url: g.thumbnailUrl, width: 400, height: 300 }], type: 'website' },
+  };
+}
+
+const ACCESS_LABEL: Record<string, string> = { 'keyboard-only': 'Keyboard only', 'one-hand': 'One-handed', 'reduced-motion': 'Reduced motion', 'colour-friendly': 'Colour-friendly', 'no-time-pressure': 'No time pressure', 'screen-reader-friendly': 'Screen-reader friendly' };
+
+export default async function GamePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mode?: string }> }) {
+  const g = await load((await params).slug);
+  if (!g) notFound();
+  const mode = (await searchParams).mode;
+  const initialMode = mode === 'daily' || mode === 'practice' ? mode : 'ranked';
+  const jsonLd = {
+    '@context': 'https://schema.org', '@type': 'VideoGame', name: g.title, description: g.shortDescription, url: `${SITE_URL}/game/${g.slug}`,
+    image: g.thumbnailUrl, genre: g.categories, gamePlatform: 'Web browser', applicationCategory: 'Game', operatingSystem: 'Any',
+    author: { '@type': 'Organization', name: g.developer }, datePublished: g.releaseDate, isAccessibleForFree: true,
+    offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+  };
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }} />
+      <nav aria-label="Breadcrumb" className="small muted" style={{ marginBottom: 8 }}>
+        <Link href="/">Home</Link> › {g.categories[0] && <><Link href={`/category/${g.categories[0]}`}>{g.categories[0]}</Link> › </>}{g.title}
+      </nav>
+      <div className="game-layout">
+        <div className="stack">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <h1 style={{ margin: 0 }}>{g.title}</h1>
+            <div className="row"><FavButton slug={g.slug} title={g.title} inline /></div>
+          </div>
+          <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} />
+          <section className="card">
+            <h2>About {g.title}</h2>
+            <p>{g.description}</p>
+            <h3>How to play</h3>
+            <p>{g.howToPlay}</p>
+            <h3>Controls</h3>
+            <dl className="kv">{Object.entries(g.controls).map(([k, v]) => <Fragment key={k}><dt>{k[0]!.toUpperCase() + k.slice(1)}</dt><dd>{v}</dd></Fragment>)}</dl>
+          </section>
+          {g.achievements.length > 0 && (
+            <section className="card">
+              <h2>Achievements</h2>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>{g.achievements.map((a) => <li key={a.id}><b>{a.name}</b>: {a.description} <span className="muted small">(+{a.xp} XP)</span></li>)}</ul>
+            </section>
+          )}
+          <ReportForm slug={g.slug} />
+        </div>
+        <aside className="stack">
+          <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} />
+          <section className="card">
+            <h2>Game info</h2>
+            <dl className="kv">
+              <dt>Developer</dt><dd>{g.developer}</dd>
+              <dt>Released</dt><dd>{g.releaseDate}</dd>
+              <dt>Session</dt><dd>About {g.sessionMinutes} min</dd>
+              <dt>Difficulty</dt><dd>{g.difficulty}</dd>
+              <dt>Devices</dt><dd>{g.devices.join(', ')}</dd>
+              <dt>Controls</dt><dd>{g.inputs.join(', ')}</dd>
+              <dt>Orientation</dt><dd>{g.orientation === 'any' ? 'Any' : g.orientation}</dd>
+              <dt>Download</dt><dd>{g.sizeKb > 0 ? `${g.sizeKb} KB (measured)` : 'Not measured yet'}</dd>
+              <dt>Scores</dt><dd>{g.verification === 'replay' ? 'Verified by replay' : g.verification === 'plausibility' ? 'Plausibility-checked' : 'Not verified'}</dd>
+              <dt>Age</dt><dd>{g.ageRating === 'all' ? 'All ages' : g.ageRating}</dd>
+            </dl>
+            {g.accessibility.length > 0 && <><h3 style={{ marginTop: 14 }}>Accessibility</h3><div className="chips">{g.accessibility.map((a) => <Link key={a} className="chip" href={`/games?accessibility=${a}`}>{ACCESS_LABEL[a] ?? a}</Link>)}</div></>}
+            <h3 style={{ marginTop: 14 }}>Tags</h3>
+            <div className="chips">{g.categories.map((c) => <Link key={c} className="chip" href={`/category/${c}`}>{c}</Link>)}</div>
+          </section>
+        </aside>
+      </div>
+      {g.related.length > 0 && <div style={{ marginTop: 32 }}><Rail title="You might also like" games={g.related} /></div>}
+    </>
+  );
+}
