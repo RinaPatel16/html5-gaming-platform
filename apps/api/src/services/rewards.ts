@@ -1,0 +1,63 @@
+import type pg from 'pg';
+
+export const SESSION_XP_DAILY_CAP = 50; // max rewarded sessions per user per UTC day (abuse prevention)
+
+export function levelForXp(xp: number): { level: number; current: number; next: number } {
+  // Level n starts at 50 * (n-1)^2 XP: 1→0, 2→50, 3→200, 4→450 ...
+  const level = Math.floor(Math.sqrt(Math.max(0, xp) / 50)) + 1;
+  return { level, current: 50 * (level - 1) ** 2, next: 50 * level ** 2 };
+}
+
+/** Idempotent, atomic XP award. Returns the amount actually granted (0 if the key was already used). */
+export async function awardXp(tx: pg.PoolClient, userId: string, amount: number, reason: string, idempotencyKey: string): Promise<number> {
+  if (amount <= 0) return 0;
+  const ins = await tx.query("INSERT INTO reward_ledger(user_id,kind,amount,reason,idempotency_key) VALUES ($1,'xp',$2,$3,$4) ON CONFLICT (idempotency_key) DO NOTHING", [userId, amount, reason, idempotencyKey]);
+  if (!ins.rowCount) return 0;
+  await tx.query('UPDATE users SET xp = xp + $2 WHERE id=$1', [userId, amount]);
+  return amount;
+}
+
+export async function rewardedSessionsToday(tx: pg.PoolClient, userId: string): Promise<number> {
+  const r = await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='session' AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'", [userId]);
+  return r.rows[0]?.n ?? 0;
+}
+
+/** Unlock an achievement once; grants its XP idempotently. Returns true if newly unlocked. */
+export async function unlockAchievement(tx: pg.PoolClient, userId: string, achievementId: string, sessionId: string): Promise<{ id: string; name: string; xp: number } | null> {
+  const ins = await tx.query('INSERT INTO user_achievements(user_id,achievement_id,session_id) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [userId, achievementId, sessionId]);
+  if (!ins.rowCount) return null;
+  const a = await tx.query<{ id: string; name: string; xp: number }>('SELECT id, name, xp FROM achievements WHERE id=$1', [achievementId]);
+  const row = a.rows[0];
+  if (!row) return null;
+  await awardXp(tx, userId, row.xp, 'achievement', `ach:${userId}:${achievementId}`);
+  return row;
+}
+
+/** Server-derived achievement rules. Only verified/plausible facts computed by the server are used. */
+export function achievementsFor(gameSlug: string, facts: Record<string, number>, ctx: { integrity: string; assisted: boolean; mode: string }): string[] {
+  const out = ['first-play'];
+  if (ctx.mode === 'daily') out.push('daily-debut');
+  if (ctx.integrity === 'unverified') return out;
+  const f = (k: string) => facts[k] ?? 0;
+  switch (gameSlug) {
+    case 'glowworm':
+      if (f('orbs') >= 20) out.push('glowworm-20');
+      if (f('bonus') >= 1) out.push('glowworm-bonus');
+      break;
+    case 'pair-bloom':
+      if (f('done') && f('misses') === 0 && !ctx.assisted) out.push('pairbloom-perfect');
+      if (f('done') && f('garden')) out.push('pairbloom-garden');
+      break;
+    case 'sprint-sums':
+      if (f('bestStreak') >= 10) out.push('sprintsums-streak10');
+      if (f('correct') >= 30) out.push('sprintsums-30');
+      break;
+    case 'reflex-lab':
+      if (f('averageMs') > 0 && f('averageMs') < 250) out.push('reflex-sub250');
+      break;
+    case 'prism-breaker':
+      if (f('levelsCleared') >= 1) out.push('prism-level2');
+      break;
+  }
+  return out;
+}

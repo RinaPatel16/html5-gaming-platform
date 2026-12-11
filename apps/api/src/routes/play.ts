@@ -1,0 +1,147 @@
+import { Router } from 'express';
+import type pg from 'pg';
+import { z } from 'zod';
+import { dailySeed } from '@h5/games-core';
+import { requireUser } from '../auth';
+import { withTx } from '../db';
+import { ApiError, badRequest, conflict, notFound, parse, rateLimit } from '../http';
+import { randomSeed } from '../security';
+import { verifySubmission } from '../verifiers';
+import { achievementsFor, awardXp, rewardedSessionsToday, SESSION_XP_DAILY_CAP, unlockAchievement } from '../services/rewards';
+
+export const DAILY_ARCHIVE_START = '2026-12-01';
+export const utcToday = () => new Date().toISOString().slice(0, 10);
+
+function displayName(row: { username: string | null; display_name: string | null; kind: string; id: string }) {
+  return row.kind === 'guest' ? `Guest ${row.id.slice(0, 4).toUpperCase()}` : (row.display_name ?? row.username ?? 'Player');
+}
+
+export function playRoutes(db: pg.Pool) {
+  const r = Router();
+
+  /** Start a play session. The server chooses the seed; daily mode allows one ranked attempt per day. */
+  r.post('/game-sessions', rateLimit('session-start', 40, 60_000), async (req, res) => {
+    const user = requireUser(req);
+    const body = parse(z.object({
+      gameSlug: z.string().regex(/^[a-z0-9-]{2,60}$/),
+      mode: z.enum(['ranked', 'daily', 'practice']).default('ranked'),
+      dailyDate: z.string().date().optional(), // practice replays of archived dailies (GAP-M03)
+    }), req.body);
+    const g = await db.query('SELECT id, slug, capabilities FROM games WHERE slug=$1 AND status=\'published\'', [body.gameSlug]);
+    const game = g.rows[0];
+    if (!game) throw notFound('Game');
+    const caps: string[] = game.capabilities;
+    let mode = body.mode;
+    let seed = randomSeed();
+    let dailyDate: string | null = null;
+    let note: string | undefined;
+    if (mode === 'daily' || body.dailyDate) {
+      if (!caps.includes('daily')) throw badRequest('This game has no daily challenge');
+      const date = body.dailyDate ?? utcToday();
+      if (date > utcToday() || date < DAILY_ARCHIVE_START) throw badRequest('That daily challenge is not available');
+      seed = dailySeed(game.slug, date);
+      if (mode === 'daily' && date !== utcToday()) mode = 'practice';
+      if (mode === 'daily') {
+        const prior = await db.query('SELECT 1 FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND mode=\'daily\' AND daily_date=$3', [user.id, game.id, date]);
+        if (prior.rowCount) { mode = 'practice'; note = 'You already used today\'s ranked attempt; this run is practice.'; }
+      }
+      dailyDate = mode === 'daily' ? date : null;
+    }
+    const ins = await withTx(db, async (tx) => {
+      const s = await tx.query<{ id: string }>('INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date) VALUES ($1,$2,$3,$4,$5) RETURNING id', [user.id, game.id, mode, seed, dailyDate]);
+      await tx.query(`INSERT INTO recent_plays(user_id,game_id) VALUES ($1,$2) ON CONFLICT (user_id,game_id) DO UPDATE SET last_played_at=now(), plays=recent_plays.plays+1`, [user.id, game.id]);
+      return s.rows[0]!.id;
+    }).catch((e) => {
+      if ((e as { code?: string }).code === '23505') throw conflict('Daily attempt already started');
+      throw e;
+    });
+    res.status(201).json({ sessionId: ins, nonce: ins, seed, mode, dailyDate, note });
+  });
+
+  /** Finish a session with the client's claimed result. The server verifies before anything is ranked or rewarded. */
+  r.post('/game-sessions/:id/finish', rateLimit('session-finish', 60, 60_000), async (req, res) => {
+    const user = requireUser(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const body = parse(z.object({
+      score: z.number().int().min(0).max(1e9),
+      durationMs: z.number().int().min(0).max(24 * 3600_000),
+      replay: z.unknown().optional(),
+      assisted: z.boolean().optional(),
+    }), req.body);
+    if (JSON.stringify(body.replay ?? null).length > 48 * 1024) throw badRequest('Replay too large');
+
+    const result = await withTx(db, async (tx) => {
+      const s = await tx.query(
+        `SELECT s.*, g.slug, g.verification, g.min_duration_ms, extract(epoch FROM (now() - s.started_at)) * 1000 AS elapsed
+         FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.id=$1 AND s.user_id=$2 FOR UPDATE OF s`, [id, user.id]);
+      const sess = s.rows[0];
+      if (!sess) throw notFound('Session');
+      if (sess.status !== 'started') throw new ApiError(409, 'already_finished', 'This session has already been submitted');
+      const elapsed = Math.round(Number(sess.elapsed));
+      if (elapsed > 3 * 3600_000) throw new ApiError(410, 'expired', 'This session expired');
+      const v = verifySubmission(sess.slug, sess.verification, Number(sess.seed), body, elapsed, sess.min_duration_ms);
+      if (!v.ok) {
+        await tx.query("UPDATE game_sessions SET status='rejected', finished_at=now(), score=$2, duration_ms=$3, rejection_reason=$4, replay=$5 WHERE id=$1",
+          [id, body.score, body.durationMs, v.reason, JSON.stringify(body.replay ?? null)]);
+        // Neutral wording: an automated check failed; never an accusation (charter §17).
+        return { status: 'rejected' as const, integrity: 'unverified', message: 'This score could not be confirmed, so it was not added to leaderboards.', xpAwarded: 0, achievements: [] };
+      }
+      const assisted = v.assisted || !!body.assisted;
+      await tx.query("UPDATE game_sessions SET status='finished', finished_at=now(), score=$2, duration_ms=$3, integrity=$4, assisted=$5, replay=$6, stats=$7 WHERE id=$1",
+        [id, v.score, body.durationMs, v.integrity, assisted, JSON.stringify(body.replay ?? null), JSON.stringify(v.facts)]);
+
+      let xpAwarded = 0;
+      if ((await rewardedSessionsToday(tx, user.id)) < SESSION_XP_DAILY_CAP) {
+        xpAwarded += await awardXp(tx, user.id, sess.mode === 'practice' ? 5 : 10, 'session', `session:${id}`);
+      }
+      if (sess.mode === 'daily') xpAwarded += await awardXp(tx, user.id, 25, 'daily', `daily:${user.id}:${sess.slug}:${sess.daily_date}`);
+      const unlocked = [];
+      for (const a of achievementsFor(sess.slug, v.facts, { integrity: v.integrity, assisted, mode: sess.mode })) {
+        const u = await unlockAchievement(tx, user.id, a, id);
+        if (u) { unlocked.push(u); xpAwarded += u.xp; }
+      }
+      const best = await tx.query<{ best: number }>("SELECT max(score)::int AS best FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND status='finished' AND mode=$3 AND NOT assisted", [user.id, sess.game_id, sess.mode]);
+      return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: sess.mode !== 'practice' && !assisted, personalBest: best.rows[0]?.best ?? v.score, xpAwarded, achievements: unlocked };
+    });
+    res.json(result);
+  });
+
+  /** Leaderboards: best eligible score per player. Practice and assisted runs are excluded; ties go to the earlier finish. */
+  r.get('/leaderboards/:slug', async (req, res) => {
+    const q = parse(z.object({ period: z.enum(['daily', 'weekly', 'all']).default('weekly'), date: z.string().date().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }), req.query);
+    const g = await db.query('SELECT id, slug, title, verification FROM games WHERE slug=$1 AND status=\'published\'', [req.params.slug]);
+    const game = g.rows[0];
+    if (!game) throw notFound('Game');
+    const params: unknown[] = [game.id];
+    let filter: string;
+    if (q.period === 'daily') { params.push(q.date ?? utcToday()); filter = `s.mode='daily' AND s.daily_date=$2`; }
+    else if (q.period === 'weekly') filter = `s.mode='ranked' AND s.finished_at > date_trunc('week', now())`;
+    else filter = `s.mode='ranked'`;
+    const sql = `WITH best AS (
+        SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, s.integrity FROM game_sessions s
+        WHERE s.game_id=$1 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND ${filter}
+        ORDER BY s.user_id, s.score DESC, s.finished_at ASC)
+      SELECT b.*, u.username, u.display_name, u.kind, u.id, rank() OVER (ORDER BY b.score DESC, b.finished_at ASC)::int AS rank
+      FROM best b JOIN users u ON u.id=b.user_id WHERE u.deleted_at IS NULL ORDER BY rank`;
+    const out = await db.query(sql, params);
+    const rows = out.rows.map((r) => ({ rank: r.rank, name: displayName(r), score: r.score, integrity: r.integrity, finishedAt: r.finished_at, isMe: r.user_id === req.user?.id }));
+    res.json({
+      game: { slug: game.slug, title: game.title, verification: game.verification }, period: q.period, date: q.period === 'daily' ? (q.date ?? utcToday()) : undefined,
+      entries: rows.slice(0, q.limit), me: rows.find((r) => r.isMe) ?? null, totalPlayers: rows.length,
+      rules: 'Best score per player. Practice and hint-assisted runs are excluded. Ties go to whoever reached the score first.',
+    });
+  });
+
+  /** Today's daily challenges plus whether the current player has used their ranked attempt. */
+  r.get('/daily', async (req, res) => {
+    const date = parse(z.object({ date: z.string().date().optional() }), req.query).date ?? utcToday();
+    const out = await db.query(
+      `SELECT g.slug, g.title, g.short_description, g.thumbnail_path,
+        EXISTS (SELECT 1 FROM game_sessions s WHERE s.game_id=g.id AND s.user_id=$2 AND s.mode='daily' AND s.daily_date=$1) AS played,
+        (SELECT score FROM game_sessions s WHERE s.game_id=g.id AND s.user_id=$2 AND s.mode='daily' AND s.daily_date=$1 AND s.status='finished') AS my_score
+       FROM games g WHERE g.status='published' AND 'daily' = ANY(g.capabilities) ORDER BY g.title`, [date, req.user?.id ?? null]);
+    res.json({ date, today: utcToday(), archiveStart: DAILY_ARCHIVE_START, games: out.rows.map((r) => ({ slug: r.slug, title: r.title, shortDescription: r.short_description, played: r.played, myScore: r.my_score })) });
+  });
+
+  return r;
+}

@@ -1,0 +1,78 @@
+import { fileURLToPath } from 'node:url';
+import type pg from 'pg';
+import { createPool, withTx } from './db';
+import { migrate } from './migrate';
+import { ACHIEVEMENTS, CATEGORIES, FEATURE_FLAGS, HOMEPAGE_SECTIONS, ORIGINAL_GAMES } from './catalogue';
+import { statSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+const gamesDist = join(dirname(fileURLToPath(import.meta.url)), '../../../games/dist');
+
+function measuredSizeKb(slug: string): number {
+  // Real measured size of the built game bundle when available; 0 means "not yet measured".
+  const dir = join(gamesDist, slug);
+  if (!existsSync(dir)) return 0;
+  let total = 0;
+  for (const f of ['index.html', 'game.js']) if (existsSync(join(dir, f))) total += statSync(join(dir, f)).size;
+  return Math.max(1, Math.round(total / 1024));
+}
+
+/** Idempotent: upserts the taxonomy, original games, achievements and config. */
+export async function seedCatalogue(pool: pg.Pool): Promise<void> {
+  await withTx(pool, async (tx) => {
+    for (const [i, [slug, name, description]] of CATEGORIES.entries()) {
+      await tx.query('INSERT INTO categories(slug,name,description,sort) VALUES ($1,$2,$3,$4) ON CONFLICT (slug) DO UPDATE SET name=$2, description=$3, sort=$4', [slug, name, description, i]);
+    }
+    for (const g of ORIGINAL_GAMES) {
+      const lic = await tx.query<{ id: string }>(
+        `INSERT INTO licences(owner,source,commercial_use,redistribution,modification,ads_allowed,offline_cache,provenance)
+         SELECT 'H5 Platform Studio (owner)','original',true,true,true,true,true,$1
+         WHERE NOT EXISTS (SELECT 1 FROM games WHERE slug=$2 AND licence_id IS NOT NULL) RETURNING id`,
+        [`Original game "${g.title}": code and procedurally drawn art written in-house; no third-party assets, fonts or audio samples.`, g.slug],
+      );
+      const res = await tx.query<{ id: string }>(
+        `INSERT INTO games(slug,title,short_description,description,how_to_play,controls,developer,release_date,status,source,entry_path,thumbnail_path,
+           orientation,devices,inputs,session_minutes,difficulty,moods,accessibility,tags,capabilities,verification,min_duration_ms,size_kb,featured,licence_id)
+         VALUES ($1,$2,$3,$4,$5,$6,'H5 Platform Studio',$7,'published','original',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+         ON CONFLICT (slug) DO UPDATE SET title=$2, short_description=$3, description=$4, how_to_play=$5, controls=$6, entry_path=$8, thumbnail_path=$9,
+           orientation=$10, devices=$11, inputs=$12, session_minutes=$13, difficulty=$14, moods=$15, accessibility=$16, tags=$17, capabilities=$18,
+           verification=$19, min_duration_ms=$20, size_kb=$21, featured=$22, licence_id=COALESCE(games.licence_id,$23), updated_at=now()
+         RETURNING id`,
+        [g.slug, g.title, g.short, g.description, g.howToPlay, g.controls, g.releaseDate, `/${g.slug}/index.html`, `/${g.slug}/thumb.svg`,
+          g.orientation, g.devices, g.inputs, g.sessionMinutes, g.difficulty, g.moods, g.accessibility, g.tags, g.capabilities,
+          g.verification, g.minDurationMs, measuredSizeKb(g.slug), g.featured, lic.rows[0]?.id ?? null],
+      );
+      const id = res.rows[0]!.id;
+      await tx.query('DELETE FROM game_categories WHERE game_id=$1', [id]);
+      for (const c of g.categories) await tx.query('INSERT INTO game_categories VALUES ($1,$2)', [id, c]);
+    }
+    for (const [id, gameSlug, name, description, xp] of ACHIEVEMENTS) {
+      await tx.query(
+        `INSERT INTO achievements(id,game_id,name,description,xp) VALUES ($1,(SELECT id FROM games WHERE slug=$2),$3,$4,$5)
+         ON CONFLICT (id) DO UPDATE SET name=$3, description=$4, xp=$5`, [id, gameSlug, name, description, xp]);
+    }
+    for (const [key, title, kind, cfg, sort] of HOMEPAGE_SECTIONS) {
+      await tx.query('INSERT INTO homepage_sections(key,title,kind,config,sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (key) DO NOTHING', [key, title, kind, cfg, sort]);
+    }
+    for (const [key, enabled, description] of FEATURE_FLAGS) {
+      await tx.query('INSERT INTO feature_flags(key,enabled,description) VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET description=$3', [key, enabled, description]);
+    }
+  });
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const pool = createPool();
+  (async () => {
+    await migrate(pool);
+    await seedCatalogue(pool);
+    console.log('Seeded categories, original games, achievements, homepage sections and feature flags.');
+    // Optional: create a local admin for development. Never runs in production.
+    const email = process.env.DEV_ADMIN_EMAIL;
+    if (email && process.env.NODE_ENV !== 'production') {
+      const { hashPassword } = await import('./security');
+      const pw = process.env.DEV_ADMIN_PASSWORD ?? 'dev-admin-password';
+      await pool.query(`INSERT INTO users(kind,email,username,display_name,password_hash,role) VALUES ('player',$1,'devadmin','Dev Admin',$2,'admin') ON CONFLICT (email) DO UPDATE SET role='admin'`, [email, await hashPassword(pw)]);
+      console.log(`Development admin ready: ${email}`);
+    }
+  })().catch((e) => { console.error(e); process.exitCode = 1; }).finally(() => pool.end());
+}

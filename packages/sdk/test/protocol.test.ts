@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+import { validateGameMessage, TokenBucket, PROTOCOL, PROTOCOL_VERSION } from '../src/protocol';
+import { HostBridge } from '../src/host';
+
+const msg = (type: string, payload: unknown, seq = 0, nonce = 'n1') => ({ protocol: PROTOCOL, v: PROTOCOL_VERSION, nonce, seq, type, payload });
+
+describe('protocol validation', () => {
+  it('accepts every valid event type', () => {
+    const cases: [string, unknown][] = [
+      ['GAME_LOADING', { progress: 0.5 }], ['GAME_READY', { capabilities: ['pause', 'score'] }], ['GAME_START', { mode: 'ranked' }],
+      ['GAME_PAUSE', {}], ['GAME_RESUME', {}], ['GAME_SCORE_UPDATE', { score: 10 }], ['GAME_LEVEL_COMPLETE', { level: 1, score: 5 }],
+      ['GAME_OVER', { score: 10, durationMs: 1000, replay: { a: 1 }, assisted: false }], ['GAME_SAVE', { data: { lvl: 2 } }],
+      ['GAME_ERROR', { code: 'E1', message: 'x' }], ['ACHIEVEMENT_UNLOCKED', { id: 'a' }], ['AD_STARTED', { placement: 'p' }],
+      ['AD_COMPLETED', { placement: 'p' }], ['AD_FAILED', { placement: 'p', reason: 'r' }],
+    ];
+    for (const [t, p] of cases) expect(validateGameMessage(msg(t, p)), t).toMatchObject({ ok: true });
+  });
+  it('rejects bad envelopes and payloads', () => {
+    expect(validateGameMessage(null).ok).toBe(false);
+    expect(validateGameMessage({ ...msg('GAME_START', { mode: 'ranked' }), protocol: 'x' }).ok).toBe(false);
+    expect(validateGameMessage({ ...msg('GAME_START', { mode: 'ranked' }), v: 2 }).ok).toBe(false);
+    expect(validateGameMessage(msg('NOPE', {})).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_SCORE_UPDATE', { score: -1 })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_SCORE_UPDATE', { score: 1.5 })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_READY', { capabilities: ['root-access'] })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_SAVE', { data: 'x'.repeat(20000) })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_OVER', { score: 1, durationMs: 1, assisted: 'yes' })).ok).toBe(false);
+  });
+});
+
+describe('TokenBucket', () => {
+  it('limits bursts and refills', () => {
+    let t = 0;
+    const b = new TokenBucket(2, 1, () => t);
+    expect([b.take(), b.take(), b.take()]).toEqual([true, true, false]);
+    t = 1000;
+    expect(b.take()).toBe(true);
+  });
+});
+
+describe('HostBridge', () => {
+  const fakeWin = () => ({ addEventListener() {}, removeEventListener() {} }) as unknown as Window;
+  const frame = { postMessage() {} } as unknown as Window;
+  const setup = () => {
+    const events: string[] = [];
+    const bridge = new HostBridge({ frame: () => frame, gamesOrigin: 'https://games.test', onEvent: (m) => events.push(m.type), win: fakeWin() });
+    bridge.send('HOST_INIT', { sessionNonce: 'n1', mode: 'ranked', seed: 1, muted: false, reducedMotion: false, locale: 'en' });
+    return { bridge, events };
+  };
+  it('accepts valid messages from the frame and games origin', () => {
+    const { bridge, events } = setup();
+    expect(bridge.receive(msg('GAME_READY', { capabilities: [] }, 0), 'https://games.test', frame)).toBe(true);
+    expect(events).toEqual(['GAME_READY']);
+  });
+  it('ignores other windows and rejects wrong origin, nonce and replayed seq', () => {
+    const { bridge, events } = setup();
+    const other = {} as Window;
+    expect(bridge.receive(msg('GAME_START', { mode: 'ranked' }), 'https://games.test', other)).toBe(false);
+    expect(bridge.receive(msg('GAME_START', { mode: 'ranked' }), 'https://evil.test', frame)).toBe(false);
+    expect(bridge.receive(msg('GAME_START', { mode: 'ranked' }, 0, 'old'), 'https://games.test', frame)).toBe(false);
+    expect(bridge.receive(msg('GAME_START', { mode: 'ranked' }, 3), 'https://games.test', frame)).toBe(true);
+    expect(bridge.receive(msg('GAME_SCORE_UPDATE', { score: 1 }, 3), 'https://games.test', frame)).toBe(false);
+    expect(events).toEqual(['GAME_START']);
+    expect(bridge.rejected.count).toBe(3);
+  });
+  it('rate-limits floods', () => {
+    const { bridge } = setup();
+    let accepted = 0;
+    for (let i = 0; i < 500; i++) if (bridge.receive(msg('GAME_SCORE_UPDATE', { score: i }, i), 'https://games.test', frame)) accepted++;
+    expect(accepted).toBeLessThanOrEqual(121);
+  });
+});

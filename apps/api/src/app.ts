@@ -1,0 +1,73 @@
+import express, { type Request, type Response, type NextFunction } from 'express';
+import cookieParser from 'cookie-parser';
+import type pg from 'pg';
+import { config } from './config';
+import { csrfGuard, loadUser } from './auth';
+import { ApiError, correlationId, errorHandler } from './http';
+import { authRoutes } from './routes/auth';
+import { gameRoutes } from './routes/games';
+import { playRoutes } from './routes/play';
+import { meRoutes } from './routes/me';
+import { adminRoutes } from './routes/admin';
+import { openApiSpec } from './openapi';
+
+function securityHeaders(_req: Request, res: Response, next: NextFunction) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+  if (config.isProd) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+}
+
+/** CORS: only the portal origin, with credentials. Games origin is deliberately NOT allowed. */
+function cors(req: Request, res: Response, next: NextFunction) {
+  const origin = req.header('origin');
+  if (origin && origin === config.webOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Vary', 'Origin');
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type,x-h5-client,x-request-id');
+      res.setHeader('Access-Control-Max-Age', '600');
+      res.status(204).end();
+      return;
+    }
+  }
+  next();
+}
+
+export function createApp(db: pg.Pool) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.isProd ? 1 : false);
+  app.use(correlationId, securityHeaders, cors);
+  app.use(express.json({ limit: '64kb' }));
+  app.use(cookieParser());
+
+  app.get('/health', async (_req, res) => {
+    const started = Date.now();
+    try {
+      await db.query('SELECT 1');
+      res.json({ status: 'ok', db: 'ok', dbLatencyMs: Date.now() - started, version: '0.1.0' });
+    } catch {
+      res.status(503).json({ status: 'degraded', db: 'down' });
+    }
+  });
+
+  const v1 = express.Router();
+  v1.use(loadUser(db), csrfGuard);
+  v1.get('/openapi.json', (_req, res) => { res.json(openApiSpec); });
+  v1.use('/auth', authRoutes(db));
+  v1.use(gameRoutes(db));
+  v1.use(playRoutes(db));
+  v1.use(meRoutes(db));
+  v1.use(adminRoutes(db));
+  v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
+  app.use('/api/v1', v1);
+  app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });
+  app.use(errorHandler);
+  return app;
+}

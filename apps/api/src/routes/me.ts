@@ -1,0 +1,145 @@
+import { Router } from 'express';
+import type pg from 'pg';
+import { z } from 'zod';
+import { SESSION_COOKIE, requirePlayer, requireUser } from '../auth';
+import { withTx } from '../db';
+import { badRequest, notFound, parse, rateLimit } from '../http';
+import { verifyPassword } from '../security';
+import { levelForXp } from '../services/rewards';
+import { GAME_COLUMNS, toCard } from './games';
+
+const slugParam = z.string().regex(/^[a-z0-9-]{2,60}$/);
+
+export function meRoutes(db: pg.Pool) {
+  const r = Router();
+
+  async function gameId(slug: string): Promise<string> {
+    const g = await db.query<{ id: string }>("SELECT id FROM games WHERE slug=$1 AND status='published'", [parse(slugParam, slug)]);
+    if (!g.rows[0]) throw notFound('Game');
+    return g.rows[0].id;
+  }
+
+  r.get('/me/profile', async (req, res) => {
+    const u = requireUser(req);
+    const [user, ach, stats] = await Promise.all([
+      db.query('SELECT id, kind, username, display_name, xp, created_at, locale, country FROM users WHERE id=$1', [u.id]),
+      db.query(`SELECT a.id, a.name, a.description, a.xp, ua.unlocked_at, g.slug AS game_slug FROM user_achievements ua JOIN achievements a ON a.id=ua.achievement_id LEFT JOIN games g ON g.id=a.game_id WHERE ua.user_id=$1 ORDER BY ua.unlocked_at DESC`, [u.id]),
+      db.query(`SELECT g.slug, g.title, count(*)::int AS plays, max(s.score) FILTER (WHERE NOT s.assisted)::int AS best, sum(s.duration_ms)::bigint AS total_ms
+                FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1 AND s.status='finished' GROUP BY g.slug, g.title ORDER BY plays DESC`, [u.id]),
+    ]);
+    const row = user.rows[0]!;
+    res.json({
+      user: { id: row.id, kind: row.kind, username: row.username, displayName: row.display_name, createdAt: row.created_at, locale: row.locale },
+      xp: row.xp, ...levelForXp(row.xp),
+      achievements: ach.rows,
+      stats: stats.rows.map((s) => ({ slug: s.slug, title: s.title, plays: s.plays, best: s.best, totalMinutes: Math.round(Number(s.total_ms ?? 0) / 60000) })),
+    });
+  });
+
+  r.get('/me/favourites', async (req, res) => {
+    const u = requireUser(req);
+    const out = await db.query(`SELECT ${GAME_COLUMNS} FROM favourites f JOIN games g ON g.id=f.game_id WHERE f.user_id=$1 AND g.status='published' ORDER BY f.created_at DESC`, [u.id]);
+    res.json({ items: out.rows.map(toCard) });
+  });
+
+  r.put('/me/favourites/:slug', rateLimit('fav', 60, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    await db.query('INSERT INTO favourites(user_id,game_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [u.id, await gameId(req.params.slug as string)]);
+    res.status(204).end();
+  });
+
+  r.delete('/me/favourites/:slug', async (req, res) => {
+    const u = requireUser(req);
+    await db.query('DELETE FROM favourites WHERE user_id=$1 AND game_id=$2', [u.id, await gameId(req.params.slug as string)]);
+    res.status(204).end();
+  });
+
+  r.get('/me/recent', async (req, res) => {
+    const u = requireUser(req);
+    const out = await db.query(`SELECT ${GAME_COLUMNS}, rp.last_played_at FROM recent_plays rp JOIN games g ON g.id=rp.game_id WHERE rp.user_id=$1 AND g.status='published' ORDER BY rp.last_played_at DESC LIMIT 24`, [u.id]);
+    res.json({ items: out.rows.map((r) => ({ ...toCard(r), lastPlayedAt: r.last_played_at })) });
+  });
+
+  r.get('/me/history', async (req, res) => {
+    const u = requireUser(req);
+    const out = await db.query(`SELECT s.id, g.slug, g.title, s.mode, s.status, s.score, s.integrity, s.assisted, s.daily_date, s.finished_at, s.duration_ms
+      FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1 AND s.status<>'started' ORDER BY s.finished_at DESC LIMIT 100`, [u.id]);
+    res.json({ items: out.rows });
+  });
+
+  /** Cloud saves, versioned with optimistic concurrency (expectedVersion) to detect conflicts. */
+  r.get('/me/saves/:slug', async (req, res) => {
+    const u = requireUser(req);
+    const out = await db.query('SELECT data, version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, await gameId(req.params.slug as string)]);
+    res.json(out.rows[0] ?? { data: null, version: 0 });
+  });
+
+  r.put('/me/saves/:slug', rateLimit('save', 30, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const body = parse(z.object({ data: z.unknown(), expectedVersion: z.number().int().min(0) }), req.body);
+    if (JSON.stringify(body.data ?? null).length > 16 * 1024) throw badRequest('Save too large (16 KB max)');
+    const gid = await gameId(req.params.slug as string);
+    const data = JSON.stringify(body.data ?? null);
+    const out = body.expectedVersion === 0
+      ? await db.query('INSERT INTO saves(user_id,game_id,data,version) VALUES ($1,$2,$3,1) ON CONFLICT DO NOTHING RETURNING version', [u.id, gid, data])
+      : await db.query('UPDATE saves SET data=$3, version=version+1, updated_at=now() WHERE user_id=$1 AND game_id=$2 AND version=$4 RETURNING version', [u.id, gid, data, body.expectedVersion]);
+    if (!out.rowCount) {
+      const cur = await db.query('SELECT version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
+      res.status(409).json({ error: { code: 'save_conflict', message: 'A newer save exists on another device', current: cur.rows[0] ?? null } });
+      return;
+    }
+    res.json({ version: out.rows[0].version });
+  });
+
+  /** Guests can explicitly wipe their progress (GAP-P06). */
+  r.post('/me/reset', async (req, res) => {
+    const u = requireUser(req);
+    if (u.kind !== 'guest') throw badRequest('Only guest progress can be reset here');
+    await withTx(db, async (tx) => {
+      for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
+    });
+    res.status(204).end();
+  });
+
+  /** Data export (portability). */
+  r.get('/me/export', async (req, res) => {
+    const u = requireUser(req);
+    const q = (sql: string) => db.query(sql, [u.id]).then((r) => r.rows);
+    const data = {
+      exportedAt: new Date().toISOString(),
+      user: (await q('SELECT id, kind, email, username, display_name, xp, locale, country, created_at FROM users WHERE id=$1'))[0],
+      favourites: await q('SELECT g.slug, f.created_at FROM favourites f JOIN games g ON g.id=f.game_id WHERE f.user_id=$1'),
+      sessions: await q('SELECT g.slug, s.mode, s.status, s.score, s.integrity, s.assisted, s.started_at, s.finished_at FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
+      achievements: await q('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id=$1'),
+      rewards: await q('SELECT kind, amount, reason, created_at FROM reward_ledger WHERE user_id=$1'),
+      saves: await q('SELECT g.slug, s.data, s.version, s.updated_at FROM saves s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
+    };
+    res.setHeader('Content-Disposition', 'attachment; filename="my-data.json"');
+    res.json(data);
+  });
+
+  /** Account deletion: requires password; anonymises the user and removes personal data. */
+  r.delete('/me', rateLimit('delete-account', 5, 60_000), async (req, res) => {
+    const u = requirePlayer(req);
+    const { password } = parse(z.object({ password: z.string().min(1).max(200) }), req.body);
+    const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
+    if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
+    await withTx(db, async (tx) => {
+      for (const t of ['favourites', 'recent_plays', 'saves']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
+      await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);
+    });
+    res.clearCookie(SESSION_COOKIE, { path: '/' });
+    res.status(204).end();
+  });
+
+  r.post('/games/:slug/reports', rateLimit('report', 10, 60_000), async (req, res) => {
+    const body = parse(z.object({ kind: z.enum(['broken', 'performance', 'controls', 'content', 'copyright', 'other']), message: z.string().trim().min(3).max(1000) }), req.body);
+    const out = await db.query<{ id: string }>('INSERT INTO reports(game_id,user_id,kind,message) VALUES ($1,$2,$3,$4) RETURNING id', [await gameId(req.params.slug as string), req.user?.id ?? null, body.kind, body.message]);
+    res.status(201).json({ id: out.rows[0]!.id, message: 'Thanks. Our team reviews every report.' });
+  });
+
+  return r;
+}

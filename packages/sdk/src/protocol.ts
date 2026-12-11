@@ -1,0 +1,130 @@
+/**
+ * H5 Platform game <-> host protocol, version 1.
+ * Dependency-free validation so the client SDK stays tiny (Lite Mode friendly).
+ * Every message is validated on receipt; invalid messages are dropped and counted, never trusted.
+ */
+export const PROTOCOL = 'h5p' as const;
+export const PROTOCOL_VERSION = 1 as const;
+export const MAX_MESSAGE_BYTES = 64 * 1024;
+export const MAX_SAVE_BYTES = 16 * 1024;
+export const MAX_REPLAY_BYTES = 48 * 1024;
+
+export const GAME_EVENTS = [
+  'GAME_LOADING', 'GAME_READY', 'GAME_START', 'GAME_PAUSE', 'GAME_RESUME', 'GAME_SCORE_UPDATE',
+  'GAME_LEVEL_COMPLETE', 'GAME_OVER', 'GAME_SAVE', 'GAME_ERROR', 'ACHIEVEMENT_UNLOCKED',
+  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED',
+] as const;
+export type GameEventType = (typeof GAME_EVENTS)[number];
+
+export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART'] as const;
+export type HostCommandType = (typeof HOST_COMMANDS)[number];
+
+/** Capabilities a game may declare in GAME_READY. The portal shows features only for declared capabilities. */
+export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion'] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+export type PlayMode = 'ranked' | 'daily' | 'practice';
+
+export interface PayloadMap {
+  GAME_LOADING: { progress: number };
+  GAME_READY: { capabilities: Capability[] };
+  GAME_START: { mode: PlayMode };
+  GAME_PAUSE: Record<string, never>;
+  GAME_RESUME: Record<string, never>;
+  GAME_SCORE_UPDATE: { score: number };
+  GAME_LEVEL_COMPLETE: { level: number; score: number };
+  GAME_OVER: { score: number; durationMs: number; replay?: unknown; assisted?: boolean; stats?: Record<string, number> };
+  GAME_SAVE: { data: unknown };
+  GAME_ERROR: { code: string; message: string; fatal?: boolean };
+  ACHIEVEMENT_UNLOCKED: { id: string };
+  AD_STARTED: { placement: string };
+  AD_COMPLETED: { placement: string };
+  AD_FAILED: { placement: string; reason?: string };
+}
+
+export interface HostPayloadMap {
+  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown };
+  HOST_PAUSE: Record<string, never>;
+  HOST_RESUME: Record<string, never>;
+  HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean };
+  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string };
+}
+
+export interface GameMessage<T extends GameEventType = GameEventType> {
+  protocol: typeof PROTOCOL; v: typeof PROTOCOL_VERSION; nonce: string; seq: number; type: T; payload: PayloadMap[T];
+}
+export interface HostMessage<T extends HostCommandType = HostCommandType> {
+  protocol: typeof PROTOCOL; v: typeof PROTOCOL_VERSION; type: T; payload: HostPayloadMap[T];
+}
+
+export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const isNonNegInt = (v: unknown, max = Number.MAX_SAFE_INTEGER) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
+const isShortString = (v: unknown, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
+const jsonSize = (v: unknown) => { try { return JSON.stringify(v)?.length ?? 0; } catch { return Infinity; } };
+const MODES: PlayMode[] = ['ranked', 'daily', 'practice'];
+
+function validatePayload(type: GameEventType, p: unknown): string | null {
+  if (!isObj(p)) return 'payload must be an object';
+  switch (type) {
+    case 'GAME_LOADING': return typeof p.progress === 'number' && p.progress >= 0 && p.progress <= 1 ? null : 'progress must be 0..1';
+    case 'GAME_READY': return Array.isArray(p.capabilities) && p.capabilities.length <= CAPABILITIES.length && p.capabilities.every((c) => (CAPABILITIES as readonly string[]).includes(c as string)) ? null : 'unknown capability';
+    case 'GAME_START': return MODES.includes(p.mode as PlayMode) ? null : 'invalid mode';
+    case 'GAME_PAUSE': case 'GAME_RESUME': return null;
+    case 'GAME_SCORE_UPDATE': return isNonNegInt(p.score, 1e9) ? null : 'score must be a non-negative integer';
+    case 'GAME_LEVEL_COMPLETE': return isNonNegInt(p.level, 1e6) && isNonNegInt(p.score, 1e9) ? null : 'invalid level payload';
+    case 'GAME_OVER':
+      if (!isNonNegInt(p.score, 1e9)) return 'score must be a non-negative integer';
+      if (!isNonNegInt(p.durationMs, 24 * 3600 * 1000)) return 'invalid durationMs';
+      if (p.assisted !== undefined && typeof p.assisted !== 'boolean') return 'assisted must be boolean';
+      if (p.replay !== undefined && jsonSize(p.replay) > MAX_REPLAY_BYTES) return 'replay too large';
+      if (p.stats !== undefined && (!isObj(p.stats) || Object.values(p.stats).some((x) => typeof x !== 'number'))) return 'stats must be numeric';
+      return null;
+    case 'GAME_SAVE': return jsonSize(p.data) <= MAX_SAVE_BYTES ? null : 'save too large';
+    case 'GAME_ERROR': return isShortString(p.code, 64) && typeof p.message === 'string' && p.message.length <= 500 ? null : 'invalid error payload';
+    case 'ACHIEVEMENT_UNLOCKED': return isShortString(p.id, 64) ? null : 'invalid achievement id';
+    case 'AD_STARTED': case 'AD_COMPLETED': case 'AD_FAILED': return isShortString(p.placement, 64) ? null : 'invalid placement';
+  }
+}
+
+export function validateGameMessage(raw: unknown): ValidationResult<GameMessage> {
+  if (jsonSize(raw) > MAX_MESSAGE_BYTES) return { ok: false, error: 'message too large' };
+  if (!isObj(raw)) return { ok: false, error: 'not an object' };
+  if (raw.protocol !== PROTOCOL) return { ok: false, error: 'wrong protocol' };
+  if (raw.v !== PROTOCOL_VERSION) return { ok: false, error: 'unsupported protocol version' };
+  if (!isShortString(raw.nonce, 128)) return { ok: false, error: 'missing nonce' };
+  if (!isNonNegInt(raw.seq)) return { ok: false, error: 'invalid seq' };
+  if (!(GAME_EVENTS as readonly string[]).includes(raw.type as string)) return { ok: false, error: 'unknown event type' };
+  const err = validatePayload(raw.type as GameEventType, raw.payload);
+  if (err) return { ok: false, error: err };
+  return { ok: true, value: raw as unknown as GameMessage };
+}
+
+export function validateHostMessage(raw: unknown): ValidationResult<HostMessage> {
+  if (!isObj(raw) || raw.protocol !== PROTOCOL || raw.v !== PROTOCOL_VERSION) return { ok: false, error: 'wrong protocol' };
+  if (!(HOST_COMMANDS as readonly string[]).includes(raw.type as string) || !isObj(raw.payload)) return { ok: false, error: 'unknown command' };
+  const p = raw.payload;
+  if (raw.type === 'HOST_INIT' || raw.type === 'HOST_RESTART') {
+    if (!isShortString(p.sessionNonce, 128) || !MODES.includes(p.mode as PlayMode) || !Number.isInteger(p.seed)) return { ok: false, error: 'invalid init' };
+  }
+  return { ok: true, value: raw as unknown as HostMessage };
+}
+
+/** Simple token bucket used by the host to cap message floods from a game frame. */
+export class TokenBucket {
+  private tokens: number;
+  private last: number;
+  constructor(private readonly capacity: number, private readonly refillPerSec: number, private readonly now: () => number = () => Date.now()) {
+    this.tokens = capacity;
+    this.last = now();
+  }
+  take(): boolean {
+    const t = this.now();
+    this.tokens = Math.min(this.capacity, this.tokens + ((t - this.last) / 1000) * this.refillPerSec);
+    this.last = t;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
