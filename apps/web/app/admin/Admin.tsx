@@ -9,6 +9,8 @@ interface Report { id: string; slug: string; kind: string; message: string; crea
 interface Flag { key: string; enabled: boolean; description: string }
 interface Audit { id: number; action: string; target: string; actor: string | null; created_at: string; details: unknown }
 
+interface Mail { id: string; to_addr: string; subject: string; body: string; status: string; created_at: string }
+
 /** Minimal API-backed admin console (charter §26 slice). Every change requires a reason and is audited server-side. */
 export function Admin() {
   const [me, setMe] = useState<User | null | undefined>(undefined);
@@ -17,6 +19,7 @@ export function Admin() {
   const [reports, setReports] = useState<Report[]>([]);
   const [flags, setFlags] = useState<Flag[]>([]);
   const [audit, setAudit] = useState<Audit[]>([]);
+  const [outbox, setOutbox] = useState<Mail[]>([]);
   const [err, setErr] = useState<string | null>(null);
 
   async function load() {
@@ -24,6 +27,7 @@ export function Admin() {
       const [o, g, r, f] = await Promise.all([api<Overview>('/admin/overview'), api<{ items: AdminGame[] }>('/admin/games?limit=100'), api<{ items: Report[] }>('/admin/reports'), api<{ items: Flag[] }>('/admin/flags')]);
       setOv(o); setGames(g.items); setReports(r.items); setFlags(f.items);
       api<{ items: Audit[] }>('/admin/audit?limit=20').then((a) => setAudit(a.items)).catch(() => setAudit([]));
+      api<{ items: Mail[] }>('/admin/outbox?limit=20').then((m) => setOutbox(m.items)).catch(() => setOutbox([]));
     } catch (e) { setErr((e as Error).message); }
   }
   useEffect(() => { getMe().then((u) => { setMe(u); if (u && u.role !== 'player') void load(); }); }, []);
@@ -58,6 +62,11 @@ export function Admin() {
           <tr key={f.key}><td><b>{f.key}</b><br /><span className="small muted">{f.description}</span></td><td>{f.enabled ? 'On' : 'Off'}</td>
             <td>{me.role === 'admin' && <button className="btn ghost small" onClick={() => { const r = reason(`turning ${f.key} ${f.enabled ? 'off' : 'on'}`); if (r) void act(() => api(`/admin/flags/${f.key}`, { method: 'PATCH', body: { enabled: !f.enabled, reason: r } })); }}>Toggle</button>}</td></tr>))}</tbody></table>
       </section>
+      {me.role === 'admin' && <section className="card"><h2>Email outbox</h2>
+        <p className="small muted">Every email the platform sends. Without SMTP settings, emails are only recorded here (local mode).</p>
+        {outbox.length ? <table className="table"><tbody>{outbox.map((m) => <tr key={m.id}><td className="small">{new Date(m.created_at).toLocaleString()}</td><td>{m.to_addr}</td><td>{m.subject}</td><td>{m.status}</td>
+          <td><details><summary>View</summary><pre className="small" style={{ whiteSpace: 'pre-wrap', maxWidth: 420 }}>{m.body}</pre></details></td></tr>)}</tbody></table> : <p className="muted">No emails yet.</p>}
+      </section>}
       {audit.length > 0 && <section className="card"><h2>Audit log</h2><table className="table"><tbody>{audit.map((a) => <tr key={a.id}><td className="small">{new Date(a.created_at).toLocaleString()}</td><td>{a.actor ?? '–'}</td><td>{a.action}</td><td>{a.target}</td></tr>)}</tbody></table></section>}
     </div>
   );

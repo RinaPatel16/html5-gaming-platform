@@ -24,6 +24,9 @@ export const openApiSpec = {
     '/auth/register': { post: { summary: 'Register; upgrades the current guest in place', responses: { 201: { description: 'Player session' }, 409: { $ref: '#/components/responses/Error' } } } },
     '/auth/login': { post: { summary: 'Log in; optional guest progress merge', responses: { ...ok('Player session'), 401: { $ref: '#/components/responses/Error' } } } },
     '/auth/logout': { post: { summary: 'Revoke current session', responses: { 204: { description: 'Logged out' } } } },
+    '/auth/password/forgot': { post: { summary: 'Email a single-use reset link (always 202, no account disclosure)', responses: { 202: { description: 'Accepted' } } } },
+    '/auth/password/reset': { post: { summary: 'Set a new password with a reset token; signs out all sessions', responses: { 204: { description: 'Password changed' }, 400: { description: 'Invalid or expired token' } } } },
+    '/auth/password/change': { post: { summary: 'Change password while signed in; signs out other sessions', responses: { 204: { description: 'Password changed' } } } },
     '/auth/logout-all': { post: { summary: 'Revoke all sessions', responses: ok('Count revoked') } },
     '/auth/sessions': { get: { summary: 'List active sessions (linked devices)', responses: ok('Sessions') } },
     '/auth/me': { get: { summary: 'Current user', responses: ok('User') } },
@@ -56,6 +59,7 @@ export const openApiSpec = {
     '/admin/reports/{id}': { patch: { summary: 'Triage report (audited)', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }], responses: ok('Report') } },
     '/admin/flags': { get: { summary: 'Feature flags', responses: ok('Flags') } },
     '/admin/flags/{key}': { patch: { summary: 'Toggle flag (admin, audited)', parameters: [{ name: 'key', in: 'path', required: true, schema: { type: 'string' } }], responses: ok('Flag') } },
+    '/admin/outbox': { get: { summary: 'Email outbox (admin)', responses: ok('Emails') } },
     '/admin/audit': { get: { summary: 'Audit log (admin)', responses: ok('Entries') } },
   },
 } as const;

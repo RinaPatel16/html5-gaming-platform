@@ -1,11 +1,11 @@
 # Known issues and blockers
 
-## Owner decisions needed
-1. **Brand name** — working name "Joyloop"; none of the shortlisted names have been trademark/domain checked (BUSINESS_MODEL.md).
-2. **Email provider** for password reset and verification (cost/agreement → needs approval).
-3. **Hosting / production deployment** — not started; needs approval of provider and spend.
-4. **Legal review** — privacy, terms, cookie pages are drafts and labelled as such.
-5. **Prior competitor workbook** referenced by the charter was not available; research was rebuilt from scratch (RES-008).
+## Owner decisions (answered 2026-12-11, ADR-011)
+1. Brand: **Joyloop**. Trademark/domain check still to do before public launch.
+2. Email: owner's Gmail as temporary sender. Real delivery needs a Gmail app password; until then emails appear in the admin outbox.
+3. Hosting: **localhost only** until the project is complete.
+4. Legal review: **owner** reviews the policy pages; they stay marked draft until signed off.
+5. Prior competitor workbook referenced by the charter was not available; research was rebuilt from scratch (RES-008).
 
 ## Technical
 - Dockerfiles and compose untested (images unavailable in build environment).

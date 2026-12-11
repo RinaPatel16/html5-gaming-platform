@@ -26,7 +26,7 @@ RES-005,Research & Business,Deeper game-page and registered-flow audit for remai
 RES-006,Research & Business,"Recheck Armor Games, Newgrounds, MSN Games (blocked in first pass)",§3,charter,P1,0,Requires Further Research,Planned,Access result updated with evidence,,,
 RES-007,Research & Business,Periodic competitor re-audit (quarterly),§3,charter,P2,0,Fully Specified,Planned,Dated re-audit entries,,,
 RES-008,Research & Business,Import prior competitor workbook and map original 84 requirements / 4 deferred rows,§43 §45,charter,P0,0,Requires Further Research,Blocked,Each workbook row mapped to a register ID,,,Owner to upload the workbook
-BUS-001,Research & Business,Brand name options with trademark/domain checks,§5,charter,P0,0,Requires Legal Review,Implemented,Shortlist with check results; owner picks,review,docs/BUSINESS_MODEL.md,Paid trademark search needs approval
+BUS-001,Research & Business,Brand name options with trademark/domain checks,§5,charter,P0,0,Requires Legal Review,Implemented,"Shortlist with check results; owner picks. Owner chose ""Joyloop"" on 2026-12-11 (ADR-011); trademark/domain check still outstanding",review,docs/BUSINESS_MODEL.md,Paid trademark search needs approval
 BUS-002,Research & Business,"Positioning, personas, target countries, segments",§5,charter,P0,0,Fully Specified,Implemented,Documented in BUSINESS_MODEL.md,review,docs/BUSINESS_MODEL.md,
 BUS-003,Research & Business,Financial model conservative/base/optimistic with documented assumptions,§36,charter,P0,0,Fully Specified,Implemented,Model formulas and assumptions; no forecasts as facts,review,docs/FINANCIAL_MODEL.md,
 BUS-004,Research & Business,"Product line roadmaps (portal, studio, dev platform, distribution, marketplace, white-label, ads, testing, mobile)",§5,charter,P1,0,Fully Specified,Implemented,Each line has buyer/problem/value/cost/metric,review,docs/ROADMAP.md,
@@ -184,6 +184,9 @@ USR-015,Users & Profiles,"Level/XP display, achievements, statistics, history on
 USR-016,Users & Profiles,"Cosmetic profile customization, avatar items, inventory",§14 §16,charter,P2,4,Fully Specified,Planned,,,,
 USR-017,Users & Profiles,Age-appropriate onboarding and age gate,§14 §27,"competitor (Agame, Kongregate)",P0,3,Requires Legal Review,Planned,Year-of-birth prompt before accounts; under-13 flows,,,
 USR-018,Users & Profiles,Minimal data collection and privacy defaults,§14,charter,P0,2,Fully Specified,Tested,Guests store no PII,apps/api/test/api.test.ts#export,,
+USR-019,Users & Profiles,"Forgotten password: emailed single-use reset link (hashed token, 30 min expiry, no account disclosure, signs out all sessions)",§14 §21,gap (identified 2026-12-11),P0,2,Fully Specified,Tested,Same 202 for known/unknown email; token works once; expired/older tokens rejected; old password stops working; sessions revoked,apps/api/test/api.test.ts#password reset and change; tests/e2e/portal.spec.ts#forgotten password,apps/api/src/routes/auth.ts; apps/web/components/PasswordForms.tsx,USR-021
+USR-020,Users & Profiles,Signed-in password change requiring current password; other sessions signed out,§14 §21,gap (identified 2026-12-11),P1,2,Fully Specified,Tested,"Wrong current password rejected; current session kept, others revoked; guests refused",apps/api/test/api.test.ts#signed-in change,apps/api/src/routes/auth.ts; apps/web/app/profile/Profile.tsx,
+USR-021,Users & Profiles,"Transactional email service: outbox record of every email, SMTP delivery when configured, admin outbox view",§21 §26,gap (identified 2026-12-11),P0,2,Fully Specified,Tested,Without SMTP emails are recorded and visible to admins only; with SMTP_URL they are delivered and status recorded,apps/api/test/api.test.ts#email outbox; tests/e2e/portal.spec.ts#forgotten password,apps/api/src/services/mailer.ts; apps/api/src/migrations/002_password_reset.sql,Real delivery needs owner Gmail app password (ADR-011)
 REC-001,Recommendations,"Rule-based recommendations (because-you-played, similar, device-suitable)",§15,charter,P1,3,Fully Specified,Planned,,,,
 REC-002,Recommendations,User reset/opt-out of personalization,§15,charter,P1,3,Fully Specified,Planned,,,,
 REC-003,Recommendations,ML recommendations when lawful data suffices,§15,charter,P3,8,Requires Technical Validation,Planned,,,,
@@ -313,7 +316,7 @@ SEC-008,Security & Compliance,Production games origin on separate registrable do
 SEC-009,Security & Compliance,Dependency scanning in CI,§37,charter,P1,2,Fully Specified,Planned,npm audit / Dependabot,,,
 SEC-010,Security & Compliance,Secrets management; prod refuses default secret,§37,charter,P0,2,Fully Specified,Implemented,Prod requires TOKEN_SECRET ≥32 chars,manual,config.ts,
 SEC-011,Security & Compliance,Nonce-based CSP for portal (remove unsafe-inline),§37,charter,P1,3,Fully Specified,Planned,,,,
-SEC-012,Security & Compliance,"Legal review: GDPR, DPDP, COPPA, cookies, consumer, advertising",§37,charter,P0,3,Requires Legal Review,Planned,Counsel sign-off,,,Counsel
+SEC-012,Security & Compliance,"Legal review: GDPR, DPDP, COPPA, cookies, consumer, advertising",§37,charter,P0,3,Requires Legal Review,Planned,Counsel sign-off,,,Counsel; Owner (Rina) will review policy pages (ADR-011)
 SEC-013,Security & Compliance,Consent dashboard / privacy preference centre,§37,"competitor (CrazyGames, 247)",P0,3,Fully Specified,Planned,Before any optional cookies/analytics,,,
 SEC-014,Security & Compliance,Responsible disclosure policy; future bug bounty,§37,charter,P1,3,Fully Specified,Planned,security.txt and policy,,,
 SEC-015,Security & Compliance,"Backups, tested restores, DR plan",§37 §39,charter,P0,3,Fully Specified,Planned,,,,Hosting
@@ -338,7 +341,7 @@ I18N-003,Internationalization & Enterprise,Carrier billing and partner SSO adapt
 ANA-001,Analytics & Experiments,"First-party event taxonomy with consent, dedup, retention",§34,charter,P1,3,Fully Specified,Planned,,,,
 ANA-002,Analytics & Experiments,"Dashboards: DAU/WAU/MAU, load success, start conversion, retention",§34,charter,P1,3,Fully Specified,Planned,,,,
 ANA-003,Analytics & Experiments,Experiment framework with guardrails,§34,charter,P2,3,Fully Specified,Planned,,,,
-OPS-001,Operations,Hosting comparison and owner approval before production,§39,charter,P0,3,Requires Commercial Approval,Planned,Option comparison doc; approval,,,Owner approval
+OPS-001,Operations,Hosting comparison and owner approval before production,§39,charter,P0,3,Requires Commercial Approval,Planned,Option comparison doc; approval,,,Owner approval; Owner decision 2026-12-11: localhost only until the project is complete (ADR-011)
 OPS-002,Operations,"Staging/prod environments, HTTPS/CDN, alerts, uptime",§39,charter,P0,3,Fully Specified,Planned,,,,
 OPS-003,Operations,Incident runbooks and kill switches,§39,charter,P0,2,Fully Specified,Implemented,INCIDENT_RUNBOOK.md; feature flags,review,docs/INCIDENT_RUNBOOK.md,
 OPS-004,Operations,Live-ops event engine and calendar,§40,charter,P2,4,Fully Specified,Planned,,,,

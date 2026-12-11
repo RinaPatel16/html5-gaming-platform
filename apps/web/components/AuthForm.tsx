@@ -67,7 +67,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
       {error && <p className="error-text" role="alert">{error}</p>}
       <button className="btn" disabled={busy} style={{ width: '100%' }}>{busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}</button>
       <p className="small muted" style={{ marginTop: 12 }}>
-        {mode === 'login' ? <>New here? <Link href="/register">Create an account</Link>. Password resets arrive with email delivery (planned).</> : <>Already have an account? <Link href="/login">Sign in</Link>. By creating an account you agree to the <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy notice</Link>.</>}
+        {mode === 'login' ? <>New here? <Link href="/register">Create an account</Link>. <Link href="/forgot-password">Forgot your password?</Link></> : <>Already have an account? <Link href="/login">Sign in</Link>. By creating an account you agree to the <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy notice</Link>.</>}
       </p>
     </form>
   );

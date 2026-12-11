@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { ChangePasswordForm } from '@/components/PasswordForms';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, getMe, refreshMe } from '@/lib/client-api';
@@ -123,6 +124,7 @@ export function Profile() {
             {!isGuest && <button className="btn secondary" onClick={() => logout(true)}>Sign out everywhere</button>}
             {!isGuest && <button className="btn danger" onClick={deleteAccount}>Delete account</button>}
           </div>
+          {!isGuest && <ChangePasswordForm />}
         </section>
       )}
     </div>

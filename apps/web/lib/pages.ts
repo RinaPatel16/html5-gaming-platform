@@ -31,7 +31,7 @@ export const PAGES: Record<string, InfoPage> = {
     ['Report problems', 'Use “Report a problem” on any game page. Every report is reviewed by a person.'],
   ] },
   privacy: { title: 'Privacy notice', description: 'What data we collect and why.', draft: true, sections: [
-    ['Draft notice', 'This is a working draft for the development preview and has not yet been reviewed by legal counsel. It will be finalized before public launch (GDPR, India DPDP and COPPA considerations are tracked in our compliance register).'],
+    ['Draft notice', 'This is a working draft for the development preview and is awaiting review by the site owner and will be finalized before public launch (GDPR, India DPDP and COPPA considerations are tracked in our compliance register).'],
     ['What we collect', 'Guests: an anonymous identifier, games played, scores, achievements and favourites. Accounts: additionally your email, username and a securely hashed password. We do not collect your name, birthday, location or contacts.'],
     ['Why', 'To run games, keep your progress, show fair leaderboards and keep the service secure. We do not sell personal data and do not run behavioural advertising.'],
     ['Your controls', 'Download your data, reset guest progress, sign out everywhere, or delete your account from your profile’s Privacy tab.'],

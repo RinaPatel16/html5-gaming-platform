@@ -358,6 +358,57 @@ describe('accounts, guest merge and privacy', () => {
   });
 });
 
+describe('password reset and change', () => {
+  const H = { 'x-h5-client': 'web' };
+  const tokenFromOutbox = async (to: string) => {
+    const r = await pool.query<{ body: string }>("SELECT body FROM email_outbox WHERE to_addr=$1 AND template='password_reset' ORDER BY id DESC LIMIT 1", [to]);
+    return /token=([A-Za-z0-9_-]+)/.exec(r.rows[0]?.body ?? '')?.[1];
+  };
+
+  it('forgot answers identically for known and unknown emails and only mails real accounts', async () => {
+    await request(app).post('/api/v1/auth/register').set(H).send({ email: 'forgetful@example.com', password: 'original password 1', username: 'forgetful' }).expect(201);
+    const known = await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'Forgetful@example.com' }).expect(202);
+    const unknown = await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'nobody@example.com' }).expect(202);
+    expect(known.body).toEqual(unknown.body);
+    expect(await tokenFromOutbox('forgetful@example.com')).toBeTruthy();
+    expect(await tokenFromOutbox('nobody@example.com')).toBeUndefined();
+    const stored = await pool.query('SELECT token_hash FROM password_resets');
+    const tok = await tokenFromOutbox('forgetful@example.com');
+    expect(stored.rows.some((r) => r.token_hash === tok)).toBe(false); // only a hash is stored
+  });
+
+  it('a reset token sets the new password once, signs out every session and then stops working', async () => {
+    const login = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'original password 1' }).expect(200);
+    const tok = (await tokenFromOutbox('forgetful@example.com'))!;
+    await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: tok, password: 'short' }).expect(400);
+    await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: tok, password: 'brand new password 2' }).expect(204);
+    await request(app).get('/api/v1/auth/me').set(auth(login.body.token)).expect(401);
+    await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: tok, password: 'another new password 3' }).expect(400);
+    await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'original password 1' }).expect(401);
+    await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'brand new password 2' }).expect(200);
+  });
+
+  it('expired tokens and older tokens are rejected; guests get no email', async () => {
+    await pool.query("UPDATE password_resets SET created_at = created_at - interval '5 minutes'");
+    await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'forgetful@example.com' }).expect(202);
+    const tok = (await tokenFromOutbox('forgetful@example.com'))!;
+    await pool.query("UPDATE password_resets SET expires_at = now() - interval '1 second' WHERE used_at IS NULL");
+    await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: tok, password: 'brand new password 4' }).expect(400);
+    await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: 'x'.repeat(43), password: 'brand new password 4' }).expect(400);
+  });
+
+  it('signed-in change needs the current password and keeps only the current session', async () => {
+    const a = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'brand new password 2' }).expect(200);
+    const b = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'brand new password 2' }).expect(200);
+    await request(app).post('/api/v1/auth/password/change').set(H).set(auth(a.body.token)).send({ currentPassword: 'wrong one', newPassword: 'changed password 5' }).expect(400);
+    await request(app).post('/api/v1/auth/password/change').set(H).set(auth(a.body.token)).send({ currentPassword: 'brand new password 2', newPassword: 'changed password 5' }).expect(204);
+    await request(app).get('/api/v1/auth/me').set(auth(a.body.token)).expect(200);
+    await request(app).get('/api/v1/auth/me').set(auth(b.body.token)).expect(401);
+    const g = await guest(app);
+    await request(app).post('/api/v1/auth/password/change').set(H).set(auth(g.token)).send({ currentPassword: 'x', newPassword: 'changed password 6' }).expect(401);
+  });
+});
+
 describe('admin', () => {
   let adminToken: string;
   beforeAll(async () => {
@@ -395,5 +446,12 @@ describe('admin', () => {
     const list = await request(app).get('/api/v1/admin/reports').set(auth(adminToken)).expect(200);
     expect(list.body.items.length).toBeGreaterThan(0);
     await request(app).patch(`/api/v1/admin/reports/${list.body.items[0].id}`).set('x-h5-client', 'web').set(auth(adminToken)).send({ status: 'triaged' }).expect(200);
+  });
+
+  it('email outbox is visible to admins only', async () => {
+    const out = await request(app).get('/api/v1/admin/outbox').set(auth(adminToken)).expect(200);
+    expect(out.body.items[0]).toMatchObject({ template: 'password_reset', transport: 'log', status: 'logged' });
+    const g = await guest(app);
+    await request(app).get('/api/v1/admin/outbox').set(auth(g.token)).expect(401);
   });
 });

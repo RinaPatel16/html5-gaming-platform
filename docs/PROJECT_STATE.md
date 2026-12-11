@@ -3,13 +3,13 @@
 Last updated: 2026-12-11 (end of Phase 1 / first Phase 2 slice)
 
 ## Progress (count-based, see ADR-010)
-**Overall: 31.5% complete** (117 of 372 requirements tested; 47 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
+**Overall: 32% complete** (120 of 375 requirements tested; 47 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
 
 | Phase | Requirements | Tested | Implemented (untested) | % complete |
 |---|---|---|---|---|
 | 0 | 18 | 0 | 14 | 0% |
 | 1 | 14 | 12 | 2 | 85.7% |
-| 2 | 143 | 103 | 31 | 72% |
+| 2 | 146 | 106 | 31 | 72.6% |
 | 3 | 66 | 1 | 0 | 1.5% |
 | 4 | 49 | 0 | 0 | 0% |
 | 5 | 19 | 1 | 0 | 5.3% |
@@ -19,8 +19,8 @@ Last updated: 2026-12-11 (end of Phase 1 / first Phase 2 slice)
 
 | Priority | Requirements | Tested | % complete |
 |---|---|---|---|
-| P0 | 165 | 115 | 69.7% |
-| P1 | 72 | 2 | 2.8% |
+| P0 | 167 | 117 | 70.1% |
+| P1 | 73 | 3 | 4.1% |
 | P2 | 91 | 0 | 0% |
 | P3 | 40 | 0 | 0% |
 | P4 | 4 | 0 | 0% |
@@ -32,8 +32,11 @@ Last updated: 2026-12-11 (end of Phase 1 / first Phase 2 slice)
 - Five original games (Glowworm, Pair Bloom, Sprint Sums, Reflex Lab, Prism Breaker), sandboxed on an isolated origin with strict CSP, talking through SDK protocol v1.
 - API (Express + Postgres): guest/real accounts, sessions, CSRF guard, rate limits, server-chosen seeds, replay/plausibility verification, idempotent XP/achievement ledger, daily ranked attempt, leaderboards, saves with optimistic versioning, reports, feature flags, audit log, OpenAPI.
 
-## Blocked / needs owner
-See KNOWN_ISSUES.md §Owner decisions.
+## Owner decisions (ADR-011)
+Brand Joyloop · localhost hosting until complete · owner does legal review · owner Gmail as temporary sender (app password needed for real delivery).
+
+## Recently added
+Forgotten-password and change-password flows with an email outbox (USR-019..021).
 
 ## Next
-Phase 2 remainder: cloud-save bridge in games, Challenge Links, password reset (needs email provider approval), cross-browser E2E (Firefox/WebKit), first green CI run, independent review.
+Phase 2 remainder: cloud-save bridge in games, Challenge Links, cross-browser E2E (Firefox/WebKit), first green CI run, independent review.

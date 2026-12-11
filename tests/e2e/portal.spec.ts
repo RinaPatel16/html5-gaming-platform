@@ -127,7 +127,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/help', '/privacy']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -147,4 +147,45 @@ test('admin console requires staff and changes are audited', async ({ page }) =>
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Games' })).toBeVisible();
   await expect(page.getByText('published games')).toBeVisible();
+});
+
+test('forgotten password: email link resets the password and old one stops working', async ({ page, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const email = `reset${Date.now()}@example.test`;
+  await page.goto('/register');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Username').fill(`rs${Date.now() % 1e8}`);
+  await page.getByLabel('Password').fill('my first password');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.context().clearCookies();
+
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await page.getByLabel('Email').fill(email);
+  await page.getByRole('button', { name: 'Send reset link' }).click();
+  await expect(page.getByRole('status')).toContainText('If an account uses that email');
+
+  // Read the email from the local outbox as an admin would.
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await (await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } })).json();
+  const box = await (await api.get('/api/v1/admin/outbox?limit=50', { headers: { Authorization: `Bearer ${admin.token}` } })).json();
+  const mail = box.items.find((m: { to_addr: string }) => m.to_addr === email);
+  const link = /http\S+token=[\w-]+/.exec(mail.body)![0];
+  await api.dispose();
+
+  await page.goto(link.replace(/^https?:\/\/[^/]+/, ''));
+  await page.getByLabel('New password', { exact: true }).fill('my second password');
+  await page.getByLabel('Repeat new password').fill('my second password');
+  await page.getByRole('button', { name: 'Save new password' }).click();
+  await expect(page.getByRole('heading', { name: 'Password changed' })).toBeVisible();
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill('my first password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByText('Email or password is incorrect')).toBeVisible();
+  await page.getByLabel('Password').fill('my second password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
 });

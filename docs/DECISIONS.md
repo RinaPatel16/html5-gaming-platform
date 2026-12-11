@@ -31,3 +31,11 @@ Placeholder only, configurable via `NEXT_PUBLIC_BRAND_NAME`. Trademark/domain ch
 
 ## ADR-010 Progress metric (2026-12-11)
 Owner asked for % complete at each phase. Decision: % = requirements with status `Tested` ÷ all non-excluded requirements in `docs/requirements/REQUIREMENTS.csv`, reported overall and per phase by `scripts/req-stats.mjs`. It is a count, not effort-weighted: small P0 items and large P3 items count the same, so early percentages run ahead of remaining effort. Status: accepted.
+
+## ADR-011 Owner decisions: brand, hosting, legal review, email (2026-12-11)
+Decided by Rina (owner) on 2026-12-11:
+- **Brand:** "Joyloop" (already the default `NEXT_PUBLIC_BRAND_NAME` / `BRAND_NAME`). Trademark and domain checks are still outstanding (BUS-001) and are needed before public launch.
+- **Hosting:** localhost only until the whole project is complete. No production deployment, no hosting spend (OPS-001 stays open).
+- **Legal review:** the owner will review the privacy, terms, cookie and community pages herself. Pages stay labelled "draft" until she signs them off (SEC-012).
+- **Email:** the owner gave her own Gmail address as the temporary sender/contact. Implementation: a mailer that records every email in `email_outbox` (visible to admins at /admin) and delivers through SMTP only when `SMTP_URL` is set. Real delivery through Gmail needs a Gmail *app password* from the owner (`SMTP_URL=smtps://<gmail>:<app-password>@smtp.gmail.com:465`, `MAIL_FROM` = the same address). The address is kept in the local, git-ignored `.env`, not in the repository. Until then reset links are read from the admin outbox, which is enough for localhost.
+Status: accepted.

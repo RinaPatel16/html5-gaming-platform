@@ -1,6 +1,6 @@
 # Deployment
 
-Status: **not deployed.** Production deployment requires owner approval (charter §2).
+Status: **localhost only** by owner decision (ADR-011) until the project is complete. Production deployment still requires owner approval (charter §2).
 
 Planned shape: web (Next.js standalone), api (Node), games static origin on a separate domain, managed Postgres 16. Files: `infrastructure/docker/*` (untested), `.github/workflows/ci.yml`.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.0 — 2026-12-11
+- Forgotten password (emailed single-use link), signed-in password change, email outbox with optional SMTP, admin outbox view.
+- Owner decisions recorded (ADR-011).
+
 ## 0.2.0 — 2026-12-11
 - Five original games, sandboxed games origin, SDK protocol v1 + host bridge.
 - Next.js portal: discovery, search, categories, A–Z, daily hub, leaderboards, profile, auth, admin, SEO, preferences.

@@ -84,6 +84,14 @@ export function adminRoutes(db: pg.Pool) {
     res.json(out);
   });
 
+  /** Email outbox: lets the owner see emails while running locally without an SMTP provider. Bodies are admin-only. */
+  r.get('/admin/outbox', async (req, res) => {
+    admin(req);
+    const q = parse(pagination, req.query);
+    const out = await db.query('SELECT id, to_addr, template, subject, body, transport, status, error, created_at, sent_at, count(*) OVER()::int AS total FROM email_outbox ORDER BY id DESC LIMIT $1 OFFSET $2', [q.limit, q.offset]);
+    res.json({ items: out.rows, total: out.rows[0]?.total ?? 0 });
+  });
+
   r.get('/admin/audit', async (req, res) => {
     admin(req);
     const q = parse(pagination, req.query);
