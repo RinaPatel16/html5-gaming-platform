@@ -1,10 +1,18 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import type { Express } from 'express';
 import type pg from 'pg';
 import { sprintsums, pairbloom, dailySeed } from '@h5/games-core';
 import { setup, guest, auth, age, playGlowworm } from './helpers';
 import { openApiSpec } from '../src/openapi';
+import { createGamesApp } from '../src/gamesServer';
+import { formatLog, onError } from '../src/logger';
+import { createApp } from '../src/app';
+import { seedCatalogue } from '../src/seed';
+import { syncProvider } from '../src/providers/sync';
+import { DevFixtureAdapter } from '../src/providers/devFixture';
+import { fingerprint } from '../src/providers/types';
+import { execFileSync } from 'node:child_process';
 import { hashPassword } from '../src/security';
 import { redact } from '../src/services/mailer';
 
@@ -498,10 +506,14 @@ describe('independent review regressions', () => {
     const before = (await pool.query("SELECT xp FROM users WHERE email='farmer@example.com'")).rows[0].xp;
     const g = await guest(app);
     await playVerifiedGlowworm(g.token); // guest earns the same achievement + session XP
-    const guestSessionXp = (await pool.query("SELECT COALESCE(sum(amount),0)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='session'", [g.id])).rows[0].n;
+    // Expected gain: everything the guest earned, minus achievement XP for achievements the account already has.
+    const expectedGain = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND NOT (l.reason='achievement' AND EXISTS (
+        SELECT 1 FROM user_achievements pa JOIN users u ON u.id=pa.user_id WHERE u.email='farmer@example.com' AND l.idempotency_key = 'ach:' || $1::text || ':' || pa.achievement_id))`, [g.id])).rows[0].n;
+    const duplicated = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND l.reason='achievement'`, [g.id])).rows[0].n;
+    expect(duplicated).toBeGreaterThan(0); // the guest did earn First Steps again
     await request(app).post('/api/v1/auth/login').set(H).set(auth(g.token)).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
     const after = (await pool.query("SELECT xp FROM users WHERE email='farmer@example.com'")).rows[0].xp;
-    expect(after - before).toBe(guestSessionXp);
+    expect(after - before).toBe(expectedGain);
     const ledgerSum = (await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com'")).rows[0].n;
     expect(ledgerSum).toBe(after);
   });
@@ -520,6 +532,177 @@ describe('independent review regressions', () => {
     await request(app).put('/api/v1/me/saves/reflex-lab').set(H).set(auth(g.token)).send({ data: { x: 1 }, expectedVersion: 0 }).expect(400);
     await pool.query("UPDATE games SET capabilities = array_append(capabilities, 'save') WHERE slug='reflex-lab'");
     await request(app).put('/api/v1/me/saves/reflex-lab').set(H).set(auth(g.token)).send({ data: { x: 1 }, expectedVersion: 0 }).expect(200);
+  });
+});
+
+describe('phase 2 hardening and admin configuration', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminTok = '';
+  beforeAll(async () => {
+    await pool.query("INSERT INTO users(kind,role,email,username,display_name,password_hash) VALUES ('player','admin','cfg@example.com','cfgadmin','Cfg',$1) ON CONFLICT DO NOTHING", [await hashPassword('config admin pass 1')]);
+    adminTok = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'cfg@example.com', password: 'config admin pass 1' })).body.token;
+  });
+
+  it('PLY-003/LIC-003: games origin only framable by the portal, no outside network, CSP on every file', async () => {
+    const games = createGamesApp();
+    for (const path of ['/glowworm/index.html', '/glowworm/game.js', '/glowworm/thumb.svg']) {
+      const r = await request(games).get(path).expect(200);
+      expect(r.headers['content-security-policy'], path).toContain('frame-ancestors http://localhost:3000');
+      expect(r.headers['content-security-policy']).toContain("connect-src 'self'");
+      expect(r.headers['content-security-policy']).toContain("object-src 'none'");
+    }
+    await request(games).get('/../apps/api/package.json').expect(404);
+  });
+
+  it('SEC-005: rate limits answer 429 with Retry-After', async () => {
+    process.env.H5_DISABLE_RATE_LIMIT = '0';
+    try {
+      let last = 0, retry: string | undefined;
+      for (let i = 0; i < 25; i++) {
+        const r = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'nobody@example.com', password: 'x' });
+        last = r.status; retry = r.headers['retry-after'];
+        if (r.status === 429) break;
+      }
+      expect(last).toBe(429);
+      expect(Number(retry)).toBeGreaterThan(0);
+    } finally { process.env.H5_DISABLE_RATE_LIMIT = '1'; }
+  });
+
+  it('SEC-010: production refuses weak secrets, missing SMTP and a shared games origin', () => {
+    const run = (env: Record<string, string>) => {
+      try { execFileSync(process.execPath, ['--import', 'tsx', '-e', "import('./src/config.ts')"], { env: { ...process.env, ...env }, stdio: 'pipe', cwd: process.cwd() }); return 'ok'; }
+      catch (e) { return String((e as { stderr?: Buffer }).stderr ?? e); }
+    };
+    expect(run({ NODE_ENV: 'production', TOKEN_SECRET: 'short', SMTP_URL: 'smtp://x' })).toMatch(/TOKEN_SECRET must be at least 32/);
+    expect(run({ NODE_ENV: 'production', TOKEN_SECRET: 'x'.repeat(40), SMTP_URL: '' })).toMatch(/SMTP_URL is required/);
+    expect(run({ NODE_ENV: 'development', GAMES_ORIGIN: 'http://localhost:3000', WEB_ORIGIN: 'http://localhost:3000' })).toMatch(/GAMES_ORIGIN must differ/);
+    expect(run({ NODE_ENV: 'production', TOKEN_SECRET: 'x'.repeat(40), SMTP_URL: 'smtp://x' })).toBe('ok');
+  });
+
+  it('GAM-003: rewarded sessions are capped per day', async () => {
+    const g = await guest(app);
+    for (let i = 0; i < 50; i++) await pool.query("INSERT INTO reward_ledger(user_id,kind,amount,reason,idempotency_key) VALUES ($1,'xp',1,'session',$2)", [g.id, `cap-test:${g.id}:${i}`]);
+    const { fin } = await playVerifiedGlowworm(g.token, 'practice');
+    const sessionXp = (await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='session'", [g.id])).rows[0].n;
+    expect(sessionXp).toBe(50);
+    expect(fin.status).toBe('finished');
+  });
+
+  it('DIS-013/SRC-009: popular sort uses real finished plays; release-date and capability filters work', async () => {
+    const pop = await request(app).get('/api/v1/games?sort=popular').expect(200);
+    const plays = pop.body.items.map((g: { plays7d: number }) => g.plays7d);
+    expect([...plays].sort((a: number, b: number) => b - a)).toEqual(plays);
+    const real = (await pool.query("SELECT count(*)::int AS n FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE g.slug=$1 AND s.status='finished' AND s.finished_at > now() - interval '7 days'", [pop.body.items[0].slug])).rows[0].n;
+    expect(pop.body.items[0].plays7d).toBe(real);
+    const future = await request(app).get('/api/v1/games?releasedAfter=2099-01-01').expect(200);
+    expect(future.body.items).toEqual([]);
+    const daily = await request(app).get('/api/v1/games?capability=daily').expect(200);
+    expect(daily.body.items.every((g: { capabilities: string[] }) => g.capabilities.includes('daily'))).toBe(true);
+    expect(daily.body.items.length).toBeGreaterThan(0);
+  });
+
+  it('DIS-009: homepage sections can be hidden and reordered by staff, with audit', async () => {
+    const list = await request(app).get('/api/v1/admin/homepage').set(auth(adminTok)).expect(200);
+    const key = list.body.items.find((s: { kind: string }) => s.kind === 'originals')?.key ?? list.body.items[0].key;
+    await request(app).patch(`/api/v1/admin/homepage/${key}`).set(H).set(auth(adminTok)).send({ visible: false }).expect(400);
+    await request(app).patch(`/api/v1/admin/homepage/${key}`).set(H).set(auth(adminTok)).send({ visible: false, reason: 'test hide' }).expect(200);
+    const home = await request(app).get('/api/v1/home').expect(200);
+    expect(JSON.stringify(home.body)).not.toContain(`"key":"${key}"`);
+    await request(app).patch(`/api/v1/admin/homepage/${key}`).set(H).set(auth(adminTok)).send({ visible: true, sort: 1, reason: 'restore' }).expect(200);
+    const audit = await request(app).get('/api/v1/admin/audit').set(auth(adminTok)).expect(200);
+    expect(audit.body.items[0]).toMatchObject({ action: 'homepage.update', target: `section:${key}` });
+  });
+
+  it('SRC-002: categories can be created, edited and deleted only when unused', async () => {
+    await request(app).post('/api/v1/admin/categories').set(H).set(auth(adminTok)).send({ slug: 'cozy', name: 'Cozy', reason: 'new collection' }).expect(201);
+    await request(app).post('/api/v1/admin/categories').set(H).set(auth(adminTok)).send({ slug: 'cozy', name: 'Cozy', reason: 'dup' }).expect(409);
+    await request(app).patch('/api/v1/admin/categories/cozy').set(H).set(auth(adminTok)).send({ name: 'Cosy', reason: 'spelling' }).expect(200);
+    expect((await request(app).get('/api/v1/categories').expect(200)).body.items.some((c: { slug: string; name: string }) => c.slug === 'cozy' && c.name === 'Cosy')).toBe(true);
+    await request(app).delete('/api/v1/admin/categories/puzzle').set(H).set(auth(adminTok)).send({ reason: 'test' }).expect(409);
+    await request(app).delete('/api/v1/admin/categories/cozy').set(H).set(auth(adminTok)).send({ reason: 'not needed' }).expect(204);
+    const g = await guest(app);
+    await request(app).post('/api/v1/admin/categories').set(H).set(auth(g.token)).send({ slug: 'nope', name: 'Nope', reason: 'x x x' }).expect(401);
+  });
+
+  it('DIS-034: badge rules are configurable and take effect immediately', async () => {
+    await request(app).put('/api/v1/admin/settings/badges').set(H).set(auth(adminTok)).send({ newDays: 30, updatedDays: 14, trendingMinPlays7d: 1, reason: 'test' }).expect(200);
+    const games = await request(app).get('/api/v1/games?sort=popular').expect(200);
+    const top = games.body.items[0];
+    expect(top.plays7d).toBeGreaterThan(0);
+    expect(top.badges).toContain('trending');
+    await request(app).put('/api/v1/admin/settings/badges').set(H).set(auth(adminTok)).send({ newDays: 30, updatedDays: 14, trendingMinPlays7d: 100, reason: 'restore' }).expect(200);
+    expect((await request(app).get(`/api/v1/games/${top.slug}`).expect(200)).body.badges).not.toContain('trending');
+    await request(app).put('/api/v1/admin/settings/badges').set(H).set(auth(adminTok)).send({ newDays: -1, updatedDays: 14, trendingMinPlays7d: 100, reason: 'bad' }).expect(400);
+  });
+
+  it('re-seeding keeps editor choices and does not fake an "updated" badge', async () => {
+    await seedCatalogue(pool); // bring content in line with the catalogue first (earlier tests edit capabilities)
+    await pool.query("UPDATE games SET featured = NOT featured, updated_at = now() - interval '20 days' WHERE slug='reflex-lab'");
+    const before = (await pool.query("SELECT featured, updated_at FROM games WHERE slug='reflex-lab'")).rows[0];
+    await seedCatalogue(pool);
+    const after = (await pool.query("SELECT featured, updated_at FROM games WHERE slug='reflex-lab'")).rows[0];
+    expect(after.featured).toBe(before.featured);
+    expect(after.updated_at.getTime()).toBe(before.updated_at.getTime());
+    expect((await request(app).get('/api/v1/games/reflex-lab').expect(200)).body.badges).not.toContain('updated');
+  });
+
+  it('PRV-001: provider import is flag-gated, validates, de-duplicates, stays draft and cannot be published without a licence', async () => {
+    await expect(syncProvider(pool, new DevFixtureAdapter())).rejects.toThrow(/switched off/);
+    await pool.query("UPDATE feature_flags SET enabled=true WHERE key='provider-catalogue'");
+    try {
+      const pages = [[
+        { providerGameId: 'fx-1', title: 'Fixture Puzzle One', developer: 'Fixture Studio', launchUrl: 'https://fixture.invalid/g/1/', thumbnailUrl: 'https://fixture.invalid/1.png', categories: ['puzzle', 'nope'] },
+        { providerGameId: 'fx-dup', title: 'The Glowworm', developer: 'Someone', launchUrl: 'https://fixture.invalid/g/2/', thumbnailUrl: 'https://fixture.invalid/2.png' },
+      ], [
+        { providerGameId: 'fx-bad', title: 'Insecure', developer: 'X', launchUrl: 'http://insecure.invalid/', thumbnailUrl: 'https://fixture.invalid/3.png' },
+      ]];
+      const r1 = await syncProvider(pool, new DevFixtureAdapter(pages));
+      expect(r1).toMatchObject({ fetched: 3, created: 1, updated: 0, duplicates: [{ providerGameId: 'fx-dup', matches: 'glowworm' }] });
+      expect(r1.invalid[0]).toMatchObject({ providerGameId: 'fx-bad' });
+      const r2 = await syncProvider(pool, new DevFixtureAdapter(pages));
+      expect(r2).toMatchObject({ created: 0, updated: 1 });
+      const g = (await pool.query("SELECT slug, status, source, tags, (SELECT array_agg(category_slug) FROM game_categories WHERE game_id=games.id) AS cats FROM games WHERE provider_game_id='fx-1'")).rows[0];
+      expect(g).toMatchObject({ status: 'draft', source: 'provider', cats: ['puzzle'] });
+      expect(g.tags).toContain('test-fixture');
+      await request(app).get(`/api/v1/games/${g.slug}`).expect(404); // drafts are never public
+      await request(app).patch(`/api/v1/admin/games/${g.slug}`).set(H).set(auth(adminTok)).send({ status: 'published', reason: 'try' }).expect(409);
+      expect(fingerprint('The Glowworm HTML5 Game')).toBe(fingerprint('glowworm'));
+    } finally {
+      await pool.query("UPDATE feature_flags SET enabled=false WHERE key='provider-catalogue'");
+    }
+  });
+
+  it('FND-018: structured logs and error capture with request ids, no secrets', async () => {
+    const line = JSON.parse(formatLog('info', 'request', { requestId: 'r1', path: '/api/v1/games', status: 200 }, true));
+    expect(line).toMatchObject({ level: 'info', msg: 'request', requestId: 'r1', status: 200 });
+    const seen: { requestId?: unknown }[] = [];
+    onError((_e, ctx) => seen.push(ctx));
+    const errSpy = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      const boom = createApp(pool);
+      const res = await request(boom).get('/api/v1/games?limit=not-a-number&q=' + 'x'.repeat(5)).set('x-request-id', 'trace-me');
+      expect(res.status).toBe(400); // validation errors are not captured as crashes
+      expect(seen).toEqual([]);
+      const { errorHandler } = await import('../src/http');
+      const fakeRes = { locals: { requestId: 'rid-500' }, status() { return this; }, json() { return this; } };
+      errorHandler(new Error('db down'), { method: 'GET', path: '/x' } as never, fakeRes as never, () => undefined);
+      expect(seen).toEqual([expect.objectContaining({ requestId: 'rid-500', path: '/x' })]);
+      expect(String(errSpy.mock.calls.at(-1)?.[0])).toContain('db down');
+    } finally { errSpy.mockRestore(); }
+  });
+
+  it('USR-022: resetting one game clears its save and personal best but not rankings or XP', async () => {
+    const g = await guest(app);
+    const first = await playVerifiedGlowworm(g.token);
+    await request(app).put('/api/v1/me/saves/glowworm').set(H).set(auth(g.token)).send({ data: { best: 9 }, expectedVersion: 0 }).expect(200);
+    const xpBefore = (await pool.query('SELECT xp FROM users WHERE id=$1', [g.id])).rows[0].xp;
+    await request(app).post('/api/v1/me/games/glowworm/reset').set(H).set(auth(g.token)).send({ confirm: 'pair-bloom' }).expect(400);
+    await request(app).post('/api/v1/me/games/glowworm/reset').set(H).set(auth(g.token)).send({ confirm: 'glowworm' }).expect(204);
+    expect((await request(app).get('/api/v1/me/saves/glowworm').set(auth(g.token)).expect(200)).body).toMatchObject({ data: null, version: 0 });
+    expect((await request(app).get('/api/v1/me/profile').set(auth(g.token)).expect(200)).body.stats.find((s: { slug: string }) => s.slug === 'glowworm')).toBeUndefined();
+    expect((await pool.query('SELECT xp FROM users WHERE id=$1', [g.id])).rows[0].xp).toBe(xpBefore);
+    const lb = await request(app).get('/api/v1/leaderboards/glowworm?period=all').set(auth(g.token)).expect(200);
+    expect(lb.body.me?.score).toBe(first.fin.score);
   });
 });
 

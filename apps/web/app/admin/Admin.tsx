@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api, getMe } from '@/lib/client-api';
 import type { User } from '@/lib/types';
+import { AdminConfig } from './AdminConfig';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
@@ -51,6 +52,7 @@ export function Admin() {
                 <button className="btn ghost small" onClick={() => { const r = reason('featured change'); if (r) void act(() => api(`/admin/games/${g.slug}`, { method: 'PATCH', body: { featured: !g.featured, reason: r } })); }}>{g.featured ? 'Unfeature' : 'Feature'}</button>
               </td></tr>))}</tbody></table>
       </section>
+      <AdminConfig isAdmin={me.role === 'admin'} onChange={() => void load()} />
       <section className="card"><h2>Open reports ({reports.length})</h2>
         {reports.length ? <table className="table"><tbody>{reports.map((r) => (
           <tr key={r.id}><td>{r.slug}</td><td>{r.kind}</td><td>{r.message}</td><td className="row">

@@ -7,6 +7,7 @@ import type { GameDetail } from '@/lib/types';
 import { Player } from '@/components/Player';
 import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
+import { ResetGameProgress } from '@/components/ResetGameProgress';
 import { FavButton } from '@/components/FavButton';
 import { Rail } from '@/components/GameCard';
 import { SITE_URL } from '@/lib/config';
@@ -68,6 +69,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
             </section>
           )}
           <ReportForm slug={g.slug} />
+          <div><ResetGameProgress slug={g.slug} title={g.title} /></div>
         </div>
         <aside className="stack">
           <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} />

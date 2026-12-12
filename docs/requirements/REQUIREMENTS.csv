@@ -13,11 +13,12 @@ FND-011,Foundation,"CI pipeline: install, typecheck, unit/API tests, builds, E2E
 FND-012,Foundation,"Docker Compose local environment (Postgres, API, web)",§39,charter,P0,1,Fully Specified,Implemented,docker compose up serves the stack,manual,infrastructure/docker,
 FND-013,Foundation,Environment template without secrets (.env.example),§29,charter,P0,1,Fully Specified,Tested,No secrets committed,review,.env.example,
 FND-014,Foundation,Database choice: PostgreSQL instead of preferred MongoDB (ADR-002),§28,charter,P0,1,Fully Specified,Tested,ADR recorded; ACID ledger/leaderboards tested,apps/api/test/api.test.ts#concurrent duplicate submissions,docs/DECISIONS.md,
-FND-015,Foundation,Redis-backed rate limiting/cache/queues for multi-instance,§28,charter,P1,2,Fully Specified,Planned,Rate limits shared across instances; BullMQ jobs for sync,,,Redis hosting
-FND-016,Foundation,Separate admin app (apps/admin) instead of /admin route in portal,§26,charter,P1,2,Requires Technical Validation,Planned,Admin served from separate origin with MFA,,,FND-002
+FND-015,Foundation,Redis-backed rate limiting/cache/queues for multi-instance,§28,charter,P1,6,Fully Specified,Planned,Rate limits shared across instances; BullMQ jobs for sync,,,ADR-012: single localhost instance until project completion
+FND-016,Foundation,Separate admin app (apps/admin) instead of /admin route in portal,§26,charter,P1,6,Requires Technical Validation,Planned,Admin served from separate origin with MFA,,,"ADR-012: with ADM-007 admin MFA, when public"
 FND-017,Foundation,Developer portal app and publisher portal app scaffolds,§29,charter,P2,6,Fully Specified,Planned,Apps exist with auth,,,
-FND-018,Foundation,"Observability: structured logs, OpenTelemetry traces, Sentry errors",§28 §39,charter,P1,2,Requires Commercial Approval,Planned,Errors captured with request IDs; traces exported,,,Hosting/vendor approval
+FND-018,Foundation,"Observability: structured logs, OpenTelemetry traces, Sentry errors",§28 §39,charter,P1,2,Requires Commercial Approval,Tested,"JSON request logs with request id, method, path (no query), status, duration; unhandled errors captured with request id via a sink hook",apps/api/test/api.test.ts#FND-018,apps/api/src/logger.ts; apps/api/src/http.ts,Hosting/vendor approval
 FND-019,Foundation,"Persistent project docs (README, AGENTS, state, decisions, register, etc.)",§29,charter,P0,0,Fully Specified,Implemented,All §29 docs exist and are updated each milestone,review,docs/,
+FND-020,Foundation,"External error tracking and trace export (e.g. Sentry, OpenTelemetry collector)",§28 §36,split from FND-018 (ADR-012),P1,6,Requires Owner Approval,Planned,Errors from captureError reach the tracker; traces exported,,,Paid service approval
 RES-001,Research & Business,Audit 20 mandatory benchmark platforms with evidence statuses,§3,charter,P0,0,Fully Specified,Implemented,"Evidence file lists each site with URL, date, access, confidence",review,docs/research/COMPETITOR_EVIDENCE.md,
 RES-002,Research & Business,"Expand to 60 platforms across 6 segments, deduplicated",§3,charter,P0,0,Fully Specified,Implemented,PLATFORM_LIST.csv has 60 active entries by segment,review,docs/research/PLATFORM_LIST.csv,
 RES-003,Research & Business,Feature matrix: atomic features × platforms with allowed statuses,§3,charter,P0,0,Fully Specified,Implemented,86 features × 20 benchmarks; Not available only with evidence,review,docs/research/FEATURE_MATRIX.csv,
@@ -35,7 +36,7 @@ BUS-006,Research & Business,Demand validation experiments plan,§5,charter,P1,3,
 BUS-007,Research & Business,Innovation register with feasibility ranking (§20 ideas),§20,charter,P0,0,Fully Specified,Implemented,Each idea scored with overlap notes,review,docs/INNOVATION_REGISTER.md,
 BUS-008,Research & Business,"PRD with sitemap, journeys and screen inventory",§6 §44,charter,P0,0,Fully Specified,Implemented,PRD.md with screen IDs and routes,review,docs/PRD.md,
 BUS-009,Research & Business,Risk register with probability/impact/mitigation/owner,§39,charter,P0,0,Fully Specified,Implemented,RISK_REGISTER.md populated,review,docs/RISK_REGISTER.md,
-DIS-001,Homepage & Discovery,Original brand identity and logo (working name),§7 §27,charter,P0,2,Fully Specified,Implemented,Original mark and tokens; no competitor assets,review,apps/web/app/globals.css; public/icon.svg,BUS-001
+DIS-001,Homepage & Discovery,Original brand identity and logo (working name),§7 §27,charter,P0,2,Fully Specified,Tested,Original mark and tokens; no competitor assets; name chosen by owner (ADR-011),"tests/e2e/portal.spec.ts#manifest (brand Joyloop, original icon)",apps/web/app/globals.css; public/icon.svg,BUS-001
 DIS-002,Homepage & Discovery,Responsive header with global search,§7,charter,P0,2,Fully Specified,Tested,Header search visible on all pages,tests/e2e/portal.spec.ts#autocomplete,apps/web/app/layout.tsx,
 DIS-003,Homepage & Discovery,Account menu (sign in / profile),§7,charter,P0,2,Fully Specified,Tested,"Shows Sign in for guests, name for players",tests/e2e/portal.spec.ts#register,components/HeaderActions.tsx,
 DIS-004,Homepage & Discovery,Notifications centre in header,§7 §40,charter,P1,3,Fully Specified,Planned,Unread count and inbox,,,
@@ -43,11 +44,11 @@ DIS-005,Homepage & Discovery,Language selector,§7 §33,charter,P1,7,Fully Speci
 DIS-006,Homepage & Discovery,Dark/light/system theme with persisted preference,§7,charter,P0,2,Fully Specified,Tested,Theme applied before paint; persisted,tests/e2e/portal.spec.ts#accessibility,components/PrefsMenu.tsx,
 DIS-007,Homepage & Discovery,Desktop sidebar and mobile bottom navigation,§7,charter,P0,2,Fully Specified,Tested,Sidebar ≥861px; bottom nav ≤860px; no horizontal overflow,tests/e2e/mobile.spec.ts,components/Sidebar.tsx; BottomNav.tsx,
 DIS-008,Homepage & Discovery,Configurable homepage sections stored in DB (order/visibility without deploy),§7,charter,P0,2,Fully Specified,Tested,Sections from homepage_sections; empty sections hidden,apps/api/test/api.test.ts#home sections,routes/games.ts,
-DIS-009,Homepage & Discovery,Admin UI to edit homepage sections,§7 §26,charter,P1,2,Fully Specified,Planned,Reorder/hide sections with audit,,,ADM-*
+DIS-009,Homepage & Discovery,Admin UI to edit homepage sections,§7 §26,charter,P1,2,Fully Specified,Tested,Reorder/hide sections with audit,apps/api/test/api.test.ts#DIS-009; tests/e2e/portal.spec.ts#admin can hide,apps/api/src/routes/admin.ts; apps/web/app/admin/AdminConfig.tsx,ADM-*
 DIS-010,Homepage & Discovery,Hero section,§7,charter,P0,2,Fully Specified,Tested,Hero with primary CTA to featured game,tests/e2e/portal.spec.ts#home,app/page.tsx,
 DIS-011,Homepage & Discovery,Promotional banners (admin-managed),§7,charter,P2,3,Fully Specified,Planned,Scheduled banners with targeting,,,
 DIS-012,Homepage & Discovery,"Featured, new, originals, brain, daily rails",§7,charter; workbook F04,P0,2,Fully Specified,Tested,Rails render with real games,tests/e2e/portal.spec.ts#home,app/page.tsx,
-DIS-013,Homepage & Discovery,Trending and popular rails based on real play data,§7,charter; workbook F04,P1,2,Fully Specified,Implemented,Popular sorted by real 7-day finished sessions,manual,routes/games.ts,
+DIS-013,Homepage & Discovery,Trending and popular rails based on real play data,§7,charter; workbook F04,P1,2,Fully Specified,Tested,Popular sorted by real 7-day finished sessions,apps/api/test/api.test.ts#DIS-013/SRC-009; re-seeding keeps editor choices,routes/games.ts,
 DIS-014,Homepage & Discovery,Editor picks and curated playlists,§7,charter; workbook F16,P1,3,Fully Specified,Planned,Admin-curated collections,,,
 DIS-015,Homepage & Discovery,Personal recommendations rail,§7 §15,charter,P1,3,Fully Specified,Planned,Rule-based recs (REC-*),,,REC-001
 DIS-016,Homepage & Discovery,Continue playing / recently played rail,§7,charter; workbook F32,P0,2,Fully Specified,Tested,Shows after first play,apps/api/test/api.test.ts#home sections; me/recent,components/ContinuePlaying.tsx,
@@ -68,25 +69,25 @@ DIS-030,Homepage & Discovery,"Game card: title, thumbnail, category, session len
 DIS-031,Homepage & Discovery,Game card hover preview/trailer (optional),§7,charter,P3,3,Fully Specified,Planned,,,,
 DIS-032,Homepage & Discovery,Card rating/play count shown only when real (no fakes),§7,charter,P0,2,Fully Specified,Tested,No invented counts on home,tests/e2e/portal.spec.ts#no fake metrics,,
 DIS-033,Homepage & Discovery,Auto-expiring new/updated/trending badges (GAP-P05),§7 §43,gap GAP-P05; workbook F20,P0,2,Fully Specified,Tested,New expires after 30 days; trending needs ≥100 plays/7d,apps/api/test/api.test.ts#lists the five originals,routes/games.ts#toCard,
-DIS-034,Homepage & Discovery,Admin-configurable badge rules,§43,gap GAP-P05; workbook F20,P1,2,Fully Specified,Planned,Thresholds in config with audit,,,
+DIS-034,Homepage & Discovery,Admin-configurable badge rules,§43,gap GAP-P05; workbook F20,P1,2,Fully Specified,Tested,Thresholds in config with audit,apps/api/test/api.test.ts#DIS-034; tests/e2e/portal.spec.ts#admin can hide,,
 DIS-035,Homepage & Discovery,Accessibility indicators and download size on cards/pages,§7,charter,P0,2,Fully Specified,Tested,Measured size from build; accessibility chips,tests/e2e/portal.spec.ts#game page,app/game/[slug]/page.tsx,
 DIS-036,Homepage & Discovery,"Lazy-loaded responsive images, skeletons, error and empty states",§7,charter,P0,2,Fully Specified,Tested,Lazy images; empty-state copy; API-down notices,tests/e2e/portal.spec.ts,components/*,
 DIS-037,Homepage & Discovery,A–Z directory with crawlable letter pages (GAP-M01),§7 §43,gap GAP-M01; workbook F08,P0,2,Fully Specified,Tested,Stable /a-z/{letter}; disabled empty letters; mobile friendly,tests/e2e/portal.spec.ts#A–Z; apps/api/test/api.test.ts#A–Z,app/a-z,
 DIS-038,Homepage & Discovery,Franchise/series pages (GAP-P01),§7 §43,gap GAP-P01; workbook F07,P2,3,Fully Specified,Planned,Series page lists sequels/versions,,,
 DIS-039,Homepage & Discovery,Game wishlist and upcoming releases,§7,charter,P2,4,Fully Specified,Planned,,,,
 DIS-040,Homepage & Discovery,Smart Play chips (time + mood + accessibility),§20,charter; workbook F10 F11,P0,2,Fully Specified,Tested,Chips link to filtered listings,tests/e2e/portal.spec.ts#home,app/page.tsx,
-DIS-041,Homepage & Discovery,Surprise me (free random pick),§20,competitor,P1,2,Fully Specified,Implemented,Redirects to random published game,manual,app/surprise/page.tsx,
+DIS-041,Homepage & Discovery,Surprise me (free random pick),§20,competitor,P1,2,Fully Specified,Tested,Redirects to random published game,tests/e2e/portal.spec.ts#never loads (surprise redirect),app/surprise/page.tsx,
 DIS-042,Homepage & Discovery,Swipe to Play vertical preview feed (optional),§20,charter,P3,8,Fully Specified,Planned,,,,
 DIS-043,Discovery,"Flash emulation / legacy game preservation (e.g. Ruffle) with rights, isolation and cost review",§9 §43,workbook F15,P4,7,Requires Legal Review,Deferred,"Only after rights review, isolation review and cost approval",,,Owner approval; licensing
 SRC-001,Taxonomy & Search,Dynamic category taxonomy (37 categories from charter),§8,charter; workbook F02 F13,P0,2,Fully Specified,Tested,All categories seeded with counts,apps/api/test/api.test.ts#categories,catalogue.ts,
-SRC-002,Taxonomy & Search,Admin management of categories/tags,§8 §26,charter; workbook F02,P1,2,Fully Specified,Planned,CRUD with audit,,,
+SRC-002,Taxonomy & Search,Admin management of categories/tags,§8 §26,charter; workbook F02,P1,2,Fully Specified,Tested,CRUD with audit,apps/api/test/api.test.ts#SRC-002; tests/e2e/portal.spec.ts#admin can hide,,
 SRC-003,Taxonomy & Search,"Autocomplete suggestions (games, categories, tags)",§8,charter; workbook F03,P0,2,Fully Specified,Tested,Suggest returns games/categories,apps/api/test/api.test.ts#autocomplete; tests/e2e/portal.spec.ts#autocomplete,routes/games.ts,
 SRC-004,Taxonomy & Search,Typo tolerance (trigram),§8,charter; workbook F03,P0,2,Fully Specified,Tested,glowwrom finds Glowworm,apps/api/test/api.test.ts#typo tolerant,,
-SRC-005,Taxonomy & Search,Recent searches (device-local) and popular searches,§8,charter,P1,2,Fully Specified,Implemented,Recent stored locally; popular needs analytics,manual,components/SearchBox.tsx,ANA-*
+SRC-005,Taxonomy & Search,Recent searches (device-local) and popular searches,§8,charter,P1,2,Fully Specified,Tested,Recent searches stored on this device and offered in the search box; popular searches need analytics (ANA-001),"tests/e2e/portal.spec.ts#per-game reset, recent searches",components/SearchBox.tsx,ANA-*
 SRC-006,Taxonomy & Search,Search by name/category/tag/developer,§8,charter,P0,2,Fully Specified,Tested,Full-text over title/desc/tags,apps/api/test/api.test.ts#finds tags,,
 SRC-007,Taxonomy & Search,"Filters: mood, duration, device, controls, orientation (GAP-P02), difficulty, accessibility",§8 §43,gap GAP-P02; workbook F09 F10,P0,2,Fully Specified,Tested,Each filter narrows results,apps/api/test/api.test.ts#filters,components/GameBrowser.tsx,
 SRC-008,Taxonomy & Search,"Filters: age, multiplayer",§8,charter; workbook F05 F18,P1,3,Fully Specified,Planned,,,,
-SRC-009,Taxonomy & Search,Advanced filters: release date range and capabilities (GAP-P04),§8 §43,gap GAP-P04; workbook F19,P1,2,Fully Specified,Implemented,releasedAfter/Before and capability params supported by API,manual,routes/games.ts,
+SRC-009,Taxonomy & Search,Advanced filters: release date range and capabilities (GAP-P04),§8 §43,gap GAP-P04; workbook F19,P1,2,Fully Specified,Tested,releasedAfter/Before and capability params supported by API,apps/api/test/api.test.ts#DIS-013/SRC-009,routes/games.ts,
 SRC-010,Taxonomy & Search,"Sorts: relevance, popularity, newest, A–Z; rating sort when ratings exist",§8,charter,P0,2,Fully Specified,Tested,Sort param honoured,apps/api/test/api.test.ts#filters,,
 SRC-011,Taxonomy & Search,SEO-friendly category pages; search pages noindex,§8 §32,charter,P0,2,Fully Specified,Tested,Canonical on category; robots noindex on /search,tests/e2e/portal.spec.ts#SEO,app/category; app/search,
 SRC-012,Taxonomy & Search,Transparent metadata-based natural-language search,§8,charter,P2,8,Fully Specified,Planned,"Parse ""relaxing 5 minute games"" into filters",,,AI-001
@@ -97,8 +98,8 @@ GD-003,Game Details,Screenshots and trailers,§9,charter,P2,3,Fully Specified,Pl
 GD-004,Game Details,"Developer, release/update date, categories/tags, age, difficulty, time, orientation, device",§9,charter; workbook F18,P0,2,Fully Specified,Tested,Info panel,tests/e2e/portal.spec.ts,,
 GD-005,Game Details,Language info,§9,charter,P1,7,Fully Specified,Planned,,,,
 GD-006,Game Details,Favourite button,§9,charter; workbook F32,P0,2,Fully Specified,Tested,Toggle persists,apps/api/test/api.test.ts#favourites (merge test),,
-GD-007,Game Details,Share (Web Share / copy link),§9,charter,P0,2,Fully Specified,Implemented,Share after result,manual,components/Player.tsx,
-GD-008,Game Details,Fullscreen,§9 §10,charter,P0,2,Fully Specified,Implemented,Fullscreen wrapper; orientation lock attempt,manual,Player.tsx,
+GD-007,Game Details,Share (Web Share / copy link),§9,charter,P0,2,Fully Specified,Tested,Share after result,tests/e2e/portal.spec.ts#challenge link (share after result),components/Player.tsx,
+GD-008,Game Details,Fullscreen,§9 §10,charter,P0,2,Fully Specified,Tested,Fullscreen wrapper; orientation lock attempt,tests/e2e/portal.spec.ts#player controls,Player.tsx,
 GD-009,Game Details,Report a problem form,§9,charter; workbook F77,P0,2,Fully Specified,Tested,Report stored; admin triage,apps/api/test/api.test.ts#reports; admin triage,ReportForm.tsx,
 GD-010,Game Details,Related/similar games,§9,charter,P0,2,Fully Specified,Tested,Related by shared categories,apps/api/test/api.test.ts#game detail,,
 GD-011,Game Details,Achievements list on game page,§9,charter,P0,2,Fully Specified,Tested,Achievements listed,apps/api/test/api.test.ts#game detail,,
@@ -113,27 +114,27 @@ GD-019,Game Details,Structured data (VideoGame JSON-LD) and Open Graph,§9 §32,
 GD-020,Game Details,AI-assistance disclosure label for games,new,competitor (itch.io),P1,6,Fully Specified,Planned,Label set at submission,,,
 PLY-001,Universal Player,Sandboxed iframe player on isolated games origin,§10 §37,charter; workbook F01,P0,2,Fully Specified,Tested,sandbox attr; cross-origin; parent DOM blocked,tests/e2e/portal.spec.ts#sandboxed,Player.tsx; gamesServer.ts,
 PLY-002,Universal Player,"Strict postMessage validation: source window, origin, schema, nonce, seq, rate",§10,charter,P0,2,Fully Specified,Tested,Invalid messages rejected and counted,packages/sdk/test/protocol.test.ts#HostBridge,packages/sdk/src/host.ts,
-PLY-003,Universal Player,"Games-origin CSP: frame-ancestors portal only, connect-src self, no plugins",§10 §37,charter,P0,2,Fully Specified,Implemented,Headers on game HTML,manual,gamesServer.ts,
+PLY-003,Universal Player,"Games-origin CSP: frame-ancestors portal only, connect-src self, no plugins",§10 §37,charter,P0,2,Fully Specified,Tested,Headers on game HTML,apps/api/test/api.test.ts#PLY-003/LIC-003; tests/e2e#sandboxed,gamesServer.ts,
 PLY-004,Universal Player,Standard events (14) with versioned schemas,§10,charter; workbook F62,P0,2,Fully Specified,Tested,All 14 events validate,packages/sdk/test/protocol.test.ts#accepts every valid event type,protocol.ts,
 PLY-005,Universal Player,Capability negotiation (GAME_READY capabilities); UI shows only declared controls,§10,charter,P0,2,Fully Specified,Tested,Pause button only when declared,tests/e2e/portal.spec.ts,Player.tsx,
-PLY-006,Universal Player,"Loading progress, timeout and retry",§10,charter,P0,2,Fully Specified,Implemented,15s timeout → error with retry and fallback,manual,Player.tsx,
+PLY-006,Universal Player,"Loading progress, timeout and retry",§10,charter,P0,2,Fully Specified,Tested,15s timeout → error with retry and fallback,tests/e2e/portal.spec.ts#never loads,Player.tsx,
 PLY-007,Universal Player,Restart / play again with new server session,§10,charter,P0,2,Fully Specified,Tested,HOST_RESTART with new nonce/seed,tests/e2e/portal.spec.ts#register (play then continue),,
-PLY-008,Universal Player,Pause/resume (host and tab-switch auto-pause),§10,charter,P0,2,Fully Specified,Implemented,HOST_PAUSE; visibilitychange pauses,manual,games/src/*,
-PLY-009,Universal Player,Mute/volume,§10,charter,P0,2,Fully Specified,Implemented,HOST_SETTINGS muted; per-game mute,manual,,
+PLY-008,Universal Player,Pause/resume (host and tab-switch auto-pause),§10,charter,P0,2,Fully Specified,Tested,HOST_PAUSE; visibilitychange pauses,tests/e2e/portal.spec.ts#player controls (host pause/resume); tab-switch pause by onHidden,games/src/*,
+PLY-009,Universal Player,Mute/volume,§10,charter,P0,2,Fully Specified,Tested,HOST_SETTINGS muted; per-game mute,tests/e2e/portal.spec.ts#player controls,,
 PLY-010,Universal Player,"Keyboard focus, touch, gamepad support",§10,charter,P0,2,Fully Specified,Tested,Pair Bloom keyboard play,tests/e2e/portal.spec.ts#Pair Bloom keyboard,,
 PLY-011,Universal Player,"Control remapping, left-handed controls, sensitivity",§10,charter,P2,3,Fully Specified,Planned,,,,
-PLY-012,Universal Player,Reduced motion passed to games,§10,charter,P0,2,Fully Specified,Implemented,reducedMotion in HOST_INIT honoured by games,manual,,
+PLY-012,Universal Player,Reduced motion passed to games,§10,charter,P0,2,Fully Specified,Tested,reducedMotion in HOST_INIT honoured by games,tests/e2e/portal.spec.ts#player controls (reducedMotion in HOST_INIT),,
 PLY-013,Universal Player,Theatre/distraction-free mode; picture-in-picture where supported,§10,charter,P2,3,Fully Specified,Planned,,,,
-PLY-014,Universal Player,Orientation guidance,§10,charter,P1,2,Fully Specified,Implemented,Portrait games constrained; fullscreen lock attempt,manual,,
-PLY-015,Universal Player,Crash/network recovery and issue reporting,§10,charter,P0,2,Fully Specified,Implemented,Fatal GAME_ERROR → error panel; report form,manual,,
-PLY-016,Universal Player,Exit warning for unsaved progress,§10,charter,P0,2,Fully Specified,Implemented,beforeunload during play,manual,,
-PLY-017,Universal Player,Safe fallback suggestions when a game fails (Smart Game Switch),§10 §20,charter,P1,2,Fully Specified,Implemented,"""Play something else"" on error",manual,,
+PLY-014,Universal Player,Orientation guidance,§10,charter,P1,2,Fully Specified,Tested,Portrait games constrained; fullscreen lock attempt,tests/e2e/portal.spec.ts#player controls (portrait layout); mobile.spec,,
+PLY-015,Universal Player,Crash/network recovery and issue reporting,§10,charter,P0,2,Fully Specified,Tested,Fatal GAME_ERROR → error panel; report form,tests/e2e/portal.spec.ts#fatal GAME_ERROR; report form in portal.spec,,
+PLY-016,Universal Player,Exit warning for unsaved progress,§10,charter,P0,2,Fully Specified,Tested,beforeunload during play,tests/e2e/portal.spec.ts#leaving mid-game asks first,,
+PLY-017,Universal Player,Safe fallback suggestions when a game fails (Smart Game Switch),§10 §20,charter,P1,2,Fully Specified,Tested,"""Play something else"" on error",tests/e2e/portal.spec.ts#never loads; fatal GAME_ERROR,,
 PLY-018,Universal Player,Deterministic seeded challenges and daily/practice modes,§10,charter; workbook F30,P0,2,Fully Specified,Tested,Daily seed shared; practice separate,apps/api/test/api.test.ts#daily,,
 PLY-019,Universal Player,Hints/reveal/mistake highlighting with configurable penalties; assisted scores marked (GAP-M02),§10 §43,gap GAP-M02; workbook F25 F26,P0,2,Fully Specified,Tested,Peek hint → assisted; unranked,apps/api/test/api.test.ts#hints mark assisted; tests/e2e/portal.spec.ts#Pair Bloom,,
 PLY-020,Universal Player,Configurable hint penalties per game in admin,§43,gap GAP-M02; workbook F26,P1,3,Fully Specified,Planned,,,,
 PLY-021,Universal Player,Game variants with separate scores (GAP-P08),§10 §43,gap GAP-P08; workbook F27,P1,3,Fully Specified,Planned,Variant id on session; boards per variant,,,
 PLY-022,Universal Player,Practice mode separated from ranked (GAP-P09),§10 §43,gap GAP-P09; workbook F30,P0,2,Fully Specified,Tested,Practice never ranks,apps/api/test/api.test.ts#daily; tests/e2e/portal.spec.ts#Sprint Sums,,
-PLY-023,Universal Player,SDK inspector in sandbox (GAP-M10 foundation),§22 §43,gap GAP-M10; workbook F68,P0,2,Fully Specified,Implemented,?inspector shows event timeline and rejections,manual,Player.tsx,
+PLY-023,Universal Player,SDK inspector in sandbox (GAP-M10 foundation),§22 §43,gap GAP-M10; workbook F68,P0,2,Fully Specified,Tested,?inspector shows event timeline and rejections,tests/e2e/portal.spec.ts#player controls (?inspector),Player.tsx,
 PLY-024,Universal Player,Cloud saves API with versioning and conflict detection,§10,charter; workbook F21,P0,2,Fully Specified,Tested,409 on stale version,apps/api/test/api.test.ts#cloud saves,routes/me.ts,
 PLY-025,Universal Player,Bridge GAME_SAVE events to cloud saves in the player,§10,charter; workbook F21,P1,3,Fully Specified,Tested,"Save on GAME_SAVE (debounced, versioned); load into HOST_INIT; conflict lets the player choose the device",tests/e2e/portal.spec.ts#cloud save; apps/api/test/api.test.ts#cloud saves detect conflicts; L14,apps/web/components/Player.tsx; games/src/shared/shell.ts#Progress,PLY-024
 PLY-026,Universal Player,"Save slots, save export",§10,charter,P2,3,Fully Specified,Planned,,,,
@@ -142,7 +143,7 @@ PLY-028,Universal Player,Deep links to eligible levels; QR device handoff,§10,c
 PLY-029,Universal Player,Low-memory handling; browser back protection,§10,charter,P2,3,Requires Technical Validation,Planned,,,,
 PLY-030,Universal Player,Measured download-size indicator,§10,charter,P0,2,Fully Specified,Tested,size_kb measured from built files,tests/e2e/portal.spec.ts#game page,seed.ts,
 PLY-031,Universal Player,Adaptive tutorials / adaptive difficulty (consent),§10 §20,charter,P3,8,Fully Specified,Planned,,,,
-PRV-001,Provider Integration,"Provider adapter interface (catalogue, details, launch URL, thumbnails, tags, devices)",§11,charter,P1,2,Requires Commercial Approval,Planned,Adapter contract + labelled dev adapter,,,Provider agreement
+PRV-001,Provider Integration,"Provider adapter interface (catalogue, details, launch URL, thumbnails, tags, devices)",§11,charter,P1,2,Requires Commercial Approval,Tested,"Adapter contract + labelled dev fixture; import flag-gated, validated, de-duplicated, draft-only; publishing needs licence; fixtures never publishable",apps/api/test/api.test.ts#PRV-001,apps/api/src/providers/*,Provider agreement
 PRV-002,Provider Integration,"Research GameDistribution, GamePix, GameMonetize, Famobi, Gamezop, GameSnacks, Playgama, Playtouch, MarketJS terms",§11,charter,P1,0,Fully Specified,Implemented,Distribution segment researched,review,docs/research,
 PRV-003,Provider Integration,"Scheduled/manual sync, duplicate fingerprinting, metadata versioning",§11,charter,P1,5,Fully Specified,Planned,,,,
 PRV-004,Provider Integration,"Health checks, broken URL/image detection, automatic quarantine",§11,charter,P1,5,Fully Specified,Planned,quarantined status exists in schema,,apps/api/src/migrations/001_init.sql,
@@ -165,7 +166,7 @@ STU-012,Original Game Studio,Game design documents and IP roadmap,§12,charter,P
 STU-013,Original Game Studio,Templates & Instant Mini Game Creator (no arbitrary code in trusted origin),§12 §20,charter,P3,6,Fully Specified,Planned,,,,
 LIC-001,Content & Rights,"Licence register (ownership, source, commercial use, redistribution, modification, ads, offline, territory, exclusivity, expiry, provenance)",§13,charter,P0,2,Fully Specified,Tested,licences table linked to games,apps/api/test/api.test.ts#setup,001_init.sql,
 LIC-002,Content & Rights,Automatic rights enforcement (territory/expiry gating),§13,charter,P1,5,Fully Specified,Planned,,,,
-LIC-003,Content & Rights,Hotlinking prevention (frame-ancestors),§13,charter,P0,2,Fully Specified,Implemented,Games framable only by portal,manual,gamesServer.ts,
+LIC-003,Content & Rights,Hotlinking prevention (frame-ancestors),§13,charter,P0,2,Fully Specified,Tested,Games framable only by portal,apps/api/test/api.test.ts#PLY-003/LIC-003,gamesServer.ts,
 LIC-004,Content & Rights,Game removal/takedown procedure,§13,charter,P0,2,Fully Specified,Tested,Admin hide removes from catalogue (audited),apps/api/test/api.test.ts#hiding a game,,
 USR-001,Users & Profiles,Guest play without registration (persisted guest),§14,charter,P0,2,Fully Specified,Tested,Guest created on first play,apps/api/test/api.test.ts; tests/e2e/portal.spec.ts#Glowworm,,
 USR-002,Users & Profiles,Email registration and login,§14,charter; workbook F31,P0,2,Fully Specified,Tested,Register/login flows,apps/api/test/api.test.ts#accounts; tests/e2e/portal.spec.ts#register,,
@@ -188,7 +189,7 @@ USR-018,Users & Profiles,Minimal data collection and privacy defaults,§14,chart
 USR-019,Users & Profiles,"Forgotten password: emailed single-use reset link (hashed token, 30 min expiry, no account disclosure, signs out all sessions)",§14 §21,gap (identified 2026-12-11),P0,2,Fully Specified,Tested,Same 202 for known/unknown email; token works once; expired/older tokens rejected; old password stops working; sessions revoked,apps/api/test/api.test.ts#password reset and change; tests/e2e/portal.spec.ts#forgotten password,apps/api/src/routes/auth.ts; apps/web/components/PasswordForms.tsx,USR-021
 USR-020,Users & Profiles,Signed-in password change requiring current password; other sessions signed out,§14 §21,gap (identified 2026-12-11),P1,2,Fully Specified,Tested,"Wrong current password rejected; current session kept, others revoked; guests refused",apps/api/test/api.test.ts#signed-in change,apps/api/src/routes/auth.ts; apps/web/app/profile/Profile.tsx,
 USR-021,Users & Profiles,"Transactional email service: outbox record of every email, SMTP delivery when configured, admin outbox view",§21 §26,gap (identified 2026-12-11),P0,2,Fully Specified,Tested,Without SMTP emails are recorded and visible to admins only; with SMTP_URL they are delivered and status recorded,apps/api/test/api.test.ts#email outbox; tests/e2e/portal.spec.ts#forgotten password,apps/api/src/services/mailer.ts; apps/api/src/migrations/002_password_reset.sql,Real delivery needs owner Gmail app password (ADR-011)
-USR-022,Users & Profiles,"Per-game progress reset with confirmation (saves and personal records for one game), separate from full guest reset",§12 §45,workbook F22,P1,2,Fully Specified,Planned,User confirms; only that game’s saves/personal bests cleared; ranked history and ledger untouched; audited,,,
+USR-022,Users & Profiles,"Per-game progress reset with confirmation (saves and personal records for one game), separate from full guest reset",§12 §45,workbook F22,P1,2,Fully Specified,Tested,User confirms; only that game’s saves/personal bests cleared; ranked history and ledger untouched; audited,apps/api/test/api.test.ts#USR-022; tests/e2e/portal.spec.ts#per-game reset,apps/api/src/routes/me.ts; apps/web/components/ResetGameProgress.tsx,
 USR-023,Users & Profiles,Email address verification on sign-up,§14 §21,independent review (2026-12-12),P1,3,Fully Specified,Planned,Unverified emails cannot receive reset links for accounts they did not create; verification link single-use,,,USR-021
 REC-001,Recommendations,"Rule-based recommendations (because-you-played, similar, device-suitable)",§15,charter; workbook F12,P1,3,Fully Specified,Planned,,,,
 REC-002,Recommendations,User reset/opt-out of personalization,§15,charter,P1,3,Fully Specified,Planned,,,,
@@ -196,7 +197,7 @@ REC-003,Recommendations,ML recommendations when lawful data suffices,§15,charte
 REC-004,Recommendations,No sensitive inference / no behavioural ads to children,§15,charter,P0,2,Fully Specified,Tested,No ads/tracking present (flag off),apps/api/test/api.test.ts#feature flags,,
 GAM-001,Gamification & Rewards,XP and levels,§16,charter; workbook F36,P0,2,Fully Specified,Tested,XP from ledger; level curve,apps/api/test/api.test.ts#rewarded once,,
 GAM-002,Gamification & Rewards,Auditable idempotent reward ledger with atomic updates,§16,charter,P0,2,Fully Specified,Tested,Concurrent submissions reward once; xp == ledger sum,apps/api/test/api.test.ts#concurrent duplicate,,
-GAM-003,Gamification & Rewards,Daily reward cap / abuse prevention,§16,charter,P0,2,Fully Specified,Implemented,50 rewarded sessions/day,manual,services/rewards.ts,
+GAM-003,Gamification & Rewards,Daily reward cap / abuse prevention,§16,charter,P0,2,Fully Specified,Tested,50 rewarded sessions/day,apps/api/test/api.test.ts#GAM-003; H2 (merge respects cap),services/rewards.ts,
 GAM-004,Gamification & Rewards,"Platform and game-specific achievements, server-derived",§16,charter; workbook F36,P0,2,Fully Specified,Tested,Achievements from server facts only,apps/api/test/api.test.ts#streak; Perfect Garden,,
 GAM-005,Gamification & Rewards,Daily login rewards and optional non-punitive streaks,§16,charter,P2,3,Fully Specified,Planned,,,,
 GAM-006,Gamification & Rewards,Daily/weekly quests and milestones,§16 §18,charter,P1,3,Fully Specified,Planned,,,,
@@ -302,26 +303,26 @@ ADM-009,Admin & CMS,"Bulk operations, CSV/Excel exports, soft deletion, config h
 UX-001,"UX, Accessibility & Family","Design system tokens (colour, type, spacing, radius), light/dark",§27,charter,P0,2,Fully Specified,Tested,Tokens in CSS; dark theme,tests/e2e/portal.spec.ts#accessibility,globals.css; docs/DESIGN_SYSTEM.md,
 UX-002,"UX, Accessibility & Family",WCAG 2.2 AA automated checks on key pages (axe),§27,charter; workbook F76,P0,2,Fully Specified,Tested,No serious/critical axe violations on 13 pages,tests/e2e/portal.spec.ts#accessibility,,
 UX-003,"UX, Accessibility & Family",Manual WCAG audit incl. screen readers,§27,charter; workbook F76,P0,3,Requires Commercial Approval,Planned,Audit report,,,Specialist time
-UX-004,"UX, Accessibility & Family","Saved accessibility preferences: reduced motion, large text, mute",§27,charter,P0,2,Fully Specified,Implemented,Prefs persisted and applied,manual,PrefsMenu.tsx,
+UX-004,"UX, Accessibility & Family","Saved accessibility preferences: reduced motion, large text, mute",§27,charter,P0,2,Fully Specified,Tested,Prefs persisted and applied,tests/e2e/portal.spec.ts#player controls (prefs persist across reload),PrefsMenu.tsx,
 UX-005,"UX, Accessibility & Family","Skip link, focus styles, keyboard navigation",§27,charter,P0,2,Fully Specified,Tested,Keyboard play and focus,tests/e2e/portal.spec.ts#Pair Bloom,,
 UX-006,"UX, Accessibility & Family",Accessibility Game Finder filters,§20,charter,P0,2,Fully Specified,Tested,Accessibility filter,apps/api/test/api.test.ts#filters,,
-UX-007,"UX, Accessibility & Family",Lite Gaming Mode,§20,charter,P1,2,Fully Specified,Implemented,Lite toggle reduces effects; data-saving measurement pending,manual,PrefsMenu.tsx,
+UX-007,"UX, Accessibility & Family",Lite Gaming Mode,§20,charter,P1,2,Fully Specified,Tested,Lite toggle persists and reduces effects; data-saving measurement is a Phase 3 follow-up (PRF-002),tests/e2e/portal.spec.ts#player controls,PrefsMenu.tsx,
 UX-008,"UX, Accessibility & Family","Family profiles, time settings, private family rooms (Family Game Hub)",§27,charter,P2,4,Fully Specified,Planned,,,,
-UX-009,"UX, Accessibility & Family",Parent resource hub (GAP-P17),§27 §43,gap GAP-P17; workbook F48,P1,2,Fully Specified,Implemented,/parents page; specialist review pending,manual,lib/pages.ts,
+UX-009,"UX, Accessibility & Family",Parent resource hub (GAP-P17),§27 §43,gap GAP-P17; workbook F48,P1,2,Fully Specified,Tested,/parents page published and accessible; specialist review tracked under SEC-012,tests/e2e/portal.spec.ts#site pages; axe,lib/pages.ts,
 UX-010,"UX, Accessibility & Family","Educator programme: teacher accounts, classroom collections, reporting (GAP-M12)",§27 §43,gap GAP-M12; workbook F84,P2,7,Requires Legal Review,Planned,,,,
-UX-011,"UX, Accessibility & Family",High-fidelity designs for all screen inventory flows,§27,charter,P1,2,Fully Specified,Planned,Design file covering screen inventory,,,
-UX-012,"UX, Accessibility & Family",Published content-safety policy,new,competitor (Coolmath),P0,2,Fully Specified,Implemented,Guidelines/parents pages (draft),manual,lib/pages.ts,
-UX-013,UX & Accessibility,Public accessibility statement with verified scope and known limitations,§5 §22 §34,workbook F76,P1,2,Fully Specified,Implemented,Statement lists what was tested (automated axe on key pages) and what was not (manual screen reader audit pending),,apps/web/lib/pages.ts#accessibility,UX-003 manual audit to complete the statement
-SEC-001,Security & Compliance,Threat model documented,§37,charter,P0,2,Fully Specified,Implemented,THREAT_MODEL section in SECURITY.md,review,docs/SECURITY.md,
+UX-011,"UX, Accessibility & Family",High-fidelity designs for all screen inventory flows,§27,charter,P1,3,Fully Specified,Planned,Design file covering screen inventory,,,ADR-012: needs a designer/design tool; owner to decide
+UX-012,"UX, Accessibility & Family",Published content-safety policy,new,competitor (Coolmath),P0,2,Fully Specified,Tested,"Guidelines and parents pages published (marked draft until owner review, SEC-012)",tests/e2e/portal.spec.ts#site pages; axe,lib/pages.ts,
+UX-013,UX & Accessibility,Public accessibility statement with verified scope and known limitations,§5 §22 §34,workbook F76,P1,2,Fully Specified,Tested,Statement lists what was tested (automated axe on key pages) and what was not (manual screen reader audit pending),tests/e2e/portal.spec.ts#site pages (statement lists tested and untested scope),apps/web/lib/pages.ts#accessibility,UX-003 manual audit to complete the statement
+SEC-001,Security & Compliance,Threat model documented,§37,charter,P0,2,Fully Specified,Tested,THREAT_MODEL section in SECURITY.md,Independent review 2026-12-12 used the threat model (docs/SECURITY_REVIEW.md),docs/SECURITY.md,
 SEC-002,Security & Compliance,"Secure headers on API, portal and games origin",§37,charter,P0,2,Fully Specified,Tested,"nosniff, frame DENY, CSP",apps/api/test/api.test.ts#security headers,,
 SEC-003,Security & Compliance,CORS allowlist (portal only),§37,charter,P0,2,Fully Specified,Tested,Games origin not allowed,apps/api/test/api.test.ts#CORS,,
 SEC-004,Security & Compliance,CSRF defence for cookie writes (custom header),§37,charter,P0,2,Fully Specified,Tested,403 without header,apps/api/test/api.test.ts#CSRF,,
-SEC-005,Security & Compliance,"Rate limiting on auth, sessions, saves, reports",§37,charter,P0,2,Fully Specified,Implemented,Limits in place (single instance),manual,,
+SEC-005,Security & Compliance,"Rate limiting on auth, sessions, saves, reports",§37,charter,P0,2,Fully Specified,Tested,"Limits on auth, sessions, saves, reports, boards; 429 with Retry-After (single instance, see FND-015)",apps/api/test/api.test.ts#SEC-005,,
 SEC-006,Security & Compliance,httpOnly SameSite session cookie; revocable sessions,§37,charter,P0,2,Fully Specified,Tested,,apps/api/test/api.test.ts#logout-all,,
 SEC-007,Security & Compliance,Games cannot access portal auth tokens/cookies or privileged APIs,§37,charter,P0,2,Fully Specified,Tested,Cross-origin frame; httpOnly cookie; CORS,tests/e2e/portal.spec.ts#sandboxed,,
 SEC-008,Security & Compliance,Production games origin on separate registrable domain + per-game subdomains,§37,charter,P0,3,Requires Commercial Approval,Planned,DNS/CDN config,,,Domain purchase
-SEC-009,Security & Compliance,Dependency scanning in CI,§37,charter,P1,2,Fully Specified,Planned,npm audit / Dependabot,,,
-SEC-010,Security & Compliance,Secrets management; prod refuses default secret,§37,charter,P0,2,Fully Specified,Implemented,Prod requires TOKEN_SECRET ≥32 chars,manual,config.ts,
+SEC-009,Security & Compliance,Dependency scanning in CI,§37,charter,P1,2,Fully Specified,Implemented,CI fails on high/critical production advisories; Dependabot weekly,CI audit step (pending first run),.github/workflows/ci.yml; .github/dependabot.yml,
+SEC-010,Security & Compliance,Secrets management; prod refuses default secret,§37,charter,P0,2,Fully Specified,Tested,"Prod refuses short TOKEN_SECRET, missing SMTP_URL; any env refuses GAMES_ORIGIN = WEB_ORIGIN",apps/api/test/api.test.ts#SEC-010,config.ts,
 SEC-011,Security & Compliance,Nonce-based CSP for portal (remove unsafe-inline),§37,charter,P1,3,Fully Specified,Planned,,,,
 SEC-012,Security & Compliance,"Legal review: GDPR, DPDP, COPPA, cookies, consumer, advertising",§37,charter,P0,3,Requires Legal Review,Planned,Counsel sign-off,,,Counsel; Owner (Rina) will review policy pages (ADR-011)
 SEC-013,Security & Compliance,Consent dashboard / privacy preference centre,§37,"competitor (CrazyGames, 247)",P0,3,Fully Specified,Planned,Before any optional cookies/analytics,,,
@@ -331,7 +332,7 @@ SEC-016,Security & Compliance,Independent security review pass,§42,charter,P0,2
 PRF-001,Performance & PWA,Lightweight original games (<20 KB each),§38,charter,P0,2,Fully Specified,Tested,Build reports sizes,build,games/scripts/build.mjs,
 PRF-002,Performance & PWA,"Core Web Vitals targets (LCP ≤2.5s, INP ≤200ms, CLS ≤0.1) measured",§38,charter,P0,3,Fully Specified,Planned,Lighthouse CI budget,,,
 PRF-003,Performance & PWA,Catalogue API p95 <300ms under documented load (k6),§38,charter,P1,3,Fully Specified,Planned,k6 report,,,
-PRF-004,Performance & PWA,PWA manifest and icon,§38,charter,P0,2,Fully Specified,Implemented,manifest.webmanifest served,manual,app/manifest.ts,
+PRF-004,Performance & PWA,PWA manifest and icon,§38,charter,P0,2,Fully Specified,Tested,manifest.webmanifest served,tests/e2e/portal.spec.ts#PWA manifest,app/manifest.ts,
 PRF-005,Performance & PWA,Service worker offline shell and Offline Game Vault,§38 §20,charter,P1,3,Fully Specified,Planned,,,,
 PRF-006,Performance & PWA,React Native readiness; WebView tests,§38,charter,P3,8,Fully Specified,Planned,,,,
 SEO-001,SEO & Content,"Unique titles/descriptions, canonicals",§32,charter,P0,2,Fully Specified,Tested,,tests/e2e/portal.spec.ts#SEO,,
@@ -340,7 +341,7 @@ SEO-003,SEO & Content,"Breadcrumbs, Open Graph, structured data",§32,charter,P0
 SEO-004,SEO & Content,hreflang,§32,charter,P1,7,Fully Specified,Planned,,,,I18N-001
 SEO-005,SEO & Content,Original guides/blog/editorial; newsletter with consent (GAP-P16),§32 §43,gap GAP-P16; workbook F46,P2,3,Fully Specified,Planned,,,,
 SEO-006,SEO & Content,Press kit (GAP-P26),§32 §43,gap GAP-P26; workbook F78,P2,3,Fully Specified,Planned,,,,
-SEO-007,SEO & Content,Public roadmap and feedback workflow,§32,charter,P1,2,Fully Specified,Implemented,/roadmap page,manual,lib/pages.ts,
+SEO-007,SEO & Content,Public roadmap and feedback workflow,§32,charter,P1,2,Fully Specified,Tested,/roadmap page published; feedback via game reports,tests/e2e/portal.spec.ts#site pages,lib/pages.ts,
 SEO-008,SEO & Content,404 page and redirects,§32,charter,P0,2,Fully Specified,Tested,404 status and page,tests/e2e/portal.spec.ts#unknown routes,,
 I18N-001,Internationalization & Enterprise,"i18n framework; English, Hindi, Gujarati, Arabic (RTL), Spanish, French, Portuguese",§33,charter; workbook F75,P1,7,Fully Specified,Planned,,,,
 I18N-002,Internationalization & Enterprise,Multi-tenant configuration and isolation (white-label),§33,charter,P3,7,Fully Specified,Planned,,,,
@@ -350,7 +351,7 @@ ANA-002,Analytics & Experiments,"Dashboards: DAU/WAU/MAU, load success, start co
 ANA-003,Analytics & Experiments,Experiment framework with guardrails,§34,charter,P2,3,Fully Specified,Planned,,,,
 OPS-001,Operations,Hosting comparison and owner approval before production,§39,charter,P0,3,Requires Commercial Approval,Planned,Option comparison doc; approval,,,Owner approval; Owner decision 2026-12-11: localhost only until the project is complete (ADR-011)
 OPS-002,Operations,"Staging/prod environments, HTTPS/CDN, alerts, uptime",§39,charter,P0,3,Fully Specified,Planned,,,,
-OPS-003,Operations,Incident runbooks and kill switches,§39,charter,P0,2,Fully Specified,Implemented,INCIDENT_RUNBOOK.md; feature flags,review,docs/INCIDENT_RUNBOOK.md,
+OPS-003,Operations,Incident runbooks and kill switches,§39,charter,P0,2,Fully Specified,Tested,"Runbook documented; kill switches (flags, hide game) work and are audited",apps/api/test/api.test.ts#hiding a game; feature flags,docs/INCIDENT_RUNBOOK.md,
 OPS-004,Operations,Live-ops event engine and calendar,§40,charter,P2,4,Fully Specified,Planned,,,,
 OPS-005,Operations,"Support centre, tickets and structured bug reports",§40,charter; workbook F77,P1,3,Fully Specified,Planned,,,,GD-009
 OPS-006,Operations,"In-app inbox, optional email/push with preferences and quiet hours",§40,charter; workbook F46,P1,3,Fully Specified,Planned,,,,

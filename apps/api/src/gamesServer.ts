@@ -18,7 +18,8 @@ export function createGamesApp(dist = GAMES_DIST) {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); // thumbnails are displayed by the portal
-    if (req.path.endsWith('.html') || req.path.endsWith('/')) {
+    // CSP on every response (HTML, scripts, SVG thumbnails), not just pages (review Info).
+    {
       res.setHeader('Content-Security-Policy', [
         "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
         "media-src 'self' blob:", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",

@@ -1,3 +1,4 @@
+import { captureError, log } from './logger';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
@@ -26,6 +27,15 @@ export function correlationId(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+/** One structured line per request: id, method, path (no query string), status, duration. */
+export function requestLog(req: Request, res: Response, next: NextFunction) {
+  const start = process.hrtime.bigint();
+  res.on('finish', () => {
+    log.info('request', { requestId: res.locals.requestId, method: req.method, path: req.path, status: res.statusCode, ms: Number((process.hrtime.bigint() - start) / 1_000_000n) });
+  });
+  next();
+}
+
 export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction) {
   const requestId = res.locals.requestId as string | undefined;
   if (err instanceof ApiError) {
@@ -41,7 +51,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     res.status(400).json({ error: { code: 'bad_json', message: 'Malformed JSON', requestId } });
     return;
   }
-  console.error(`[${requestId}] ${req.method} ${req.path}`, err);
+  captureError(err, { requestId, method: req.method, path: req.path });
   res.status(500).json({ error: { code: 'internal', message: 'Something went wrong', requestId } });
 }
 

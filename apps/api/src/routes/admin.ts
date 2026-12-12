@@ -3,7 +3,8 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { requireRole } from '../auth';
 import { withTx } from '../db';
-import { notFound, pagination, parse } from '../http';
+import { ApiError, notFound, pagination, parse } from '../http';
+import { badgeRules, badgeRulesSchema, loadSettings } from '../services/settings';
 
 /** Admin API (charter §26). Every write is audited; nothing is simulated. */
 export function adminRoutes(db: pg.Pool) {
@@ -38,8 +39,14 @@ export function adminRoutes(db: pg.Pool) {
     const actor = staff(req);
     const body = parse(z.object({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), featured: z.boolean().optional(), reason: z.string().trim().min(3).max(300) }), req.body);
     const out = await withTx(db, async (tx) => {
-      const before = await tx.query('SELECT slug, status, featured FROM games WHERE slug=$1 FOR UPDATE', [req.params.slug]);
+      const before = await tx.query('SELECT slug, status, featured, source, licence_id, provider_id FROM games WHERE slug=$1 FOR UPDATE', [req.params.slug]);
       if (!before.rowCount) throw notFound('Game');
+      const g = before.rows[0];
+      // Licence gate (LIC-002 foundation): third-party games cannot go live without a recorded licence; fixtures never.
+      if (body.status === 'published' && g.source !== 'original') {
+        if (g.provider_id === 'dev-fixture') throw new ApiError(409, 'fixture', 'Test fixture games can never be published');
+        if (!g.licence_id) throw new ApiError(409, 'licence_required', 'Record a licence for this game before publishing it');
+      }
       const after = await tx.query('UPDATE games SET status=COALESCE($2,status), featured=COALESCE($3,featured), updated_at=now() WHERE slug=$1 RETURNING slug, status, featured', [req.params.slug, body.status ?? null, body.featured ?? null]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'game.update',$2,$3)", [actor.id, `game:${req.params.slug}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
       return after.rows[0];
@@ -82,6 +89,91 @@ export function adminRoutes(db: pg.Pool) {
       return u.rows[0];
     });
     res.json(out);
+  });
+
+  /** Homepage sections (DIS-009): order, title and visibility without a deploy. */
+  r.get('/admin/homepage', async (req, res) => {
+    staff(req);
+    res.json({ items: (await db.query('SELECT key, title, kind, config, sort, visible FROM homepage_sections ORDER BY sort, key')).rows });
+  });
+
+  r.patch('/admin/homepage/:key', async (req, res) => {
+    const actor = staff(req);
+    const body = parse(z.object({ title: z.string().trim().min(2).max(60).optional(), sort: z.number().int().min(0).max(10_000).optional(), visible: z.boolean().optional(), reason: z.string().trim().min(3).max(300) }), req.body);
+    const out = await withTx(db, async (tx) => {
+      const before = await tx.query('SELECT key, title, sort, visible FROM homepage_sections WHERE key=$1 FOR UPDATE', [req.params.key]);
+      if (!before.rowCount) throw notFound('Section');
+      const after = await tx.query('UPDATE homepage_sections SET title=COALESCE($2,title), sort=COALESCE($3,sort), visible=COALESCE($4,visible) WHERE key=$1 RETURNING key, title, sort, visible',
+        [req.params.key, body.title ?? null, body.sort ?? null, body.visible ?? null]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'homepage.update',$2,$3)", [actor.id, `section:${req.params.key}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
+      return after.rows[0];
+    });
+    res.json(out);
+  });
+
+  /** Categories (SRC-002): create, rename, reorder; delete only when no game uses the category. */
+  const categoryBody = z.object({ name: z.string().trim().min(2).max(40), description: z.string().trim().max(200).default(''), sort: z.number().int().min(0).max(10_000).default(100) });
+  r.get('/admin/categories', async (req, res) => {
+    staff(req);
+    res.json({ items: (await db.query('SELECT c.slug, c.name, c.description, c.sort, (SELECT count(*)::int FROM game_categories gc WHERE gc.category_slug=c.slug) AS games FROM categories c ORDER BY c.sort, c.slug')).rows });
+  });
+
+  r.post('/admin/categories', async (req, res) => {
+    const actor = staff(req);
+    const body = parse(categoryBody.extend({ slug: z.string().regex(/^[a-z0-9-]{2,40}$/), reason: z.string().trim().min(3).max(300) }), req.body);
+    const out = await withTx(db, async (tx) => {
+      const ins = await tx.query('INSERT INTO categories(slug,name,description,sort) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING slug, name, description, sort', [body.slug, body.name, body.description, body.sort]);
+      if (!ins.rowCount) throw new ApiError(409, 'exists', 'A category with that slug already exists');
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'category.create',$2,$3)", [actor.id, `category:${body.slug}`, body]);
+      return ins.rows[0];
+    });
+    res.status(201).json(out);
+  });
+
+  r.patch('/admin/categories/:slug', async (req, res) => {
+    const actor = staff(req);
+    const body = parse(categoryBody.partial().extend({ reason: z.string().trim().min(3).max(300) }), req.body);
+    const out = await withTx(db, async (tx) => {
+      const before = await tx.query('SELECT slug, name, description, sort FROM categories WHERE slug=$1 FOR UPDATE', [req.params.slug]);
+      if (!before.rowCount) throw notFound('Category');
+      const after = await tx.query('UPDATE categories SET name=COALESCE($2,name), description=COALESCE($3,description), sort=COALESCE($4,sort) WHERE slug=$1 RETURNING slug, name, description, sort',
+        [req.params.slug, body.name ?? null, body.description ?? null, body.sort ?? null]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'category.update',$2,$3)", [actor.id, `category:${req.params.slug}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
+      return after.rows[0];
+    });
+    res.json(out);
+  });
+
+  r.delete('/admin/categories/:slug', async (req, res) => {
+    const actor = admin(req);
+    const body = parse(z.object({ reason: z.string().trim().min(3).max(300) }), req.body);
+    await withTx(db, async (tx) => {
+      const used = await tx.query('SELECT count(*)::int AS n FROM game_categories WHERE category_slug=$1', [req.params.slug]);
+      if (used.rows[0].n > 0) throw new ApiError(409, 'in_use', `${used.rows[0].n} game(s) still use this category. Move them first.`);
+      const del = await tx.query('DELETE FROM categories WHERE slug=$1 RETURNING slug, name', [req.params.slug]);
+      if (!del.rowCount) throw notFound('Category');
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'category.delete',$2,$3)", [actor.id, `category:${req.params.slug}`, { deleted: del.rows[0], reason: body.reason }]);
+    });
+    res.status(204).end();
+  });
+
+  /** Badge rules (DIS-034): how long "new"/"updated" last and when a game counts as trending. */
+  r.get('/admin/settings/badges', async (req, res) => {
+    staff(req);
+    res.json(badgeRules);
+  });
+
+  r.put('/admin/settings/badges', async (req, res) => {
+    const actor = admin(req);
+    const body = parse(badgeRulesSchema.extend({ reason: z.string().trim().min(3).max(300) }), req.body);
+    const { reason, ...rules } = body;
+    await withTx(db, async (tx) => {
+      const before = await tx.query("SELECT value FROM settings WHERE key='badges' FOR UPDATE");
+      await tx.query("INSERT INTO settings(key,value,updated_at) VALUES ('badges',$1,now()) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()", [rules]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'settings.update',$2,$3)", [actor.id, 'settings:badges', { before: before.rows[0]?.value ?? null, after: rules, reason }]);
+    });
+    await loadSettings(db);
+    res.json(badgeRules);
   });
 
   /** Email outbox: lets the owner see emails while running locally without an SMTP provider. Bodies are admin-only. */

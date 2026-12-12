@@ -26,7 +26,7 @@ jobs:
       - run: pnpm --filter @h5/games-core test
       - run: pnpm --filter @h5/sdk test
       - run: pnpm --filter @h5/api test
-      - run: pnpm audit --prod --audit-level high || true
+      - run: pnpm audit --prod --audit-level high
       - name: Start stack
         run: |
           PGPASSWORD=postgres createdb -h localhost -U postgres h5dev

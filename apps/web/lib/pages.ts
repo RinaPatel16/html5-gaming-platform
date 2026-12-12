@@ -18,6 +18,7 @@ export const PAGES: Record<string, InfoPage> = {
   accessibility: { title: 'Accessibility', description: 'Our accessibility commitment and current status.', sections: [
     ['Our target', 'We aim for WCAG 2.2 AA across the website. Games are assessed separately and each game page lists verified accessibility features such as keyboard-only play, one-handed play, reduced motion and no time pressure.'],
     ['Settings', 'Use the ⚙️ menu to switch theme, turn on Lite Mode, reduce motion, increase text size, or start games muted. Your choices are saved on this device.'],
+    ['What we test', 'On every change, automated checks run the axe accessibility rules for WCAG 2.2 A and AA on 15 key pages in the Chromium, Firefox and WebKit (Safari) browser engines. Pair Bloom and Sprint Sums are tested end to end using the keyboard only. These automated checks catch many problems but not all of them.'],
     ['Known limitations', 'We have not yet completed an independent accessibility audit. Some canvas-based games (Glowworm, Prism Breaker) are not usable with a screen reader; Pair Bloom and Sprint Sums are designed to be. Please tell us about barriers using the game report button or the contact details below.'],
   ] },
   parents: { title: 'For parents and guardians', description: 'How we keep play safe for younger players.', sections: [

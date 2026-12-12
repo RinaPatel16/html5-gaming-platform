@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { config } from '../config';
 import { hashPassword, verifyPassword } from '../security';
 import { sendMail } from '../services/mailer';
+import { captureError } from '../logger';
 import { mergeGuestInto } from '../services/merge';
 
 const email = z.string().trim().toLowerCase().email().max(254);
@@ -102,7 +103,7 @@ export function authRoutes(db: pg.Pool) {
         }
       }
     };
-    work().catch((e) => console.error('[password-reset] failed', (e as Error).message));
+    work().catch((e) => captureError(e, { task: 'password-reset' }));
   });
 
   /** Completes a reset: sets the new password, burns the token and signs out every session. */

@@ -5,7 +5,7 @@ import { config } from '../config';
 /** `secrets` are blanked in the stored copy when the email is really delivered, so staff can't read reset links. */
 export interface Mail { to: string; template: string; subject: string; text: string; secrets?: string[] }
 
-let transport: nodemailer.Transporter | null = null;
+let transport: ReturnType<typeof nodemailer.createTransport> | null = null;
 function smtp() {
   if (!config.smtpUrl) return null;
   transport ??= nodemailer.createTransport(config.smtpUrl);

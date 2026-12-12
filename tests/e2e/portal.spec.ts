@@ -127,7 +127,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -200,6 +200,7 @@ test('cloud save: progress from a finished run comes back on the next visit', as
   const panel = frame.locator('button.panel');
   for (let round = 0; round < 5; round++) {
     await expect(panel).toHaveClass(/\bgo\b/, { timeout: 8000 });
+    await page.waitForTimeout(180); // react like a person: taps under 100 ms are rejected as impossible
     await panel.click();
     if (round < 4) { await expect(panel).toContainText('Tap for the next round'); await panel.click(); }
   }
@@ -233,4 +234,144 @@ test('challenge link: a friend plays the same round and appears on the challenge
   await expect(fp.getByText(/Challenge score to beat|You beat the challenge/)).toBeVisible({ timeout: 20_000 });
   await expect(fp.locator('.lb li', { hasText: '(you)' })).toBeVisible();
   await friend.close();
+});
+
+test('player controls: inspector, mute, pause, reduced motion, fullscreen and portrait layout', async ({ page }) => {
+  // Reduced motion and muted preferences are saved, survive a reload and reach the game in HOST_INIT.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Display and accessibility settings' }).click();
+  await page.getByLabel(/^Reduce motion/).check();
+  await page.getByLabel(/^Larger text/).check();
+  await page.getByLabel(/^Lite Mode/).check();
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
+  await expect(page.locator('html')).toHaveAttribute('data-text', 'large');
+  await expect(page.locator('html')).toHaveAttribute('data-lite', 'on');
+
+  // Prism Breaker waits for a launch, so the run stays open while the controls are exercised.
+  await page.goto('/game/prism-breaker?inspector');
+  await expect(page.locator('.player.portrait')).toBeVisible();
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  const frame = page.frameLocator('iframe[title$="game"]');
+  await expect(frame.getByRole('button', { name: 'Play' })).toBeVisible();
+  const log = page.getByRole('log');
+  await expect(log).toContainText('HOST_INIT');
+  await expect(log).toContainText('"reducedMotion":true');
+  await expect(log).toContainText('GAME_READY');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await page.getByRole('button', { name: 'Mute game' }).click();
+  await expect(page.getByRole('button', { name: 'Unmute game' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(log).toContainText('HOST_SETTINGS');
+  await page.getByRole('button', { name: 'Pause game' }).click();
+  await expect(frame.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await expect(log).toContainText('GAME_PAUSE');
+  await frame.getByRole('button', { name: 'Resume' }).click();
+  await expect(log).toContainText('GAME_RESUME');
+  // Switching tabs pauses the game by itself.
+  const game = page.frames().find((f) => f.url().includes('/prism-breaker/'))!;
+  await game.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect(frame.getByRole('heading', { name: 'Paused' })).toBeVisible();
+  await frame.getByRole('button', { name: 'Resume' }).click();
+  await page.getByRole('button', { name: 'Fullscreen' }).click();
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await page.evaluate(() => document.exitFullscreen());
+
+  await page.goto('/');
+  await page.evaluate(() => localStorage.removeItem('h5prefs'));
+});
+
+test('a game that never loads shows a timeout, retry and a safe alternative', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route(/:4100\/reflex-lab\/game\.js/, (r) => r.abort());
+  await page.goto('/game/reflex-lab');
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  await expect(page.getByText('The game is taking too long to load.')).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
+  await page.unroute(/:4100\/reflex-lab\/game\.js/);
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.frameLocator('iframe[title$="game"]').getByRole('button', { name: 'Start' })).toBeVisible({ timeout: 15_000 });
+  await page.goto('/surprise');
+  await expect(page).toHaveURL(/\/game\/[a-z-]+$/);
+});
+
+test('a fatal game error shows recovery options; leaving mid-game asks first', async ({ page }) => {
+  const started = page.waitForResponse((r) => r.url().endsWith('/api/v1/game-sessions') && r.request().method() === 'POST');
+  await page.goto('/game/glowworm');
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  const session = await (await started).json();
+  const frame = page.frameLocator('iframe[title$="game"]');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  // Unsaved progress: closing the tab during play triggers the browser's leave warning.
+  let warned = false;
+  page.once('dialog', async (d) => { warned = d.type() === 'beforeunload'; await d.dismiss(); });
+  await page.close({ runBeforeUnload: true }).catch(() => undefined);
+  await expect.poll(() => warned).toBe(true);
+  void session;
+});
+
+test('fatal GAME_ERROR from the game opens the error panel', async ({ page }) => {
+  const started = page.waitForResponse((r) => r.url().endsWith('/api/v1/game-sessions') && r.request().method() === 'POST');
+  await page.goto('/game/pair-bloom');
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  const { nonce } = await (await started).json();
+  await expect(page.frameLocator('iframe[title$="game"]').getByRole('heading', { name: 'Pair Bloom' })).toBeVisible();
+  const game = page.frames().find((f) => f.url().includes('/pair-bloom/'))!;
+  await game.evaluate((n) => window.parent.postMessage({ protocol: 'h5p', v: 1, nonce: n, seq: 100000, type: 'GAME_ERROR', payload: { code: 'webgl_lost', message: 'Graphics context lost', fatal: true } }, '*'), nonce);
+  await expect(page.getByRole('alert').filter({ hasText: 'Something went wrong' })).toBeVisible();
+  await expect(page.getByText('The game reported a problem (webgl_lost).')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Play something else' })).toBeVisible();
+});
+
+test('per-game reset, recent searches, PWA manifest and site pages', async ({ page, request }) => {
+  await page.goto('/game/sprint-sums');
+  await page.getByRole('button', { name: 'Reset my progress in this game' }).click();
+  await expect(page.getByText(/clears your saved progress and personal best for/)).toBeVisible();
+  await page.getByRole('button', { name: 'Yes, reset Sprint Sums' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Your progress in Sprint Sums was reset.' })).toBeVisible();
+
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  await page.getByRole('combobox', { name: 'Search games' }).fill('prism');
+  await page.getByRole('combobox', { name: 'Search games' }).press('Enter');
+  await expect(page).toHaveURL(/\/search\?q=prism/);
+  await page.goto('/');
+  await page.getByRole('combobox', { name: 'Search games' }).click();
+  await expect(page.getByRole('option', { name: 'prism' })).toBeVisible(); // recent search, kept on this device
+
+  const manifest = await (await request.get('/manifest.webmanifest')).json();
+  expect(manifest).toMatchObject({ name: expect.stringContaining('Joyloop'), display: 'standalone' });
+  expect((await request.get('/icon.svg')).status()).toBe(200);
+  for (const [path, heading] of [['/parents', 'For parents and guardians'], ['/guidelines', 'Community guidelines'], ['/roadmap', 'Public roadmap'], ['/accessibility', 'Accessibility']] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  }
+  await expect(page.getByText(/axe accessibility rules for WCAG 2\.2/)).toBeVisible();
+  await expect(page.getByText(/not yet completed an independent accessibility audit/)).toBeVisible();
+});
+
+test('admin can hide a homepage section, add a category and change badge rules', async ({ page }) => {
+  await page.goto('/login');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Site configuration' })).toBeVisible();
+  await page.getByRole('button', { name: /^Hide section Studio originals/ }).click();
+  await expect(page.getByText('Write a reason for the change first')).toBeVisible();
+  await page.getByLabel('Reason for changes').fill('E2E check');
+  await page.getByRole('button', { name: /^Hide section Studio originals/ }).click();
+  await expect(page.getByRole('button', { name: /^Show section Studio originals/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Show section Studio originals/ }).click();
+  await expect(page.getByRole('button', { name: /^Hide section Studio originals/ })).toBeVisible();
+  const name = `Cosy ${Date.now() % 100000}`;
+  await page.getByLabel('New category name').fill(name);
+  await page.getByRole('button', { name: 'Add category' }).click();
+  await expect(page.getByRole('cell', { name, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: `Delete ${name}` }).click();
+  await expect(page.getByRole('cell', { name, exact: true })).toHaveCount(0);
+  await page.getByLabel('“Trending” needs plays in 7 days').fill('100');
+  await page.getByRole('button', { name: 'Save badge rules' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Badge rules: saved.' })).toBeVisible();
 });

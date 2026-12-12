@@ -1,3 +1,4 @@
+import { badgeRules } from '../services/settings';
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -31,8 +32,9 @@ export const GAME_COLUMNS = `g.id, g.slug, g.title, g.short_description, g.devel
   (SELECT count(*)::int FROM game_sessions s WHERE s.game_id=g.id AND s.status='finished' AND s.finished_at > now() - interval '7 days') AS plays_7d`;
 
 export function toCard(r: Record<string, any>) {
-  const newUntil = new Date(r.release_date).getTime() + 30 * 86400_000;
-  const updatedRecently = new Date(r.updated_at).getTime() > Date.now() - 14 * 86400_000 && new Date(r.updated_at).getTime() > new Date(r.release_date).getTime() + 86400_000;
+  const rules = badgeRules;
+  const newUntil = new Date(r.release_date).getTime() + rules.newDays * 86400_000;
+  const updatedRecently = new Date(r.updated_at).getTime() > Date.now() - rules.updatedDays * 86400_000 && new Date(r.updated_at).getTime() > new Date(r.release_date).getTime() + 86400_000;
   return {
     id: r.id, slug: r.slug, title: r.title, shortDescription: r.short_description, developer: r.developer,
     releaseDate: r.release_date, source: r.source, categories: r.categories, tags: r.tags,
@@ -41,8 +43,8 @@ export function toCard(r: Record<string, any>) {
     capabilities: r.capabilities, verification: r.verification, sizeKb: r.size_kb, series: r.series, featured: r.featured,
     // Real counts only (finished sessions in the last 7 days). Never seeded or inflated.
     plays7d: r.plays_7d,
-    // Badges are derived from data with automatic expiry (GAP-P05); thresholds are configurable later via admin.
-    badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= 100 ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : [])],
+    // Badges are derived from data with automatic expiry (GAP-P05); thresholds are admin-configurable (DIS-034).
+    badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= rules.trendingMinPlays7d ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : [])],
   };
 }
 

@@ -3,12 +3,13 @@ import cookieParser from 'cookie-parser';
 import type pg from 'pg';
 import { config } from './config';
 import { csrfGuard, loadUser } from './auth';
-import { ApiError, correlationId, errorHandler } from './http';
+import { ApiError, correlationId, errorHandler, requestLog } from './http';
 import { authRoutes } from './routes/auth';
 import { gameRoutes } from './routes/games';
 import { playRoutes } from './routes/play';
 import { meRoutes } from './routes/me';
 import { adminRoutes } from './routes/admin';
+import { startSettingsRefresh } from './services/settings';
 import { openApiSpec } from './openapi';
 
 function securityHeaders(_req: Request, res: Response, next: NextFunction) {
@@ -40,10 +41,11 @@ function cors(req: Request, res: Response, next: NextFunction) {
 }
 
 export function createApp(db: pg.Pool) {
+  startSettingsRefresh(db);
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.isProd ? 1 : false);
-  app.use(correlationId, securityHeaders, cors);
+  app.use(correlationId, requestLog, securityHeaders, cors);
   app.use(express.json({ limit: '64kb' }));
   app.use(cookieParser());
 

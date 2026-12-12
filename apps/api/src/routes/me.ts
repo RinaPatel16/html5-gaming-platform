@@ -25,7 +25,8 @@ export function meRoutes(db: pg.Pool) {
       db.query('SELECT id, kind, username, display_name, xp, created_at, locale, country FROM users WHERE id=$1', [u.id]),
       db.query(`SELECT a.id, a.name, a.description, a.xp, ua.unlocked_at, g.slug AS game_slug FROM user_achievements ua JOIN achievements a ON a.id=ua.achievement_id LEFT JOIN games g ON g.id=a.game_id WHERE ua.user_id=$1 ORDER BY ua.unlocked_at DESC`, [u.id]),
       db.query(`SELECT g.slug, g.title, count(*)::int AS plays, max(s.score) FILTER (WHERE NOT s.assisted)::int AS best, sum(s.duration_ms)::bigint AS total_ms
-                FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1 AND s.status='finished' GROUP BY g.slug, g.title ORDER BY plays DESC`, [u.id]),
+                FROM game_sessions s JOIN games g ON g.id=s.game_id LEFT JOIN game_resets gr ON gr.user_id=s.user_id AND gr.game_id=s.game_id
+                WHERE s.user_id=$1 AND s.status='finished' AND (gr.reset_at IS NULL OR s.finished_at > gr.reset_at) GROUP BY g.slug, g.title ORDER BY plays DESC`, [u.id]),
     ]);
     const row = user.rows[0]!;
     res.json({
@@ -101,6 +102,24 @@ export function meRoutes(db: pg.Pool) {
     await withTx(db, async (tx) => {
       for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
+    });
+    res.status(204).end();
+  });
+
+  /**
+   * Reset my progress in one game (USR-022): its save, recent-play entry and personal stats start again.
+   * Ranked history, leaderboards, achievements and the XP ledger are not changed. The client must repeat the slug to confirm.
+   */
+  r.post('/me/games/:slug/reset', rateLimit('game-reset', 10, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const slug = parse(slugParam, req.params.slug);
+    parse(z.object({ confirm: z.literal(slug, { message: 'Confirm by sending the game slug' }) }), req.body);
+    const gid = await gameId(slug);
+    await withTx(db, async (tx) => {
+      await tx.query('DELETE FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
+      await tx.query('DELETE FROM recent_plays WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
+      await tx.query('INSERT INTO game_resets(user_id,game_id,reset_at) VALUES ($1,$2,now()) ON CONFLICT (user_id,game_id) DO UPDATE SET reset_at=now()', [u.id, gid]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'progress.reset',$2,$3)", [u.id, `user:${u.id}`, { game: slug }]);
     });
     res.status(204).end();
   });

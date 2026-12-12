@@ -148,7 +148,8 @@ export function playRoutes(db: pg.Pool) {
         const u = await unlockAchievement(tx, user.id, a, id);
         if (u) { unlocked.push(u); xpAwarded += u.xp; }
       }
-      const best = await tx.query<{ best: number }>("SELECT max(score)::int AS best FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND status='finished' AND mode=$3 AND NOT assisted", [user.id, sess.game_id, sess.mode]);
+      const best = await tx.query<{ best: number }>(`SELECT max(score)::int AS best FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND status='finished' AND mode=$3 AND NOT assisted
+        AND finished_at > COALESCE((SELECT reset_at FROM game_resets WHERE user_id=$1 AND game_id=$2), '-infinity')`, [user.id, sess.game_id, sess.mode]);
       let challenge: { code: string; target: number; beaten: boolean } | undefined;
       if (sess.challenge_code) {
         const c = await tx.query<{ target_score: number }>('SELECT target_score FROM challenges WHERE code=$1', [sess.challenge_code]);

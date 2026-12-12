@@ -39,3 +39,11 @@ Decided by Rina (owner) on 2026-12-11:
 - **Legal review:** the owner will review the privacy, terms, cookie and community pages herself. Pages stay labelled "draft" until she signs them off (SEC-012).
 - **Email:** the owner gave her own Gmail address as the temporary sender/contact. Implementation: a mailer that records every email in `email_outbox` (visible to admins at /admin) and delivers through SMTP only when `SMTP_URL` is set. Real delivery through Gmail needs a Gmail *app password* from the owner (`SMTP_URL=smtps://<gmail>:<app-password>@smtp.gmail.com:465`, `MAIL_FROM` = the same address). The address is kept in the local, git-ignored `.env`, not in the repository. Until then reset links are read from the admin outbox, which is enough for localhost.
 Status: accepted.
+
+## ADR-012 Re-phase items that only matter after localhost (2026-12-12)
+Context: the owner decided the platform runs on localhost until the whole project is complete (ADR-011). Three Phase 2 items only pay off with real hosting, several instances or a design team:
+- **FND-015 shared rate-limit/queue store (Redis):** a single local instance needs none; the limiter interface stays the same. Moved to Phase 6 (scale), together with OPS-002.
+- **FND-016 separate admin app on its own origin with MFA:** the admin lives at /admin with server-side role checks, audit and reasons. A separate origin matters once the site is public. Moved to Phase 6 with ADM-007 (admin MFA).
+- **UX-011 high-fidelity designs for every screen:** needs a designer and a design tool; the coded design system (DESIGN_SYSTEM.md) is the source of truth meanwhile. Moved to Phase 3, flagged for the owner.
+- **FND-018 observability** is split: structured logs, request ids and an error-capture hook are done now; an external error tracker and trace exporter (FND-020) need a paid service and owner approval, Phase 6.
+Status: accepted. Nothing was dropped; the register shows the new phases and reasons.
