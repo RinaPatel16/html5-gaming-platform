@@ -9,7 +9,7 @@ FND-007,Foundation,Health endpoint with DB status,§39,charter,P0,1,Fully Specif
 FND-008,Foundation,Next.js web portal with SSR/SSG public pages,§28 §32,charter,P0,1,Fully Specified,Tested,next build succeeds; public pages server-rendered,tests/e2e/portal.spec.ts,apps/web,
 FND-009,Foundation,"Shared game SDK package (protocol, client, host)",§22 §10,charter,P0,1,Fully Specified,Tested,Protocol unit tests pass,packages/sdk/test/protocol.test.ts,packages/sdk,
 FND-010,Foundation,Shared deterministic game logic package used by games and server verifiers,§12 §17,charter,P0,1,Fully Specified,Tested,Core unit tests pass,packages/games-core/test/core.test.ts,packages/games-core,
-FND-011,Foundation,"CI pipeline: install, typecheck, unit/API tests, builds, E2E",§39,charter,P0,1,Fully Specified,Implemented,GitHub Actions workflow green on main,CI,.github/workflows/ci.yml,GitHub Actions minutes
+FND-011,Foundation,"CI pipeline: install, typecheck, unit/API tests, builds, E2E",§39,charter,P0,1,Fully Specified,Tested,GitHub Actions workflow green on main,"GitHub Actions CI run 48938491923 (green: typecheck, unit, API, audit, E2E on 3 engines)",.github/workflows/ci.yml,GitHub Actions minutes
 FND-012,Foundation,"Docker Compose local environment (Postgres, API, web)",§39,charter,P0,1,Fully Specified,Implemented,docker compose up serves the stack,manual,infrastructure/docker,
 FND-013,Foundation,Environment template without secrets (.env.example),§29,charter,P0,1,Fully Specified,Tested,No secrets committed,review,.env.example,
 FND-014,Foundation,Database choice: PostgreSQL instead of preferred MongoDB (ADR-002),§28,charter,P0,1,Fully Specified,Tested,ADR recorded; ACID ledger/leaderboards tested,apps/api/test/api.test.ts#concurrent duplicate submissions,docs/DECISIONS.md,
@@ -321,7 +321,7 @@ SEC-005,Security & Compliance,"Rate limiting on auth, sessions, saves, reports",
 SEC-006,Security & Compliance,httpOnly SameSite session cookie; revocable sessions,§37,charter,P0,2,Fully Specified,Tested,,apps/api/test/api.test.ts#logout-all,,
 SEC-007,Security & Compliance,Games cannot access portal auth tokens/cookies or privileged APIs,§37,charter,P0,2,Fully Specified,Tested,Cross-origin frame; httpOnly cookie; CORS,tests/e2e/portal.spec.ts#sandboxed,,
 SEC-008,Security & Compliance,Production games origin on separate registrable domain + per-game subdomains,§37,charter,P0,3,Requires Commercial Approval,Planned,DNS/CDN config,,,Domain purchase
-SEC-009,Security & Compliance,Dependency scanning in CI,§37,charter,P1,2,Fully Specified,Implemented,CI fails on high/critical production advisories; Dependabot weekly,CI audit step (pending first run),.github/workflows/ci.yml; .github/dependabot.yml,
+SEC-009,Security & Compliance,Dependency scanning in CI,§37,charter,P1,2,Fully Specified,Tested,CI fails on high/critical production advisories; Dependabot weekly,CI run 48938491923: pnpm audit --prod --audit-level high passed (step fails the build on high advisories),.github/workflows/ci.yml; .github/dependabot.yml,
 SEC-010,Security & Compliance,Secrets management; prod refuses default secret,§37,charter,P0,2,Fully Specified,Tested,"Prod refuses short TOKEN_SECRET, missing SMTP_URL; any env refuses GAMES_ORIGIN = WEB_ORIGIN",apps/api/test/api.test.ts#SEC-010,config.ts,
 SEC-011,Security & Compliance,Nonce-based CSP for portal (remove unsafe-inline),§37,charter,P1,3,Fully Specified,Planned,,,,
 SEC-012,Security & Compliance,"Legal review: GDPR, DPDP, COPPA, cookies, consumer, advertising",§37,charter,P0,3,Requires Legal Review,Planned,Counsel sign-off,,,Counsel; Owner (Rina) will review policy pages (ADR-011)
@@ -355,7 +355,7 @@ OPS-003,Operations,Incident runbooks and kill switches,§39,charter,P0,2,Fully S
 OPS-004,Operations,Live-ops event engine and calendar,§40,charter,P2,4,Fully Specified,Planned,,,,
 OPS-005,Operations,"Support centre, tickets and structured bug reports",§40,charter; workbook F77,P1,3,Fully Specified,Planned,,,,GD-009
 OPS-006,Operations,"In-app inbox, optional email/push with preferences and quiet hours",§40,charter; workbook F46,P1,3,Fully Specified,Planned,,,,
-OPS-007,Operations,"Cross-browser matrix (Safari, Firefox, Edge, iOS, Android)",§39,charter,P0,3,Fully Specified,Planned,Playwright projects for WebKit/Firefox,,,Browser binaries in CI
+OPS-007,Operations,"Cross-browser matrix (Safari, Firefox, Edge, iOS, Android)",§39,charter,P0,3,Fully Specified,Tested,"E2E suite passes on Chromium, Firefox and WebKit engines; real Safari/iOS/Android devices still to test manually","CI run 48938491923: Playwright on Chromium, Firefox, WebKit desktop + Pixel 7 / iPhone 14 emulation",,Browser binaries in CI
 OPS-008,Operations,Marketing and launch plan with channel plans,§35,charter,P1,3,Fully Specified,Planned,,,,
 OPS-009,Operations,Mobile responsive E2E (Pixel 7),§39,charter,P0,2,Fully Specified,Tested,No overflow; bottom nav,tests/e2e/mobile.spec.ts,,
 INN-001,Innovation,"AI Play Concierge (verified catalogue only, abstains when unsure)",§20,charter; workbook F12,P2,8,Fully Specified,Planned,Hypothesis + experiment in INNOVATION_REGISTER.md,,,

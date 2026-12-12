@@ -10,7 +10,7 @@ Every result below comes from a command that was actually run, locally or in Git
 | Type check | `pnpm -r typecheck` | passed (all 5 packages) |
 | Dependency audit (prod, high+) | `pnpm audit --prod --audit-level high` | no known vulnerabilities |
 | E2E, local Chrome (22 desktop flows + 1 mobile) | `pnpm test:e2e` | 23 / 23 passed |
-| E2E, GitHub Actions on Chromium, Firefox and WebKit | CI workflow | see the latest run on main (earlier run before this batch: 45 of 46 passed; the one Firefox timing issue is fixed) |
+| E2E, GitHub Actions on Chromium, Firefox and WebKit (desktop + Pixel 7 + iPhone 14 emulation) | CI run 48938491923 on main | 65 / 65 passed |
 
 ## Not yet run
 - Firefox and WebKit can't be downloaded in the build container, so they run only in CI.
