@@ -1,0 +1,85 @@
+workbook_id,module,feature,workbook_status,workbook_priority,workbook_next_action,register_ids,register_status_now
+F01,Discovery,Instant browser play,Covered,,Verify click-to-play on representative games,PLY-001 STU-001,PLY-001=Tested; STU-001=Tested
+F02,Discovery,Game categories and tags,Covered,,Implement taxonomy and admin configuration,SRC-001 SRC-002,SRC-001=Tested; SRC-002=Planned
+F03,Discovery,Search and autocomplete,Covered,,Test relevance and typo handling,SRC-003 SRC-004,SRC-003=Tested; SRC-004=Tested
+F04,Discovery,"Popular, new and featured games",Covered,,Use actual activity and editorial rules,DIS-012 DIS-013,DIS-012=Tested; DIS-013=Implemented
+F05,Discovery,Multiplayer and local two-player catalogue,Covered,,Label only supported games,DIS-019 SRC-008 SOC-002,DIS-019=Planned; SRC-008=Planned; SOC-002=Planned
+F06,Discovery,Original and exclusive games,Covered,,Verify game rights and quality,DIS-021 STU-001,DIS-021=Planned; STU-001=Tested
+F07,Discovery,Game series and franchise pages,Partial,P1,"Add franchise entity, ordered sequels and canonical landing pages",DIS-038,DIS-038=Planned
+F08,Discovery,Alphabetical A–Z index,Missing,P0,Add alphabet filters and crawlable directory,DIS-037,DIS-037=Tested
+F09,Discovery,Orientation filters,Partial,P0,Expose portrait and landscape filters in catalogue,SRC-007,SRC-007=Tested
+F10,Discovery,Time-based discovery,Covered,,Measure typical session lengths,DIS-040 SRC-007,DIS-040=Tested; SRC-007=Tested
+F11,Discovery,Mood / experience collections,Covered,,Use explicit preferences,DIS-040,DIS-040=Tested
+F12,Discovery,AI game discovery,Covered,,Benchmark PlayBuddy and test recommendation relevance,INN-001 REC-001,INN-001=Planned; REC-001=Planned
+F13,Discovery,Educational and skill collections,Covered,,Avoid unsupported learning claims,SRC-001,SRC-001=Tested
+F14,Discovery,Retro collections,Partial,P1,Add licensed retro-themed collections and metadata,DIS-027,DIS-027=Planned
+F15,Discovery,Flash emulation / legacy preservation,Deferred,P3 / hold,"Separate rights, isolation and cost review",DIS-043,DIS-043=Deferred
+F16,Discovery,Personal public playlists,Covered,,Add moderation and sharing,INN-004 DIS-014,INN-004=Planned; DIS-014=Planned
+F17,Discovery,Game ratings and voting,Covered,,Use real player ratings,GD-016,GD-016=Planned
+F18,Discovery,Age ratings and filtering,Covered,,Validate metadata and apply safety controls,USR-017 SRC-008 GD-004,USR-017=Planned; SRC-008=Planned; GD-004=Tested
+F19,Discovery,Date-range and feature filters,Partial,P0,"Add release date ranges, save/score capabilities and sorting",SRC-009,SRC-009=Implemented
+F20,Discovery,Dynamic new / updated / trending badges,Partial,P0,"Define freshness windows, update expiration and trending signals",DIS-033 DIS-034,DIS-033=Tested; DIS-034=Planned
+F21,Gameplay,Cross-device cloud saves,Covered,,Test conflict resolution and capability limits,PLY-024 PLY-025,PLY-024=Tested; PLY-025=Planned
+F22,Gameplay,Local guest progress and explicit reset,Partial,P0,"Provide per-game reset, confirmation and guest merge",USR-006 USR-022,USR-006=Tested; USR-022=Planned
+F23,Gameplay,Game tutorials and walkthrough videos,Covered,,Provide accessible guides,GD-014,GD-014=Planned
+F24,Gameplay,Game videos and player-submitted walkthroughs,Partial,P1,"Add consent, upload moderation and attribution",SOC-017,SOC-017=Planned
+F25,Gameplay,Game-specific hints and help,Covered,,Validate hint features per game,PLY-019,PLY-019=Tested
+F26,Gameplay,Reveal letter / word / puzzle; error toggles,Missing,P0,Create configurable assistance rules and disclose score effects,PLY-019 PLY-020,PLY-019=Tested; PLY-020=Planned
+F27,Gameplay,Alternate modes and variants in one player,Partial,P0,Add game mode/variant IDs and navigation,PLY-021,PLY-021=Planned
+F28,Gameplay,Daily puzzles and challenges,Covered,,Use timezone-aware schedules,TRN-001,TRN-001=Tested
+F29,Gameplay,Past daily puzzle archive,Missing,P1,Add dated puzzle archive and replay/entitlement rules,TRN-002,TRN-002=Tested
+F30,Gameplay,Daily plus unlimited practice modes,Partial,P1,"Define seeded daily and random practice modes, separate records",PLY-022 PLY-018,PLY-022=Tested; PLY-018=Tested
+F31,Engagement,"Accounts, profiles and avatars",Covered,,Test account lifecycle,USR-002 USR-014,USR-002=Tested; USR-014=Planned
+F32,Engagement,Favourites and personal game history,Covered,,Support guest and registered behavior,GD-006 DIS-016,GD-006=Tested; DIS-016=Tested
+F33,Engagement,Per-game leaderboards and personal bests,Covered,,Validate scores,SCR-005 GD-013,SCR-005=Tested; GD-013=Implemented
+F34,Engagement,Time-window leaderboards,Covered,,Define seasons and reset jobs,SCR-005 SCR-007,SCR-005=Tested; SCR-007=Planned
+F35,Engagement,Cross-game normalized ranking,Partial,P1,"Define ranking points, eligible games and anti-grind rules",SCR-008,SCR-008=Planned
+F36,Engagement,"Achievements, badges and XP",Covered,,Validate idempotent rewards,GAM-001 GAM-004,GAM-001=Tested; GAM-004=Tested
+F37,Engagement,Daily featured badge / bonus,Partial,P1,Specify featured achievement rotation and timezone,GAM-008,GAM-008=Planned
+F38,Engagement,"Friends, invitations and room joins",Covered,,"Test privacy, presence and room deep links",SOC-001 SOC-002 SOC-004,SOC-001=Planned; SOC-002=Planned; SOC-004=Planned
+F39,Engagement,Community discussions and forums,Partial,P1,"Define threads, replies, moderation, search and appeals",SOC-013,SOC-013=Planned
+F40,Engagement,Developer follows and activity feeds,Covered,,Add user-controlled feed,GD-018 SOC-012,GD-018=Planned; SOC-012=Planned
+F41,Engagement,Community contributor recognition,Partial,P1,Add moderated helpful contributor badges,SOC-015,SOC-015=Planned
+F42,Engagement,Community voting on unpublished submissions,Missing,P2,Optional trusted reviewer queue with abuse safeguards,SOC-018,SOC-018=Planned
+F43,Engagement,Reputation-weighted voting,Missing,P2,Evaluate bounded trust scores and brigading protection,SOC-019,SOC-019=Planned
+F44,Engagement,User-generated game images / outfits,Partial,P2,"Define game-native capture, consent, moderation and sharing",SOC-016,SOC-016=Planned
+F45,Engagement,Creator vanity profile URLs,Partial,P1,"Add unique slug, redirects and impersonation safeguards",DEV-001,DEV-001=Planned
+F46,Engagement,Newsletter and daily game email,Partial,P1,"Add topic subscriptions, daily deep links, opt-out and consent",SEO-005 OPS-006,SEO-005=Planned; OPS-006=Planned
+F47,Engagement,Daily non-game editorial content,Missing,P2,"Optional daily trivia, facts and reaction poll CMS",DIS-028,DIS-028=Planned
+F48,Engagement,Parent and educator resource hub,Partial,P1,"Add public safety, learning and educator resources",UX-009,UX-009=Implemented
+F49,Monetization,Advertising revenue sharing,Covered,,Implement contracts and ad controls,MON-001 MKT-005,MON-001=Planned; MKT-005=Planned
+F50,Monetization,Ad-free premium subscription,Covered,,Respect provider-level ad restrictions,MON-003,MON-003=Planned
+F51,Monetization,Exclusive subscriber games and perks,Covered,,Implement entitlements,MON-009,MON-009=Planned
+F52,Monetization,In-game cosmetic purchases,Partial,P1,"Specify item catalogue, receipts, refunds and entitlements",MON-005,MON-005=Planned
+F53,Monetization,Consumable hints / noncash currency packs,Partial,P1,"Optional adult-approved purchase rules, no cash redemption",MON-006 GAM-009,MON-006=Planned; GAM-009=Planned
+F54,Marketplace,Pay-what-you-want pricing,Missing,P2,Evaluate minimum price and voluntary top-up after approval,MKT-003,MKT-003=Planned
+F55,Marketplace,Multi-creator bundles and sales,Missing,P2,"Design bundle rights, revenue allocations and refunds",MKT-004,MKT-004=Planned
+F56,Marketplace,Configurable creator revenue share,Partial,P2,Version contracts and settlement rules,MKT-005,MKT-005=Planned
+F57,Marketplace,Creator storefront and page customization,Partial,P2,"Add themes, previews and content blocks",MKT-002,MKT-002=Planned
+F58,Marketplace,Private access keys and reviewer builds,Missing,P2,"Add scoped, revocable keys with expiry",DEV-011,DEV-011=Planned
+F59,Marketplace,"Preorders, crowdfunding and paid early access",Deferred,P3 / hold,Separate legal and financial approval,MKT-011,MKT-011=Deferred
+F60,Marketplace,Downloadable game products and assets,Deferred,P3 / hold,Separate marketplace launch and security model,MKT-001,MKT-001=Planned
+F61,Developer,Game submission and version publishing,Covered,,Implement isolated upload pipeline,DEV-003 DEV-004,DEV-003=Planned; DEV-004=Planned
+F62,Developer,SDK for scores and achievements,Covered,,Publish capability and version contracts,DEV-020 PLY-004,DEV-020=Tested; PLY-004=Tested
+F63,Developer,SDK advertising integration,Covered,,Test lifecycle and consent,MON-001 DEV-020,MON-001=Planned; DEV-020=Tested
+F64,Developer,Private playtests and recordings,Covered,,"Consent, retention and access restrictions",INN-012 DEV-016,INN-012=Planned; DEV-016=Planned
+F65,Developer,Audience-fit and conversion testing,Partial,P1,"Define sample cohorts, funnel metrics and promotion thresholds",DEV-018,DEV-018=Planned
+F66,Developer,"Soft launch, full launch and rollback",Covered,,Add stage transitions,DEV-016 DEV-004,DEV-016=Planned; DEV-004=Planned
+F67,Developer,Developer studio/team accounts,Partial,P1,Specify organization roles and ownership transfer,DEV-002,DEV-002=Planned
+F68,Developer,SDK inspector and integration diagnostics,Missing,P0,"Build validator, event console and launch preview",DEV-008 PLY-023,DEV-008=Planned; PLY-023=Implemented
+F69,Developer,Managed multiplayer networking toolkit,Partial,P2,Evaluate reusable WebRTC/relay toolkit,DEV-010,DEV-010=Planned
+F70,Developer,Developer-scoped arbitrary data storage,Missing,P2,Design quota-bound per-game storage with isolation,DEV-009,DEV-009=Planned
+F71,Developer,Developer analytics and device reports,Covered,,Define device segments and privacy thresholds,DEV-006,DEV-006=Planned
+F72,Developer,Game jams,Covered,,"Specify submissions, dates and judging",DEV-015,DEV-015=Planned
+F73,Developer,Devlogs and creator updates,Partial,P2,Add public devlog posts and subscriptions,DEV-012,DEV-012=Planned
+F74,Distribution,Licensed game embeds and publisher API,Covered,,Enforce origin and licence restrictions,MKT-006 MKT-007,MKT-006=Planned; MKT-007=Planned
+F75,Distribution,Localization and regional catalogue,Covered,,Verify game language and RTL,I18N-001,I18N-001=Planned
+F76,Operations,Accessibility statement and audit,Covered,,Publish verified scope and limitations,UX-013 UX-002 UX-003,UX-013=Implemented; UX-002=Tested; UX-003=Planned
+F77,Operations,Game support and issue reporting,Covered,,Capture diagnostic info with consent,GD-009 OPS-005,GD-009=Tested; OPS-005=Planned
+F78,Operations,Press kit and media assets,Partial,P1,Create downloadable brand guidelines and approved media kit,SEO-006,SEO-006=Planned
+F79,Operations,Simulated casino / adult catalogue,Deferred,P3 / hold,Keep out of family-first launch; separate policy review,RST-002 RST-003,RST-002=Deferred; RST-003=Deferred
+F80,Developer,User identity verification API for games,Partial,P0,Issue scoped short-lived token and server verification endpoint,DEV-007,DEV-007=Planned
+F81,Discovery,Editorial quality / platform score,Partial,P1,Define transparent public quality score distinct from internal QA,DEV-017,DEV-017=Planned
+F82,Engagement,Live hosted puzzle solving events,Partial,P2,"Define host roles, moderation and session replay",SOC-020,SOC-020=Planned
+F83,Engagement,Stars and local game statistics,Covered,,Store per-mode records and optional sync,GD-013 USR-015,GD-013=Implemented; USR-015=Tested
+F84,Operations,School classroom pilot / teacher tools,Missing,P2,Validate educator demand before building separate school product,UX-010,UX-010=Planned

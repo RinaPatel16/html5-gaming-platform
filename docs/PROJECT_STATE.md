@@ -3,27 +3,27 @@
 Last updated: 2026-12-11 (end of Phase 1 / first Phase 2 slice)
 
 ## Progress (count-based, see ADR-010)
-**Overall: 32% complete** (120 of 375 requirements tested; 47 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
+**Overall: 32.2% complete** (122 of 379 requirements tested; 47 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
 
 | Phase | Requirements | Tested | Implemented (untested) | % complete |
 |---|---|---|---|---|
-| 0 | 18 | 0 | 14 | 0% |
+| 0 | 18 | 1 | 13 | 5.6% |
 | 1 | 14 | 12 | 2 | 85.7% |
-| 2 | 146 | 106 | 31 | 72.6% |
-| 3 | 66 | 1 | 0 | 1.5% |
+| 2 | 148 | 106 | 32 | 71.6% |
+| 3 | 66 | 2 | 0 | 3% |
 | 4 | 49 | 0 | 0 | 0% |
 | 5 | 19 | 1 | 0 | 5.3% |
 | 6 | 33 | 0 | 0 | 0% |
-| 7 | 17 | 0 | 0 | 0% |
+| 7 | 19 | 0 | 0 | 0% |
 | 8 | 13 | 0 | 0 | 0% |
 
 | Priority | Requirements | Tested | % complete |
 |---|---|---|---|
-| P0 | 167 | 117 | 70.1% |
-| P1 | 73 | 3 | 4.1% |
+| P0 | 167 | 119 | 71.3% |
+| P1 | 75 | 3 | 4% |
 | P2 | 91 | 0 | 0% |
 | P3 | 40 | 0 | 0% |
-| P4 | 4 | 0 | 0% |
+| P4 | 6 | 0 | 0% |
 
 % = requirements with status **Tested** ÷ all non-excluded requirements in `docs/requirements/REQUIREMENTS.csv`. Regenerate with `pnpm req:stats --md`.
 
@@ -36,6 +36,7 @@ Last updated: 2026-12-11 (end of Phase 1 / first Phase 2 slice)
 Brand Joyloop · localhost hosting until complete · owner does legal review · owner Gmail as temporary sender (app password needed for real delivery).
 
 ## Recently added
+Prior competitor workbook reconciled: all 84 features mapped, 4 requirements added (research/PRIOR_WORKBOOK_RECONCILIATION.md).
 Forgotten-password and change-password flows with an email outbox (USR-019..021).
 
 ## Next

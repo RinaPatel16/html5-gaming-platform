@@ -5,7 +5,7 @@
 2. Email: owner's Gmail as temporary sender. Real delivery needs a Gmail app password; until then emails appear in the admin outbox.
 3. Hosting: **localhost only** until the project is complete.
 4. Legal review: **owner** reviews the policy pages; they stay marked draft until signed off.
-5. Prior competitor workbook (84 requirements): owner has it and will upload it; it will then be checked against the register (RES-008).
+5. Prior competitor workbook: received 2026-12-12 and reconciled; all 84 features mapped (RES-008 closed).
 6. Phase 0 sign-off: RISK_REGISTER reviewed by owner 2026-12-12 (risks to be worked after product completion); BUSINESS_MODEL, research/COMPETITOR_ANALYSIS and PRD still with owner.
 
 ## Technical

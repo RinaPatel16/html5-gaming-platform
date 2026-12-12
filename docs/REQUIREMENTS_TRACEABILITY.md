@@ -50,4 +50,4 @@ Full register: `requirements/REQUIREMENTS.csv` (id, charter ref, phase, status, 
 
 ## Notes
 - 4 rows intentionally excluded and tracked (RST-001..004: real-money gaming, gambling mechanics, adult content, transferable currency), per charter restrictions.
-- Charter-referenced prior competitor workbook was not supplied; RES-008 records that research was rebuilt.
+- Prior competitor workbook (84 features) reconciled on 2026-12-12: see research/PRIOR_WORKBOOK_RECONCILIATION.md and requirements/WORKBOOK_MAPPING.csv.
