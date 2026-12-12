@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
-import { dailySeed } from '@h5/games-core';
+import { createHmac } from 'node:crypto';
+import { config } from '../config';
 import { requireUser } from '../auth';
 import { withTx } from '../db';
 import { ApiError, badRequest, conflict, notFound, parse, rateLimit } from '../http';
@@ -12,6 +13,11 @@ import { achievementsFor, awardXp, rewardedSessionsToday, SESSION_XP_DAILY_CAP, 
 
 export const DAILY_ARCHIVE_START = '2026-12-01';
 export const utcToday = () => new Date().toISOString().slice(0, 10);
+
+/** Daily seeds come from a server secret so nobody can compute a future board in advance (review M3). */
+export function serverDailySeed(slug: string, isoDate: string): number {
+  return createHmac('sha256', config.dailySeedSecret).update(`daily:${slug}:${isoDate}`).digest().readUInt32BE(0);
+}
 
 export const CHALLENGE_CODE = /^[a-z2-9]{10}$/;
 const CHALLENGE_DAYS = 14;
@@ -27,11 +33,11 @@ async function challengeView(db: pg.Pool, code: string, viewerId?: string) {
     FROM challenges c JOIN games g ON g.id=c.game_id JOIN users u ON u.id=c.creator_id WHERE c.code=$1 AND u.deleted_at IS NULL`, [code]);
   const row = c.rows[0];
   if (!row || row.status !== 'published') throw notFound('Challenge');
-  const attempts = await db.query(`SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id
+  const attempts = await db.query(`SELECT * FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id
       FROM game_sessions s JOIN users u ON u.id=s.user_id
       WHERE s.challenge_code=$1 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND u.deleted_at IS NULL
-      ORDER BY s.user_id, s.score DESC, s.finished_at ASC`, [code]);
-  const board = attempts.rows.sort((a, b) => b.score - a.score || +new Date(a.finished_at) - +new Date(b.finished_at)).slice(0, 20)
+      ORDER BY s.user_id, s.score DESC, s.finished_at ASC) best ORDER BY score DESC, finished_at ASC LIMIT 20`, [code]);
+  const board = attempts.rows
     .map((a, i) => ({ rank: i + 1, name: displayName(a), score: a.score, beat: a.score > row.target_score, isMe: a.user_id === viewerId }));
   return {
     code: row.code, path: `/challenge/${row.code}`, game: { slug: row.slug, title: row.title },
@@ -72,15 +78,21 @@ export function playRoutes(db: pg.Pool) {
       mode = 'challenge'; seed = Number(c.rows[0].seed); challengeCode = c.rows[0].code;
     } else if (mode === 'daily' || body.dailyDate) {
       if (!caps.includes('daily')) throw badRequest('This game has no daily challenge');
-      const date = body.dailyDate ?? utcToday();
-      if (date > utcToday() || date < DAILY_ARCHIVE_START) throw badRequest('That daily challenge is not available');
-      seed = dailySeed(game.slug, date);
-      if (mode === 'daily' && date !== utcToday()) mode = 'practice';
-      if (mode === 'daily') {
-        const prior = await db.query('SELECT 1 FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND mode=\'daily\' AND daily_date=$3', [user.id, game.id, date]);
-        if (prior.rowCount) { mode = 'practice'; note = 'You already used today\'s ranked attempt; this run is practice.'; }
+      const today = utcToday();
+      const date = body.dailyDate ?? today;
+      if (date > today || date < DAILY_ARCHIVE_START) throw badRequest('That daily challenge is not available');
+      seed = serverDailySeed(game.slug, date);
+      // A daily seed is shared by everyone, so it can never feed the main ranked boards (review H1):
+      // only the one daily attempt is ranked; everything else on a daily seed is practice.
+      const prior = await db.query('SELECT 1 FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND mode=\'daily\' AND daily_date=$3', [user.id, game.id, today]);
+      if (mode === 'daily' && date === today && !prior.rowCount) {
+        dailyDate = today;
+      } else {
+        // Today's board can only be practised after your ranked attempt (review M3).
+        if (date === today && !prior.rowCount) throw badRequest('Play today\'s daily challenge first; you can practise it afterwards.');
+        if (mode === 'daily' && date === today) note = 'You already used today\'s ranked attempt; this run is practice.';
+        mode = 'practice';
       }
-      dailyDate = mode === 'daily' ? date : null;
     }
     const ins = await withTx(db, async (tx) => {
       const s = await tx.query<{ id: string }>('INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,challenge_code) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id', [user.id, game.id, mode, seed, dailyDate, challengeCode]);
@@ -126,6 +138,7 @@ export function playRoutes(db: pg.Pool) {
         [id, v.score, body.durationMs, v.integrity, assisted, JSON.stringify(body.replay ?? null), JSON.stringify(v.facts)]);
 
       let xpAwarded = 0;
+      await tx.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [user.id]); // serialise the cap check (review L9)
       if ((await rewardedSessionsToday(tx, user.id)) < SESSION_XP_DAILY_CAP) {
         xpAwarded += await awardXp(tx, user.id, sess.mode === 'practice' || sess.mode === 'challenge' ? 5 : 10, 'session', `session:${id}`);
       }
@@ -168,19 +181,24 @@ export function playRoutes(db: pg.Pool) {
       const ins = await db.query(`INSERT INTO challenges(code, creator_id, game_id, source_session_id, seed, target_score, expires_at)
         VALUES ($1,$2,$3,$4,$5,$6, now() + interval '${CHALLENGE_DAYS} days') ON CONFLICT DO NOTHING RETURNING code`, [c, user.id, sess.game_id, sess.id, sess.seed, sess.score]);
       if (ins.rowCount) code = c;
+      else {
+        // A parallel request may have shared this run already (review L7).
+        const again = await db.query('SELECT code FROM challenges WHERE source_session_id=$1', [sess.id]);
+        if (again.rows[0]) { res.json(await challengeView(db, again.rows[0].code, user.id)); return; }
+      }
     }
     if (!code) throw new ApiError(503, 'retry', 'Please try again');
     res.status(201).json(await challengeView(db, code, user.id));
   });
 
   /** Public challenge page data: who set it, the score to beat and the best attempts so far. */
-  r.get('/challenges/:code', async (req, res) => {
+  r.get('/challenges/:code', rateLimit('challenge-view', 120, 60_000), async (req, res) => {
     const code = parse(z.string().regex(CHALLENGE_CODE), req.params.code);
     res.json(await challengeView(db, code, req.user?.id));
   });
 
   /** Leaderboards: best eligible score per player. Practice and assisted runs are excluded; ties go to the earlier finish. */
-  r.get('/leaderboards/:slug', async (req, res) => {
+  r.get('/leaderboards/:slug', rateLimit('leaderboard', 120, 60_000), async (req, res) => {
     const q = parse(z.object({ period: z.enum(['daily', 'weekly', 'all']).default('weekly'), date: z.string().date().optional(), limit: z.coerce.number().int().min(1).max(100).default(50) }), req.query);
     const g = await db.query('SELECT id, slug, title, verification FROM games WHERE slug=$1 AND status=\'published\'', [req.params.slug]);
     const game = g.rows[0];
@@ -194,13 +212,19 @@ export function playRoutes(db: pg.Pool) {
         SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, s.integrity FROM game_sessions s
         WHERE s.game_id=$1 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND ${filter}
         ORDER BY s.user_id, s.score DESC, s.finished_at ASC)
-      SELECT b.*, u.username, u.display_name, u.kind, u.id, rank() OVER (ORDER BY b.score DESC, b.finished_at ASC)::int AS rank
-      FROM best b JOIN users u ON u.id=b.user_id WHERE u.deleted_at IS NULL ORDER BY rank`;
-    const out = await db.query(sql, params);
-    const rows = out.rows.map((r) => ({ rank: r.rank, name: displayName(r), score: r.score, integrity: r.integrity, finishedAt: r.finished_at, isMe: r.user_id === req.user?.id }));
+      , ranked AS (SELECT b.*, u.username, u.display_name, u.kind, u.id, rank() OVER (ORDER BY b.score DESC, b.finished_at ASC)::int AS rank, count(*) OVER ()::int AS total
+        FROM best b JOIN users u ON u.id=b.user_id WHERE u.deleted_at IS NULL)
+      SELECT * FROM ranked WHERE rank <= $${params.length + 1} OR user_id = $${params.length + 2} ORDER BY rank LIMIT $${params.length + 1} + 1`;
+    // Ranking and the limit happen in SQL so boards stay cheap however many players there are (review L8).
+    const out = await db.query(sql, [...params, q.limit, req.user?.id ?? null]);
+    const rows = out.rows.map((r) => ({ rank: r.rank as number, name: displayName(r), score: r.score, integrity: r.integrity, finishedAt: r.finished_at, isMe: r.user_id === req.user?.id, total: r.total as number }));
+    const mine = rows.find((r) => r.isMe);
+    const stripTotal = ({ total: _t, ...r }: (typeof rows)[number]) => r;
     res.json({
       game: { slug: game.slug, title: game.title, verification: game.verification }, period: q.period, date: q.period === 'daily' ? (q.date ?? utcToday()) : undefined,
-      entries: rows.slice(0, q.limit), me: rows.find((r) => r.isMe) ?? null, totalPlayers: rows.length,
+      entries: rows.filter((r) => r.rank <= q.limit).slice(0, q.limit).map(stripTotal),
+      me: mine ? stripTotal(mine) : null,
+      totalPlayers: rows[0]?.total ?? 0,
       rules: 'Best score per player. Practice and hint-assisted runs are excluded. Ties go to whoever reached the score first.',
     });
   });

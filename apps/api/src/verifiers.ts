@@ -87,7 +87,9 @@ export function verifySubmission(gameSlug: string, verification: string, seed: n
   if (s.durationMs > elapsedMs + SKEW_MS) return reject('reported duration exceeds session time');
   if (elapsedMs < minDurationMs) return reject('session shorter than the minimum duration');
   const v = verifiers[gameSlug];
-  if (v) return v(seed, s, elapsedMs);
+  if (v) {
+    try { return v(seed, s, elapsedMs); } catch { return reject('replay malformed'); }
+  }
   // Unknown/third-party games: we cannot verify; keep the score as personal only.
   if (verification === 'none') return { ok: true, integrity: 'unverified', score: s.score, assisted: !!s.assisted, facts: {} };
   return reject('no verifier registered for this game');

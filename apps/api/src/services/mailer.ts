@@ -2,7 +2,8 @@ import nodemailer from 'nodemailer';
 import type pg from 'pg';
 import { config } from '../config';
 
-export interface Mail { to: string; template: string; subject: string; text: string }
+/** `secrets` are blanked in the stored copy when the email is really delivered, so staff can't read reset links. */
+export interface Mail { to: string; template: string; subject: string; text: string; secrets?: string[] }
 
 let transport: nodemailer.Transporter | null = null;
 function smtp() {
@@ -20,7 +21,7 @@ export async function sendMail(db: pg.Pool, mail: Mail): Promise<void> {
   const t = smtp();
   const row = await db.query<{ id: string }>(
     'INSERT INTO email_outbox(to_addr, template, subject, body, transport) VALUES ($1,$2,$3,$4,$5) RETURNING id',
-    [mail.to, mail.template, mail.subject, mail.text, t ? 'smtp' : 'log']);
+    [mail.to, mail.template, mail.subject, t ? redact(mail.text, mail.secrets) : mail.text, t ? 'smtp' : 'log']);
   const id = row.rows[0]!.id;
   if (!t) {
     if (!config.isProd && process.env.NODE_ENV !== 'test' && !process.env.VITEST) console.log(`[mail:outbox #${id}] to=${mail.to} subject="${mail.subject}"\n${mail.text}`);
@@ -33,4 +34,8 @@ export async function sendMail(db: pg.Pool, mail: Mail): Promise<void> {
   } catch (e) {
     await db.query("UPDATE email_outbox SET status='failed', error=$2 WHERE id=$1", [id, String((e as Error).message).slice(0, 500)]);
   }
+}
+
+export function redact(text: string, secrets: string[] = []) {
+  return secrets.reduce((t, s) => (s ? t.split(s).join('[redacted]') : t), text);
 }

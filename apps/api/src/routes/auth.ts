@@ -83,22 +83,26 @@ export function authRoutes(db: pg.Pool) {
    */
   r.post('/password/forgot', rateLimit('pw-forgot', 5, 15 * 60_000), async (req, res) => {
     const body = parse(z.object({ email }), req.body);
-    const u = await db.query<{ id: string; display_name: string | null }>("SELECT id, display_name FROM users WHERE email=$1 AND kind='player' AND deleted_at IS NULL", [body.email]);
-    const row = u.rows[0];
-    if (row) {
-      const recent = await db.query("SELECT 1 FROM password_resets WHERE user_id=$1 AND created_at > now() - interval '1 minute'", [row.id]);
-      if (!recent.rowCount) {
-        const token = randomBytes(32).toString('base64url');
-        await db.query("UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL", [row.id]);
-        await db.query(`INSERT INTO password_resets(user_id, token_hash, expires_at) VALUES ($1,$2, now() + ($3 || ' minutes')::interval)`, [row.id, sha256(token), String(config.passwordResetMinutes)]);
-        const link = `${config.webOrigin}/reset-password?token=${token}`;
-        await sendMail(db, {
-          to: body.email, template: 'password_reset', subject: `Reset your ${config.brandName} password`,
-          text: `Hi ${row.display_name ?? 'there'},\n\nSomeone asked to reset the password for your ${config.brandName} account. If it was you, open this link within ${config.passwordResetMinutes} minutes:\n\n${link}\n\nIf you didn't ask for this, you can ignore this email. Your password won't change.\n`,
-        });
-      }
-    }
+    // Answer first and do the work afterwards, so response time doesn't reveal whether the account exists (review M5).
     res.status(202).json({ ok: true, message: 'If an account uses that email, we have sent a reset link.' });
+    const work = async () => {
+      const u = await db.query<{ id: string; display_name: string | null }>("SELECT id, display_name FROM users WHERE email=$1 AND kind='player' AND deleted_at IS NULL", [body.email]);
+      const row = u.rows[0];
+      if (row) {
+        const recent = await db.query("SELECT 1 FROM password_resets WHERE user_id=$1 HAVING count(*) FILTER (WHERE created_at > now() - interval '1 minute') > 0 OR count(*) FILTER (WHERE created_at > now() - interval '1 day') >= 5", [row.id]);
+        if (!recent.rowCount) {
+          const token = randomBytes(32).toString('base64url');
+          await db.query("UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL", [row.id]);
+          await db.query(`INSERT INTO password_resets(user_id, token_hash, expires_at) VALUES ($1,$2, now() + ($3 || ' minutes')::interval)`, [row.id, sha256(token), String(config.passwordResetMinutes)]);
+          const link = `${config.webOrigin}/reset-password?token=${token}`;
+          await sendMail(db, {
+            to: body.email, template: 'password_reset', secrets: [token], subject: `Reset your ${config.brandName} password`,
+            text: `Hi ${row.display_name ?? 'there'},\n\nSomeone asked to reset the password for your ${config.brandName} account. If it was you, open this link within ${config.passwordResetMinutes} minutes:\n\n${link}\n\nIf you didn't ask for this, you can ignore this email. Your password won't change.\n`,
+          });
+        }
+      }
+    };
+    work().catch((e) => console.error('[password-reset] failed', (e as Error).message));
   });
 
   /** Completes a reset: sets the new password, burns the token and signs out every session. */
@@ -126,8 +130,13 @@ export function authRoutes(db: pg.Pool) {
     const body = parse(z.object({ currentPassword: z.string().min(1).max(200), newPassword: password }), req.body);
     const cur = await db.query<{ password_hash: string | null }>('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(body.currentPassword, cur.rows[0]?.password_hash ?? null))) throw badRequest('Your current password is incorrect');
-    await db.query('UPDATE users SET password_hash=$2 WHERE id=$1', [u.id, await hashPassword(body.newPassword)]);
-    await db.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL AND id<>$2', [u.id, u.sessionId]);
+    const hash = await hashPassword(body.newPassword);
+    await withTx(db, async (tx) => {
+      await tx.query('UPDATE users SET password_hash=$2 WHERE id=$1', [u.id, hash]);
+      await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL AND id<>$2', [u.id, u.sessionId]);
+      await tx.query('UPDATE password_resets SET used_at=now() WHERE user_id=$1 AND used_at IS NULL', [u.id]);
+      await tx.query("INSERT INTO audit_logs(actor_id, action, target, details) VALUES ($1,'password.change',$2,$3)", [u.id, `user:${u.id}`, { via: 'signed-in' }]);
+    });
     res.status(204).end();
   });
 

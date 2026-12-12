@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { rewardedSessionsToday, SESSION_XP_DAILY_CAP } from './rewards';
 
 /**
  * Merge a guest profile into a player account (charter §14, GAP-P06).
@@ -16,6 +17,20 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
     `INSERT INTO saves(user_id,game_id,data,version,updated_at) SELECT $2, game_id, data, version, updated_at FROM saves WHERE user_id=$1
      ON CONFLICT (user_id,game_id) DO UPDATE SET data=EXCLUDED.data, version=saves.version+1, updated_at=EXCLUDED.updated_at
      WHERE EXCLUDED.updated_at > saves.updated_at`, [guestId, playerId]);
+  // Reward ledger clean-up BEFORE anything moves (independent review findings H2):
+  //  - achievement XP the account already earned must not be counted twice;
+  //  - daily XP for a daily the account already played is dropped with the demoted attempt;
+  //  - guest session XP earned today is limited by what is left of the account's daily cap.
+  await tx.query(`DELETE FROM reward_ledger l USING user_achievements pa
+    WHERE l.user_id=$1 AND l.reason='achievement' AND pa.user_id=$2 AND l.idempotency_key = 'ach:' || $1::text || ':' || pa.achievement_id`, [guestId, playerId]);
+  await tx.query(`DELETE FROM reward_ledger l USING game_sessions g, games gm, game_sessions p
+    WHERE l.user_id=$1 AND l.reason='daily' AND g.user_id=$1 AND g.mode='daily' AND gm.id=g.game_id
+      AND p.user_id=$2 AND p.mode='daily' AND p.game_id=g.game_id AND p.daily_date=g.daily_date
+      AND l.idempotency_key = 'daily:' || $1::text || ':' || gm.slug || ':' || to_char(g.daily_date, 'YYYY-MM-DD')`, [guestId, playerId]);
+  const playerToday = await rewardedSessionsToday(tx, playerId);
+  await tx.query(`DELETE FROM reward_ledger WHERE id IN (
+      SELECT id FROM reward_ledger WHERE user_id=$1 AND reason='session' AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+      ORDER BY created_at ASC OFFSET $2)`, [guestId, Math.max(0, SESSION_XP_DAILY_CAP - playerToday)]);
   // Daily attempts: if both played the same daily, keep the account's attempt and demote the guest's to practice.
   await tx.query(
     `UPDATE game_sessions g SET mode='practice', daily_date=NULL WHERE g.user_id=$1 AND g.mode='daily'

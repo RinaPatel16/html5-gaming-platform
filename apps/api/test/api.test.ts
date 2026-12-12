@@ -2,10 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type { Express } from 'express';
 import type pg from 'pg';
-import { sprintsums, pairbloom } from '@h5/games-core';
+import { sprintsums, pairbloom, dailySeed } from '@h5/games-core';
 import { setup, guest, auth, age, playGlowworm } from './helpers';
 import { openApiSpec } from '../src/openapi';
 import { hashPassword } from '../src/security';
+import { redact } from '../src/services/mailer';
 
 let pool: pg.Pool;
 let app: Express;
@@ -411,9 +412,15 @@ describe('challenge links', () => {
 
 describe('password reset and change', () => {
   const H = { 'x-h5-client': 'web' };
-  const tokenFromOutbox = async (to: string) => {
-    const r = await pool.query<{ body: string }>("SELECT body FROM email_outbox WHERE to_addr=$1 AND template='password_reset' ORDER BY id DESC LIMIT 1", [to]);
-    return /token=([A-Za-z0-9_-]+)/.exec(r.rows[0]?.body ?? '')?.[1];
+  // Emails are sent after the 202 response (so timing reveals nothing); give the background work a moment.
+  const tokenFromOutbox = async (to: string, expectNone = false) => {
+    for (let i = 0; i < (expectNone ? 5 : 40); i++) {
+      const r = await pool.query<{ body: string }>("SELECT body FROM email_outbox WHERE to_addr=$1 AND template='password_reset' ORDER BY id DESC LIMIT 1", [to]);
+      const t = /token=([A-Za-z0-9_-]+)/.exec(r.rows[0]?.body ?? '')?.[1];
+      if (t) return t;
+      await new Promise((res) => setTimeout(res, 50));
+    }
+    return undefined;
   };
 
   it('forgot answers identically for known and unknown emails and only mails real accounts', async () => {
@@ -422,7 +429,7 @@ describe('password reset and change', () => {
     const unknown = await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'nobody@example.com' }).expect(202);
     expect(known.body).toEqual(unknown.body);
     expect(await tokenFromOutbox('forgetful@example.com')).toBeTruthy();
-    expect(await tokenFromOutbox('nobody@example.com')).toBeUndefined();
+    expect(await tokenFromOutbox('nobody@example.com', true)).toBeUndefined();
     const stored = await pool.query('SELECT token_hash FROM password_resets');
     const tok = await tokenFromOutbox('forgetful@example.com');
     expect(stored.rows.some((r) => r.token_hash === tok)).toBe(false); // only a hash is stored
@@ -448,6 +455,10 @@ describe('password reset and change', () => {
     await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: 'x'.repeat(43), password: 'brand new password 4' }).expect(400);
   });
 
+  it('reset links are blanked in the stored copy when mail is really delivered', () => {
+    expect(redact('open https://x/reset-password?token=abc123 now', ['abc123'])).toBe('open https://x/reset-password?token=[redacted] now');
+  });
+
   it('signed-in change needs the current password and keeps only the current session', async () => {
     const a = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'brand new password 2' }).expect(200);
     const b = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'forgetful@example.com', password: 'brand new password 2' }).expect(200);
@@ -457,6 +468,58 @@ describe('password reset and change', () => {
     await request(app).get('/api/v1/auth/me').set(auth(b.body.token)).expect(401);
     const g = await guest(app);
     await request(app).post('/api/v1/auth/password/change').set(H).set(auth(g.token)).send({ currentPassword: 'x', newPassword: 'changed password 6' }).expect(401);
+  });
+});
+
+describe('independent review regressions', () => {
+  const H = { 'x-h5-client': 'web' };
+  const today = new Date().toISOString().slice(0, 10);
+
+  it('H1: a daily seed can never start a ranked run', async () => {
+    const g = await guest(app);
+    const archived = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'glowworm', mode: 'ranked', dailyDate: '2026-12-02' }).expect(201);
+    expect(archived.body.mode).toBe('practice');
+    await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'glowworm', mode: 'ranked', dailyDate: today }).expect(400);
+  });
+
+  it("M3: today's daily can only be practised after the ranked attempt; seeds are not the public hash", async () => {
+    const g = await guest(app);
+    await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'sprint-sums', mode: 'practice', dailyDate: today }).expect(400);
+    const d = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'sprint-sums', mode: 'daily' }).expect(201);
+    expect(d.body.seed).not.toBe(dailySeed('sprint-sums', today));
+    const p = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'sprint-sums', mode: 'practice', dailyDate: today }).expect(201);
+    expect(p.body).toMatchObject({ mode: 'practice', seed: d.body.seed });
+  });
+
+  it('H2: merging a guest does not double-count achievement XP the account already has', async () => {
+    await request(app).post('/api/v1/auth/register').set(H).send({ email: 'farmer@example.com', password: 'farmer password 1', username: 'farmer' }).expect(201);
+    const acct = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
+    await playVerifiedGlowworm(acct.body.token); // account earns First Steps
+    const before = (await pool.query("SELECT xp FROM users WHERE email='farmer@example.com'")).rows[0].xp;
+    const g = await guest(app);
+    await playVerifiedGlowworm(g.token); // guest earns the same achievement + session XP
+    const guestSessionXp = (await pool.query("SELECT COALESCE(sum(amount),0)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='session'", [g.id])).rows[0].n;
+    await request(app).post('/api/v1/auth/login').set(H).set(auth(g.token)).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
+    const after = (await pool.query("SELECT xp FROM users WHERE email='farmer@example.com'")).rows[0].xp;
+    expect(after - before).toBe(guestSessionXp);
+    const ledgerSum = (await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com'")).rows[0].n;
+    expect(ledgerSum).toBe(after);
+  });
+
+  it('L6: a missing or malformed replay is rejected neutrally, not a server error', async () => {
+    const g = await guest(app);
+    const s = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'glowworm' }).expect(201);
+    await age(pool, s.body.sessionId, 10_000);
+    const fin = await request(app).post(`/api/v1/game-sessions/${s.body.sessionId}/finish`).set(H).set(auth(g.token)).send({ score: 100, durationMs: 5000 }).expect(200);
+    expect(fin.body.status).toBe('rejected');
+  });
+
+  it('L14: cloud saves only for games that use them', async () => {
+    const g = await guest(app);
+    await pool.query("UPDATE games SET capabilities = array_remove(capabilities, 'save') WHERE slug='reflex-lab'");
+    await request(app).put('/api/v1/me/saves/reflex-lab').set(H).set(auth(g.token)).send({ data: { x: 1 }, expectedVersion: 0 }).expect(400);
+    await pool.query("UPDATE games SET capabilities = array_append(capabilities, 'save') WHERE slug='reflex-lab'");
+    await request(app).put('/api/v1/me/saves/reflex-lab').set(H).set(auth(g.token)).send({ data: { x: 1 }, expectedVersion: 0 }).expect(200);
   });
 });
 

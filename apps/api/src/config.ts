@@ -18,6 +18,7 @@ export const config = {
   tokenSecret: isProd ? required('TOKEN_SECRET') : (env.TOKEN_SECRET ?? 'dev-only-insecure-secret'),
   sessionDays: 30,
   guestSessionDays: 180,
+  dailySeedSecret: env.DAILY_SEED_SECRET ?? (isProd ? required('TOKEN_SECRET') : (env.TOKEN_SECRET ?? 'dev-only-insecure-secret')),
   brandName: env.BRAND_NAME ?? 'Joyloop',
   /** Mail: with no SMTP_URL, emails are stored in the email_outbox table and printed to the log (local development). */
   smtpUrl: env.SMTP_URL || null,
@@ -25,4 +26,6 @@ export const config = {
   passwordResetMinutes: 30,
 };
 
+if (isProd && !config.smtpUrl) throw new Error('SMTP_URL is required in production (emails must be delivered, and reset links must never be stored readable)');
+if (config.gamesOrigin === config.webOrigin) throw new Error('GAMES_ORIGIN must differ from WEB_ORIGIN, otherwise games could escape the sandbox');
 if (isProd && config.tokenSecret.length < 32) throw new Error('TOKEN_SECRET must be at least 32 characters in production');

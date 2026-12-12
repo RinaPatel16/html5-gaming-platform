@@ -78,7 +78,10 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     const body = parse(z.object({ data: z.unknown(), expectedVersion: z.number().int().min(0) }), req.body);
     if (JSON.stringify(body.data ?? null).length > 16 * 1024) throw badRequest('Save too large (16 KB max)');
-    const gid = await gameId(req.params.slug as string);
+    const g = await db.query<{ id: string; capabilities: string[] }>("SELECT id, capabilities FROM games WHERE slug=$1 AND status='published'", [parse(slugParam, req.params.slug)]);
+    if (!g.rows[0]) throw notFound('Game');
+    if (!g.rows[0].capabilities.includes('save')) throw badRequest('This game does not use cloud saves');
+    const gid = g.rows[0].id;
     const data = JSON.stringify(body.data ?? null);
     const out = body.expectedVersion === 0
       ? await db.query('INSERT INTO saves(user_id,game_id,data,version) VALUES ($1,$2,$3,1) ON CONFLICT DO NOTHING RETURNING version', [u.id, gid, data])
@@ -126,7 +129,8 @@ export function meRoutes(db: pg.Pool) {
     const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'password_resets']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);

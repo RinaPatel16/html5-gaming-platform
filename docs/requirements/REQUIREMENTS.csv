@@ -103,7 +103,7 @@ GD-009,Game Details,Report a problem form,§9,charter; workbook F77,P0,2,Fully S
 GD-010,Game Details,Related/similar games,§9,charter,P0,2,Fully Specified,Tested,Related by shared categories,apps/api/test/api.test.ts#game detail,,
 GD-011,Game Details,Achievements list on game page,§9,charter,P0,2,Fully Specified,Tested,Achievements listed,apps/api/test/api.test.ts#game detail,,
 GD-012,Game Details,Leaderboard on game page,§9,charter,P0,2,Fully Specified,Tested,Daily/weekly/all tabs,tests/e2e/portal.spec.ts#Glowworm,,
-GD-013,Game Details,Personal scores / best on game page,§9,charter; workbook F33 F83,P1,2,Fully Specified,Implemented,Personal best in result panel,manual,,
+GD-013,Game Details,Personal scores / best on game page,§9,charter; workbook F33 F83,P1,2,Fully Specified,Tested,Personal best in result panel,tests/e2e/portal.spec.ts#cloud save (best score in game); API personalBest,,
 GD-014,Game Details,Guides/tips/video walkthroughs,§9,charter; workbook F23,P2,4,Fully Specified,Planned,,,,
 GD-015,Game Details,Moderated reviews/comments,§9 §19,charter,P2,4,Fully Specified,Planned,,,,MOD-*
 GD-016,Game Details,Likes/dislikes and verified ratings,§9,charter; workbook F17,P2,3,Fully Specified,Planned,One vote per account; abuse limits,,,
@@ -135,7 +135,7 @@ PLY-021,Universal Player,Game variants with separate scores (GAP-P08),§10 §43,
 PLY-022,Universal Player,Practice mode separated from ranked (GAP-P09),§10 §43,gap GAP-P09; workbook F30,P0,2,Fully Specified,Tested,Practice never ranks,apps/api/test/api.test.ts#daily; tests/e2e/portal.spec.ts#Sprint Sums,,
 PLY-023,Universal Player,SDK inspector in sandbox (GAP-M10 foundation),§22 §43,gap GAP-M10; workbook F68,P0,2,Fully Specified,Implemented,?inspector shows event timeline and rejections,manual,Player.tsx,
 PLY-024,Universal Player,Cloud saves API with versioning and conflict detection,§10,charter; workbook F21,P0,2,Fully Specified,Tested,409 on stale version,apps/api/test/api.test.ts#cloud saves,routes/me.ts,
-PLY-025,Universal Player,Bridge GAME_SAVE events to cloud saves in the player,§10,charter; workbook F21,P1,3,Fully Specified,Planned,Save on GAME_SAVE; load into HOST_INIT,,,PLY-024
+PLY-025,Universal Player,Bridge GAME_SAVE events to cloud saves in the player,§10,charter; workbook F21,P1,3,Fully Specified,Tested,"Save on GAME_SAVE (debounced, versioned); load into HOST_INIT; conflict lets the player choose the device",tests/e2e/portal.spec.ts#cloud save; apps/api/test/api.test.ts#cloud saves detect conflicts; L14,apps/web/components/Player.tsx; games/src/shared/shell.ts#Progress,PLY-024
 PLY-026,Universal Player,"Save slots, save export",§10,charter,P2,3,Fully Specified,Planned,,,,
 PLY-027,Universal Player,Shared-device profiles,§10 §14,charter,P2,4,Fully Specified,Planned,,,,
 PLY-028,Universal Player,Deep links to eligible levels; QR device handoff,§10,charter,P2,4,Fully Specified,Planned,,,,
@@ -189,6 +189,7 @@ USR-019,Users & Profiles,"Forgotten password: emailed single-use reset link (has
 USR-020,Users & Profiles,Signed-in password change requiring current password; other sessions signed out,§14 §21,gap (identified 2026-12-11),P1,2,Fully Specified,Tested,"Wrong current password rejected; current session kept, others revoked; guests refused",apps/api/test/api.test.ts#signed-in change,apps/api/src/routes/auth.ts; apps/web/app/profile/Profile.tsx,
 USR-021,Users & Profiles,"Transactional email service: outbox record of every email, SMTP delivery when configured, admin outbox view",§21 §26,gap (identified 2026-12-11),P0,2,Fully Specified,Tested,Without SMTP emails are recorded and visible to admins only; with SMTP_URL they are delivered and status recorded,apps/api/test/api.test.ts#email outbox; tests/e2e/portal.spec.ts#forgotten password,apps/api/src/services/mailer.ts; apps/api/src/migrations/002_password_reset.sql,Real delivery needs owner Gmail app password (ADR-011)
 USR-022,Users & Profiles,"Per-game progress reset with confirmation (saves and personal records for one game), separate from full guest reset",§12 §45,workbook F22,P1,2,Fully Specified,Planned,User confirms; only that game’s saves/personal bests cleared; ranked history and ledger untouched; audited,,,
+USR-023,Users & Profiles,Email address verification on sign-up,§14 §21,independent review (2026-12-12),P1,3,Fully Specified,Planned,Unverified emails cannot receive reset links for accounts they did not create; verification link single-use,,,USR-021
 REC-001,Recommendations,"Rule-based recommendations (because-you-played, similar, device-suitable)",§15,charter; workbook F12,P1,3,Fully Specified,Planned,,,,
 REC-002,Recommendations,User reset/opt-out of personalization,§15,charter,P1,3,Fully Specified,Planned,,,,
 REC-003,Recommendations,ML recommendations when lawful data suffices,§15,charter,P3,8,Requires Technical Validation,Planned,,,,
@@ -217,11 +218,13 @@ SCR-008,Scores & Leaderboards,Cross-game normalized rankings with versioned rule
 SCR-009,Scores & Leaderboards,"Leaderboard snapshots, resets, review and appeals",§17,charter,P1,3,Fully Specified,Planned,,,,
 SCR-010,Scores & Leaderboards,Game-version tracking on sessions,§17,charter,P1,3,Fully Specified,Planned,,,,
 SCR-011,Scores & Leaderboards,Fair Play Passport public explanation,§20,charter,P0,2,Fully Specified,Tested,Rules shown on leaderboards,tests/e2e/portal.spec.ts,,
+SCR-012,Scores & Leaderboards,"Plausibility-only scores (Prism Breaker, Reflex Lab) not mixed with replay-verified scores on ranked boards, or upgraded to deterministic input replay",§15 §17,independent review L12 (2026-12-12),P1,3,Fully Specified,Planned,A forged plausible score cannot outrank verified scores,,,
+SCR-013,Scores & Leaderboards,Server-revealed cards for memory games so the layout cannot be derived from the seed,§15,independent review L13 (2026-12-12),P2,3,Partially Specified,Planned,Client never holds the full deck before flips,,,
 TRN-001,Tournaments & Challenges,"Daily deterministic challenges, one ranked attempt per day",§18,charter; workbook F28,P0,2,Fully Specified,Tested,Second attempt practice,apps/api/test/api.test.ts#daily,,
 TRN-002,Tournaments & Challenges,Daily puzzle archive with historical replay as practice (GAP-M03),§18 §43,gap GAP-M03; workbook F29,P1,2,Fully Specified,Tested,Archived seeds replay as practice,apps/api/test/api.test.ts#archived dailies,,
 TRN-003,Tournaments & Challenges,Weekly/monthly/seasonal challenges,§18,charter,P1,3,Fully Specified,Planned,,,,
 TRN-004,Tournaments & Challenges,"Tournaments: registration, schedules, brackets, standings, disputes, non-cash rewards",§18,charter,P2,4,Fully Specified,Planned,,,,
-TRN-005,Tournaments & Challenges,Challenge Link / Beat My Game,§20,charter,P1,3,Fully Specified,Planned,Signed link with seed and target score,,,SCR-*
+TRN-005,Tournaments & Challenges,Challenge Link / Beat My Game,§20,charter,P1,3,Fully Specified,Tested,Shareable link from a confirmed unassisted run; friends get the same seed; separate challenge board; never on main boards; expires in 14 days,apps/api/test/api.test.ts#challenge links; tests/e2e/portal.spec.ts#challenge link,apps/api/src/routes/play.ts; apps/web/app/challenge/[code],SCR-*
 TRN-006,Tournaments & Challenges,Collaborative community goals,§18,charter,P2,4,Fully Specified,Planned,,,,
 TRN-007,Tournaments & Challenges,Brand-sponsored events (approval-gated),§18,charter,P3,5,Requires Commercial Approval,Planned,,,,
 TRN-008,Tournaments & Challenges,"No entry fees, wagering or cash prizes",§2 §18,charter,P0,2,Fully Specified,Tested,No payment paths exist,apps/api/test/api.test.ts#feature flags,,
@@ -324,7 +327,7 @@ SEC-012,Security & Compliance,"Legal review: GDPR, DPDP, COPPA, cookies, consume
 SEC-013,Security & Compliance,Consent dashboard / privacy preference centre,§37,"competitor (CrazyGames, 247)",P0,3,Fully Specified,Planned,Before any optional cookies/analytics,,,
 SEC-014,Security & Compliance,Responsible disclosure policy; future bug bounty,§37,charter,P1,3,Fully Specified,Planned,security.txt and policy,,,
 SEC-015,Security & Compliance,"Backups, tested restores, DR plan",§37 §39,charter,P0,3,Fully Specified,Planned,,,,Hosting
-SEC-016,Security & Compliance,Independent security review pass,§42,charter,P0,2,Fully Specified,Implemented,SECURITY_REVIEW.md findings tracked,review,docs/SECURITY_REVIEW.md,
+SEC-016,Security & Compliance,Independent security review pass,§42,charter,P0,2,Fully Specified,Tested,Independent review findings fixed or tracked,apps/api/test/api.test.ts#independent review regressions,docs/SECURITY_REVIEW.md,
 PRF-001,Performance & PWA,Lightweight original games (<20 KB each),§38,charter,P0,2,Fully Specified,Tested,Build reports sizes,build,games/scripts/build.mjs,
 PRF-002,Performance & PWA,"Core Web Vitals targets (LCP ≤2.5s, INP ≤200ms, CLS ≤0.1) measured",§38,charter,P0,3,Fully Specified,Planned,Lighthouse CI budget,,,
 PRF-003,Performance & PWA,Catalogue API p95 <300ms under documented load (k6),§38,charter,P1,3,Fully Specified,Planned,k6 report,,,
