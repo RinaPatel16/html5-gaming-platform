@@ -21,6 +21,7 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
     `UPDATE game_sessions g SET mode='practice', daily_date=NULL WHERE g.user_id=$1 AND g.mode='daily'
      AND EXISTS (SELECT 1 FROM game_sessions p WHERE p.user_id=$2 AND p.mode='daily' AND p.game_id=g.game_id AND p.daily_date=g.daily_date)`, [guestId, playerId]);
   const sessions = await tx.query('UPDATE game_sessions SET user_id=$2 WHERE user_id=$1', [guestId, playerId]);
+  await tx.query('UPDATE challenges SET creator_id=$2 WHERE creator_id=$1', [guestId, playerId]);
   const ach = await tx.query('INSERT INTO user_achievements(user_id,achievement_id,session_id,unlocked_at) SELECT $2, achievement_id, session_id, unlocked_at FROM user_achievements WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
   // Ledger keys are globally unique and already include the session/user context, so entries can move as-is.
   const xp = await tx.query<{ moved: number }>('WITH m AS (UPDATE reward_ledger SET user_id=$2 WHERE user_id=$1 RETURNING amount) SELECT COALESCE(SUM(amount),0)::int AS moved FROM m', [guestId, playerId]);

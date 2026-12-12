@@ -162,6 +162,7 @@ test('forgotten password: email link resets the password and old one stops worki
 
   await page.goto('/login');
   await page.getByRole('link', { name: 'Forgot your password?' }).click();
+  await page.waitForLoadState('networkidle'); // wait for hydration so the form submits through the API
   await page.getByLabel('Email').fill(email);
   await page.getByRole('button', { name: 'Send reset link' }).click();
   await expect(page.getByRole('status')).toContainText('If an account uses that email');
@@ -175,6 +176,7 @@ test('forgotten password: email link resets the password and old one stops worki
   await api.dispose();
 
   await page.goto(link.replace(/^https?:\/\/[^/]+/, ''));
+  await page.waitForLoadState('networkidle');
   await page.getByLabel('New password', { exact: true }).fill('my second password');
   await page.getByLabel('Repeat new password').fill('my second password');
   await page.getByRole('button', { name: 'Save new password' }).click();
@@ -188,4 +190,47 @@ test('forgotten password: email link resets the password and old one stops worki
   await page.getByLabel('Password').fill('my second password');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/profile/);
+});
+
+test('cloud save: progress from a finished run comes back on the next visit', async ({ page }) => {
+  const frame = await startGame(page, 'reflex-lab', 'Practice');
+  await expect(frame.getByRole('heading', { name: 'Reflex Lab' })).toBeVisible();
+  await expect(frame.getByText('Your best:')).toHaveCount(0); // fresh guest: nothing saved yet
+  await frame.getByRole('button', { name: 'Start' }).click();
+  const panel = frame.locator('button.panel');
+  for (let round = 0; round < 5; round++) {
+    await expect(panel).toHaveClass(/\bgo\b/, { timeout: 8000 });
+    await panel.click();
+    if (round < 4) { await expect(panel).toContainText('Tap for the next round'); await panel.click(); }
+  }
+  await expect(page.getByText(/Checked score|Personal score/)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('save-status')).toHaveText('Progress saved', { timeout: 5000 });
+
+  await page.reload();
+  const again = await startGame(page, 'reflex-lab', 'Practice');
+  await expect(again.getByText(/Your best: \d+ · Played 1 time$/)).toBeVisible();
+});
+
+test('challenge link: a friend plays the same round and appears on the challenge board', async ({ page, browser }) => {
+  const frame = await startGame(page, 'glowworm');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
+  await page.getByRole('button', { name: 'Challenge a friend' }).click();
+  const link = await page.getByTestId('challenge-link').getAttribute('href');
+  expect(link).toMatch(/\/challenge\/[a-z2-9]{10}$/);
+
+  const friend = await browser.newContext();
+  const fp = await friend.newPage();
+  await fp.goto(new URL(link!).pathname);
+  await expect(fp.getByRole('heading', { level: 1 })).toContainText(/challenges you: beat \d+ in Glowworm/);
+  await expect(fp.getByText('No one has tried yet. Be the first!')).toBeVisible();
+  await expect(fp.getByRole('group', { name: 'Play mode' })).toHaveCount(0);
+  await fp.getByRole('button', { name: '▶ Play now' }).click();
+  const ff = fp.frameLocator('iframe[title$="game"]');
+  await expect(ff.getByText('Friend challenge')).toBeVisible();
+  await ff.getByRole('button', { name: 'Play' }).click();
+  await expect(fp.getByText(/Challenge score to beat|You beat the challenge/)).toBeVisible({ timeout: 20_000 });
+  await expect(fp.locator('.lb li', { hasText: '(you)' })).toBeVisible();
+  await friend.close();
 });

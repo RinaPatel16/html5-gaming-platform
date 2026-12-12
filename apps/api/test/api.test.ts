@@ -30,7 +30,7 @@ describe('platform basics', () => {
 
   it('every OpenAPI path is routed (contract smoke test)', async () => {
     for (const path of Object.keys(openApiSpec.paths)) {
-      const url = '/api/v1' + path.replace('{slug}', 'glowworm').replace('{id}', '00000000-0000-4000-8000-000000000000').replace('{key}', 'ads');
+      const url = '/api/v1' + path.replace('{slug}', 'glowworm').replace('{id}', '00000000-0000-4000-8000-000000000000').replace('{key}', 'ads').replace('{code}', 'aaaaaaaaaa');
       const methods = Object.keys((openApiSpec.paths as Record<string, object>)[path]!);
       for (const m of methods) {
         const res = await (request(app) as any)[m](url).set('x-h5-client', 'web').send({});
@@ -355,6 +355,57 @@ describe('accounts, guest merge and privacy', () => {
   it('game issue reports are accepted and validated', async () => {
     await request(app).post('/api/v1/games/glowworm/reports').set('x-h5-client', 'web').send({ kind: 'broken', message: 'Black screen on load' }).expect(201);
     await request(app).post('/api/v1/games/glowworm/reports').set('x-h5-client', 'web').send({ kind: 'nonsense', message: 'x' }).expect(400);
+  });
+});
+
+describe('challenge links', () => {
+  const H = { 'x-h5-client': 'web' };
+  let code = '';
+  let target = 0;
+  let setter: { token: string; id: string };
+
+  it('only confirmed, unassisted runs of your own can be shared; sharing is idempotent', async () => {
+    setter = await guest(app);
+    const { start, fin } = await playVerifiedGlowworm(setter.token, 'ranked');
+    target = fin.score;
+    const other = await guest(app);
+    await request(app).post('/api/v1/challenges').set(H).set(auth(other.token)).send({ sessionId: start.sessionId }).expect(404);
+    const c1 = await request(app).post('/api/v1/challenges').set(H).set(auth(setter.token)).send({ sessionId: start.sessionId }).expect(201);
+    const c2 = await request(app).post('/api/v1/challenges').set(H).set(auth(setter.token)).send({ sessionId: start.sessionId }).expect(200);
+    expect(c2.body.code).toBe(c1.body.code);
+    expect(c1.body).toMatchObject({ path: `/challenge/${c1.body.code}`, target, game: { slug: 'glowworm' }, isMine: true, attempts: [] });
+    code = c1.body.code;
+    // An unfinished session cannot be shared.
+    const s = await request(app).post('/api/v1/game-sessions').set(H).set(auth(setter.token)).send({ gameSlug: 'glowworm' }).expect(201);
+    await request(app).post('/api/v1/challenges').set(H).set(auth(setter.token)).send({ sessionId: s.body.sessionId }).expect(400);
+  });
+
+  it('friends play the same seed, appear on the challenge board and never on the main leaderboard', async () => {
+    const friend = await guest(app);
+    const pub = await request(app).get(`/api/v1/challenges/${code}`).expect(200);
+    expect(pub.body.isMine).toBe(false);
+    const start = await request(app).post('/api/v1/game-sessions').set(H).set(auth(friend.token)).send({ gameSlug: 'glowworm', challengeCode: code }).expect(201);
+    const original = await pool.query('SELECT seed FROM challenges WHERE code=$1', [code]);
+    expect(start.body).toMatchObject({ mode: 'challenge', challengeCode: code, seed: Number(original.rows[0].seed) });
+    const run = playGlowworm(start.body.seed);
+    await age(pool, start.body.sessionId, run.minDurationMs + 500);
+    const fin = await request(app).post(`/api/v1/game-sessions/${start.body.sessionId}/finish`).set(H).set(auth(friend.token))
+      .send({ score: run.score, durationMs: run.minDurationMs, replay: run.replay }).expect(200);
+    expect(fin.body).toMatchObject({ status: 'finished', integrity: 'verified', ranked: false, challenge: { code, target, beaten: run.score > target } });
+    const board = await request(app).get(`/api/v1/challenges/${code}`).set(auth(friend.token)).expect(200);
+    expect(board.body.attempts).toEqual([expect.objectContaining({ rank: 1, score: run.score, isMe: true })]);
+    const lb = await request(app).get('/api/v1/leaderboards/glowworm?period=all').expect(200);
+    expect(lb.body.entries.some((e: { score: number; name: string }) => e.name.startsWith('Guest ' + friend.id.slice(0, 4).toUpperCase()))).toBe(false);
+  });
+
+  it('a wrong game, bad code or expired challenge is refused', async () => {
+    const g = await guest(app);
+    await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'pair-bloom', challengeCode: code }).expect(404);
+    await request(app).get('/api/v1/challenges/NOT-A-CODE').expect(400);
+    await request(app).get('/api/v1/challenges/aaaaaaaaaa').expect(404);
+    await pool.query("UPDATE challenges SET expires_at = now() - interval '1 minute' WHERE code=$1", [code]);
+    await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'glowworm', challengeCode: code }).expect(404);
+    expect((await request(app).get(`/api/v1/challenges/${code}`).expect(200)).body.expired).toBe(true);
   });
 });
 

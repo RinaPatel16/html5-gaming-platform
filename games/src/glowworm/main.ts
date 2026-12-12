@@ -1,5 +1,5 @@
 import { glowworm } from '@h5/games-core';
-import { createShell, iconButton, modeTag, onHidden, onSwipe } from '../shared/shell';
+import { createShell, iconButton, modeTag, onHidden, onSwipe, Progress } from '../shared/shell';
 
 type Dir = glowworm.Dir;
 const CELL = 24;
@@ -7,6 +7,7 @@ const W = glowworm.GLOWWORM_DEFAULT.width * CELL;
 const H = glowworm.GLOWWORM_DEFAULT.height * CELL;
 
 const sh = createShell({ title: 'Glowworm', width: W, height: H, capabilities: [], howTo: '' });
+const progress = new Progress(sh.sdk, 'glowworm');
 const { sdk, ctx, overlay, sound } = sh;
 
 let state = glowworm.createGlowworm(1);
@@ -27,7 +28,7 @@ function setMuted(m: boolean) { sound.muted = m; muteBtn.textContent = m ? '🔇
 function hud() { scoreEl.textContent = `Score ${state.score} · Orbs ${state.orbs}`; }
 
 function intro() {
-  overlay.show(`${modeTag(sdk.mode)}<h1>Glowworm</h1><p>Eat light orbs to grow. Don't hit the walls or your own tail. Every fifth orb makes a bonus spark appear for a short time.</p><p><small>Arrow keys / WASD or swipe. P or Space pauses.</small></p>`,
+  overlay.show(`${modeTag(sdk.mode)}<h1>Glowworm</h1>${progress.summaryHtml()}<p>Eat light orbs to grow. Don't hit the walls or your own tail. Every fifth orb makes a bonus spark appear for a short time.</p><p><small>Arrow keys / WASD or swipe. P or Space pauses.</small></p>`,
     [{ label: 'Play', onClick: begin }]);
 }
 
@@ -47,6 +48,7 @@ function finish() {
   running = false;
   sound.beep(140, 300, 'sawtooth');
   const durationMs = Math.round(performance.now() - startedAt - pausedMs);
+  progress.record(state.score);
   sdk.gameOver({ score: state.score, durationMs, replay: { turns, ticks: state.tick }, stats: { orbs: state.orbs } });
   sh.announce(`Game over. Score ${state.score}.`);
   overlay.show(`<h1>Game over</h1><div class="big">${state.score}</div><p>${state.orbs} orbs · ${(durationMs / 1000).toFixed(0)} s</p>${sdk.embedded ? '<p><small>Your result is being checked…</small></p>' : ''}`,
@@ -153,7 +155,7 @@ window.addEventListener('keydown', (e) => {
 onSwipe(sh.canvas, enqueue);
 onHidden(() => togglePause(true));
 
-sdk.on('init', (p) => { reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); draw(0); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); draw(0); intro(); })
   .on('restart', () => { running = false; intro(); })
   .on('pause', () => togglePause(true))
   .on('resume', () => togglePause(false))

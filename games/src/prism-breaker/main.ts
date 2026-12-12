@@ -1,7 +1,8 @@
 import { prismbreaker as pb } from '@h5/games-core';
-import { createShell, iconButton, modeTag, onHidden } from '../shared/shell';
+import { createShell, iconButton, modeTag, onHidden, Progress } from '../shared/shell';
 
 const sh = createShell({ title: 'Prism Breaker', width: pb.PB_W, height: pb.PB_H, capabilities: [], howTo: '' });
+const progress = new Progress(sh.sdk, 'prism-breaker');
 const { sdk, ctx, overlay, sound, canvas } = sh;
 
 let s = pb.createPB(0);
@@ -21,7 +22,7 @@ function hud() { info.textContent = `Score ${s.score} · Level ${s.level + 1} ·
 function intro() {
   running = false;
   draw();
-  overlay.show(`${modeTag(sdk.mode)}<h1>Prism Breaker</h1><p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>`, [{ label: 'Play', onClick: begin }]);
+  overlay.show(`${modeTag(sdk.mode)}<h1>Prism Breaker</h1>${progress.summaryHtml()}<p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>`, [{ label: 'Play', onClick: begin }]);
 }
 
 function begin() {
@@ -71,6 +72,7 @@ function loop(now: number) {
 function finish() {
   running = false;
   const durationMs = Math.round(performance.now() - startedAt - pausedMs);
+  progress.record(s.score);
   sdk.gameOver({ score: s.score, durationMs, replay: { levelsCleared }, stats: { levelsCleared } });
   overlay.show(`<h1>Out of light</h1><div class="big">${s.score}</div><p>Levels cleared: ${levelsCleared}</p>`,
     sdk.embedded ? [] : [{ label: 'Play again', onClick: begin }]);
@@ -122,7 +124,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { if (['ArrowLeft', 'ArrowRight', 'a', 'd'].includes(e.key)) keyDir = 0; });
 onHidden(() => togglePause(true));
 
-sdk.on('init', (p) => { reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
   .on('restart', () => intro())
   .on('pause', () => togglePause(true))
   .on('resume', () => togglePause(false))

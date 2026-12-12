@@ -24,6 +24,8 @@ export const openApiSpec = {
     '/auth/register': { post: { summary: 'Register; upgrades the current guest in place', responses: { 201: { description: 'Player session' }, 409: { $ref: '#/components/responses/Error' } } } },
     '/auth/login': { post: { summary: 'Log in; optional guest progress merge', responses: { ...ok('Player session'), 401: { $ref: '#/components/responses/Error' } } } },
     '/auth/logout': { post: { summary: 'Revoke current session', responses: { 204: { description: 'Logged out' } } } },
+    '/challenges': { post: { summary: 'Create a Challenge Link from your own confirmed run (idempotent)', responses: { 201: { description: 'Created' }, 200: { description: 'Existing link' } } } },
+    '/challenges/{code}': { get: { summary: 'Challenge details and board', responses: ok('Challenge') } },
     '/auth/password/forgot': { post: { summary: 'Email a single-use reset link (always 202, no account disclosure)', responses: { 202: { description: 'Accepted' } } } },
     '/auth/password/reset': { post: { summary: 'Set a new password with a reset token; signs out all sessions', responses: { 204: { description: 'Password changed' }, 400: { description: 'Invalid or expired token' } } } },
     '/auth/password/change': { post: { summary: 'Change password while signed in; signs out other sessions', responses: { 204: { description: 'Password changed' } } } },

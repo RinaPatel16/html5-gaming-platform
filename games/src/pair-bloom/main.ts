@@ -3,7 +3,7 @@
  * keyboard and switch access. Glyphs differ by petal count and centre shape, not only colour.
  */
 import { pairbloom } from '@h5/games-core';
-import { iconButton, modeTag, onHidden, Overlay, Sound } from '../shared/shell';
+import { iconButton, modeTag, onHidden, Overlay, Sound, Progress } from '../shared/shell';
 import { H5Game } from '@h5/sdk/client';
 
 type Level = pairbloom.PairBloomLevel;
@@ -29,6 +29,7 @@ const glyphName = (id: number) => `${3 + (id % 5)}-petal ${NAMES[Math.floor(id /
 
 const app = document.getElementById('app')!;
 const sdk = new H5Game();
+const progress = new Progress(sdk, 'pair-bloom');
 const sound = new Sound();
 const style = document.createElement('style');
 style.textContent = `.board{display:grid;gap:clamp(4px,1.4vmin,10px);padding:56px 10px 10px;width:min(100%,92vmin);margin:auto}
@@ -71,16 +72,16 @@ function updateInfo() { info.textContent = `Score ${st.score} · Misses ${st.mis
 
 function intro() {
   running = false;
-  overlay.show(`${modeTag(sdk.mode)}<h1>Pair Bloom</h1><p>Flip two cards at a time and match the blooms. Streaks earn bonus points; misses cost a little. No timer, take your time.</p><p><small>Using Peek marks the round as assisted (it won't rank).</small></p>`,
-    [
-      { label: 'Sprout · 12', onClick: () => begin('sprout') },
-      { label: 'Bloom · 20', onClick: () => begin('bloom'), secondary: true },
-      { label: 'Garden · 30', onClick: () => begin('garden'), secondary: true },
-    ]);
+  overlay.show(`${modeTag(sdk.mode)}<h1>Pair Bloom</h1>${progress.summaryHtml()}<p>Flip two cards at a time and match the blooms. Streaks earn bonus points; misses cost a little. No timer, take your time.</p><p><small>Using Peek marks the round as assisted (it won't rank).</small></p>`,
+    // The level played last time comes first (it gets focus); the choice is saved with the player's progress.
+    ([['sprout', 'Sprout · 12'], ['bloom', 'Bloom · 20'], ['garden', 'Garden · 30']] as [Level, string][])
+      .sort((a, b) => Number(b[0] === progress.data.prefs.level) - Number(a[0] === progress.data.prefs.level))
+      .map(([l, label], i) => ({ label, onClick: () => begin(l), secondary: i > 0 })));
 }
 
 function begin(l: Level) {
   level = l;
+  if (progress.data.prefs.level !== l) progress.setPref('level', l);
   st = pairbloom.createPairBloom(sdk.seed, level);
   flips = [];
   running = true;
@@ -142,6 +143,7 @@ function peek() {
 function finish() {
   running = false;
   const durationMs = Math.round(performance.now() - startedAt);
+  progress.record(st.score);
   sdk.gameOver({ score: st.score, durationMs, replay: { level, flips, peeks: st.peeks }, assisted: st.peeks > 0, stats: { moves: st.moves, misses: st.misses } });
   setTimeout(() => overlay.show(`<h1>Garden cleared!</h1><div class="big">${st.score}</div><p>${st.moves} moves · ${st.misses} misses · best streak ${st.bestStreak}${st.peeks ? ' · assisted' : ''}</p>`,
     sdk.embedded ? [] : [{ label: 'Play again', onClick: () => { sdk.seed = (Math.random() * 2 ** 32) >>> 0; intro(); } }]), 500);
@@ -157,6 +159,6 @@ function nav(e: KeyboardEvent, i: number) {
 }
 
 onHidden(() => { /* No timer in Pair Bloom: nothing to pause. */ });
-sdk.on('init', (p) => { setMuted(p.muted); sdk.ready(['mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
   .on('restart', () => intro())
   .on('settings', (p) => { if (p.muted !== undefined) setMuted(p.muted); });

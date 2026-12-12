@@ -60,7 +60,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['arcade', 'casual', 'action', '2d', 'family'], tags: ['snake', 'grid', 'retro', 'daily', 'one-hand'],
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'touch'], sessionMinutes: 3, difficulty: 'medium',
     moods: ['excitement', 'focus'], accessibility: ['keyboard-only', 'one-hand', 'reduced-motion', 'colour-friendly'],
-    capabilities: ['pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    capabilities: ['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
     verification: 'replay', minDurationMs: 1000, featured: true, releaseDate: '2026-12-11',
   },
   {
@@ -71,7 +71,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['puzzle', 'brain', 'casual', 'family', 'educational'], tags: ['memory', 'matching', 'cards', 'relaxing', 'daily'],
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 3, difficulty: 'easy',
     moods: ['relax', 'brain', 'family'], accessibility: ['keyboard-only', 'no-time-pressure', 'reduced-motion', 'colour-friendly', 'one-hand'],
-    capabilities: ['mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
     verification: 'replay', minDurationMs: 2000, featured: true, releaseDate: '2026-12-11',
   },
   {
@@ -82,7 +82,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['maths', 'educational', 'brain', 'puzzle'], tags: ['arithmetic', 'quick-maths', 'timed', 'daily', 'learning'],
     orientation: 'portrait', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'touch'], sessionMinutes: 1, difficulty: 'medium',
     moods: ['brain', 'focus', 'competition'], accessibility: ['keyboard-only', 'reduced-motion', 'colour-friendly', 'screen-reader-friendly'],
-    capabilities: ['mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
     verification: 'replay', minDurationMs: 5000, featured: true, releaseDate: '2026-12-11',
   },
   {
@@ -93,7 +93,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['action', 'casual', 'brain', 'arcade'], tags: ['reaction', 'speed', 'reflex', 'quick'],
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 1, difficulty: 'easy',
     moods: ['excitement', 'competition'], accessibility: ['keyboard-only', 'one-hand', 'reduced-motion'],
-    capabilities: ['mute', 'score', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    capabilities: ['save', 'mute', 'score', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
     verification: 'plausibility', minDurationMs: 5000, featured: false, releaseDate: '2026-12-11',
   },
   {
@@ -104,7 +104,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['arcade', 'action', 'casual', '2d'], tags: ['breakout', 'bricks', 'paddle', 'levels'],
     orientation: 'portrait', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 5, difficulty: 'medium',
     moods: ['excitement', 'focus'], accessibility: ['keyboard-only', 'reduced-motion'],
-    capabilities: ['pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    capabilities: ['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
     verification: 'plausibility', minDurationMs: 3000, featured: true, releaseDate: '2026-12-11',
   },
 ];

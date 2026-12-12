@@ -1,9 +1,10 @@
 import { reflex } from '@h5/games-core';
 import { H5Game } from '@h5/sdk/client';
-import { iconButton, modeTag, onHidden, Overlay, Sound } from '../shared/shell';
+import { iconButton, modeTag, onHidden, Overlay, Sound, Progress } from '../shared/shell';
 
 const app = document.getElementById('app')!;
 const sdk = new H5Game();
+const progress = new Progress(sdk, 'reflex-lab');
 const sound = new Sound();
 const style = document.createElement('style');
 style.textContent = `.panel{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:0;width:100%;color:#fff;font:800 clamp(28px,8vw,52px) system-ui,sans-serif;cursor:pointer;text-align:center;padding:60px 20px 20px}
@@ -35,7 +36,7 @@ function dots() { return `<span class="dots" aria-hidden="true">${Array.from({ l
 function intro() {
   phase = 'idle';
   clearTimeout(timer);
-  overlay.show(`${modeTag(sdk.mode)}<h1>Reflex Lab</h1><p>Five rounds. When the panel turns <b>green</b>, tap, click or press Space as fast as you can. Pressing early is a false start and repeats the round.</p>`, [{ label: 'Start', onClick: begin }]);
+  overlay.show(`${modeTag(sdk.mode)}<h1>Reflex Lab</h1>${progress.summaryHtml()}<p>Five rounds. When the panel turns <b>green</b>, tap, click or press Space as fast as you can. Pressing early is a false start and repeats the round.</p>`, [{ label: 'Start', onClick: begin }]);
 }
 
 function begin() {
@@ -88,6 +89,7 @@ function press() {
 function finish() {
   phase = 'idle';
   const r = reflex.scoreReflex(times);
+  progress.record(r.score);
   sdk.gameOver({ score: r.score, durationMs: Math.round(performance.now() - startedAt), replay: { times }, stats: { averageMs: r.averageMs } });
   panel.className = 'panel idle';
   panel.innerHTML = '';
@@ -99,7 +101,7 @@ panel.addEventListener('pointerdown', (e) => { e.preventDefault(); press(); });
 window.addEventListener('keydown', (e) => { if ((e.key === ' ' || e.key === 'Enter') && !overlay.visible) { e.preventDefault(); if (!e.repeat) press(); } });
 onHidden(() => { if (phase === 'wait' || phase === 'go') { clearTimeout(timer); phase = 'done'; panel.className = 'panel idle'; panel.innerHTML = `Paused<small>Tap to redo this round</small>${dots()}`; } });
 
-sdk.on('init', (p) => { setMuted(p.muted); sdk.ready(['mute', 'score', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
   .on('restart', () => intro())
   .on('pause', () => { if (phase === 'wait' || phase === 'go') { clearTimeout(timer); phase = 'done'; } })
   .on('settings', (p) => { if (p.muted !== undefined) setMuted(p.muted); });

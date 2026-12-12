@@ -1,9 +1,10 @@
 import { sprintsums } from '@h5/games-core';
 import { H5Game } from '@h5/sdk/client';
-import { iconButton, modeTag, onHidden, Overlay, Sound } from '../shared/shell';
+import { iconButton, modeTag, onHidden, Overlay, Sound, Progress } from '../shared/shell';
 
 const app = document.getElementById('app')!;
 const sdk = new H5Game();
+const progress = new Progress(sdk, 'sprint-sums');
 const sound = new Sound();
 const style = document.createElement('style');
 style.textContent = `.ss{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(100%,440px);padding:60px 14px 14px;height:100%;justify-content:center}
@@ -48,7 +49,7 @@ function intro() {
   running = false;
   cancelAnimationFrame(raf);
   qEl.textContent = '';
-  overlay.show(`${modeTag(sdk.mode)}<h1>Sprint Sums</h1><p>60 seconds. Answer as many sums as you can. Streaks add bonus points. A wrong answer costs 5 points and keeps the same sum.</p><p><small>Type numbers and press Enter, or use the keypad.</small></p>`, [{ label: 'Start sprint', onClick: begin }]);
+  overlay.show(`${modeTag(sdk.mode)}<h1>Sprint Sums</h1>${progress.summaryHtml()}<p>60 seconds. Answer as many sums as you can. Streaks add bonus points. A wrong answer costs 5 points and keeps the same sum.</p><p><small>Type numbers and press Enter, or use the keypad.</small></p>`, [{ label: 'Start sprint', onClick: begin }]);
 }
 
 function begin() {
@@ -101,6 +102,7 @@ function flash(c: 'good' | 'bad') { ansEl.classList.remove('good', 'bad'); ansEl
 function finish() {
   running = false;
   const r = sprintsums.scoreSprint(sdk.seed, { answers, hints: 0 });
+  progress.record(r.score);
   sdk.gameOver({ score: r.score, durationMs: Math.round(performance.now() - startedAt), replay: { answers, hints: 0 }, stats: { correct: r.correct, wrong: r.wrong } });
   sound.beep(880, 200, 'triangle');
   overlay.show(`<h1>Time!</h1><div class="big">${r.score}</div><p>${r.correct} correct · ${r.wrong} wrong · best streak ${r.bestStreak}</p>`,
@@ -127,6 +129,6 @@ window.addEventListener('keydown', (e) => {
 // Sprint Sums is a timed round: it does not pause. Hiding the tab ends nothing but keeps the clock honest.
 onHidden(() => undefined);
 
-sdk.on('init', (p) => { setMuted(p.muted); sdk.ready(['mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
   .on('restart', () => intro())
   .on('settings', (p) => { if (p.muted !== undefined) setMuted(p.muted); });

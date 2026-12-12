@@ -80,7 +80,7 @@ export function esc(s: string): string {
 }
 
 export function modeTag(mode: PlayMode): string {
-  return `<span class="tag">${mode === 'daily' ? 'Daily challenge' : mode === 'ranked' ? 'Ranked' : 'Practice'}</span>`;
+  return `<span class="tag">${mode === 'daily' ? 'Daily challenge' : mode === 'ranked' ? 'Ranked' : mode === 'challenge' ? 'Friend challenge' : 'Practice'}</span>`;
 }
 
 export function createShell(opts: ShellOptions): Shell {
@@ -150,4 +150,52 @@ export function onSwipe(el: HTMLElement, fn: (dir: 'U' | 'D' | 'L' | 'R') => voi
   const end = () => { active = false; };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+}
+
+/** Saved progress shared by the originals: play count, best score and small preferences. */
+export interface SaveData { v: 1; plays: number; best: number; lastPlayedAt: string | null; prefs: Record<string, string> }
+
+/**
+ * Progress that follows the player. Embedded: the portal passes the cloud save in HOST_INIT and the
+ * game reports changes with GAME_SAVE (the portal stores them in the player's account).
+ * Standalone: kept in localStorage. Incoming data is untrusted, so it is sanitised.
+ */
+export class Progress {
+  data: SaveData = { v: 1, plays: 0, best: 0, lastPlayedAt: null, prefs: {} };
+  constructor(private readonly sdk: H5Game, private readonly key: string) {}
+
+  load(raw?: unknown) {
+    let src = raw;
+    if (!this.sdk.embedded) { try { src = JSON.parse(localStorage.getItem(`h5save:${this.key}`) ?? 'null'); } catch { src = null; } }
+    this.data = Progress.sanitise(src);
+  }
+
+  static sanitise(raw: unknown): SaveData {
+    const o = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(Math.min(v, 1e9)) : 0);
+    const prefs: Record<string, string> = {};
+    if (o.prefs && typeof o.prefs === 'object') {
+      for (const [k, v] of Object.entries(o.prefs as Record<string, unknown>).slice(0, 10)) if (typeof v === 'string' && k.length <= 20 && v.length <= 40) prefs[k] = v;
+    }
+    return { v: 1, plays: num(o.plays), best: num(o.best), lastPlayedAt: typeof o.lastPlayedAt === 'string' && o.lastPlayedAt.length <= 40 ? o.lastPlayedAt : null, prefs };
+  }
+
+  /** Records a finished run. Returns true when it is a new personal best. */
+  record(score: number): boolean {
+    const isBest = score > this.data.best;
+    this.data = { ...this.data, plays: this.data.plays + 1, best: Math.max(this.data.best, Math.floor(score)), lastPlayedAt: new Date().toISOString() };
+    this.persist();
+    return isBest && this.data.plays > 1;
+  }
+
+  setPref(k: string, v: string) { this.data = { ...this.data, prefs: { ...this.data.prefs, [k]: v } }; this.persist(); }
+
+  summaryHtml(): string {
+    return this.data.plays ? `<p class="progress"><small>Your best: <b>${this.data.best}</b> · Played ${this.data.plays} time${this.data.plays === 1 ? '' : 's'}</small></p>` : '';
+  }
+
+  private persist() {
+    if (this.sdk.embedded) this.sdk.save(this.data);
+    else { try { localStorage.setItem(`h5save:${this.key}`, JSON.stringify(this.data)); } catch { /* storage unavailable */ } }
+  }
 }

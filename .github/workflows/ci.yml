@@ -36,9 +36,9 @@ jobs:
           pnpm --filter @h5/web build
           nohup pnpm --filter @h5/web start > web.log 2>&1 &
           sleep 5
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium firefox webkit
       - run: npx playwright test
-        env: { PW_CHANNEL: chromium }
+        env: { PW_CHANNEL: chromium, PW_ALL_BROWSERS: 1 }
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

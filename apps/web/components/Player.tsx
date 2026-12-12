@@ -12,19 +12,27 @@ import { SITE_URL } from '@/lib/config';
 import { readPrefs } from './PrefsMenu';
 
 type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
-interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string }
+interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean } }
 interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string }
 
 const LOAD_TIMEOUT_MS = 15_000;
 
-export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked' }: {
+export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode }: {
   slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode;
+  /** Play a friend's Challenge Link: same seed as their run, scored on the challenge board only. */
+  challengeCode?: string;
 }) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const bridgeRef = useRef<HostBridge | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const loadedRef = useRef(false);
+  const initSentRef = useRef(false);
+  // Cloud save (PLY-025): the latest server copy, the pending game data and the debounce timer.
+  const saveRef = useRef<{ loaded: boolean; data: unknown; version: number }>({ loaded: false, data: null, version: 0 });
+  const pendingSaveRef = useRef<{ data: unknown } | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'conflict' | 'error'>('idle');
   const [phase, setPhase] = useState<Phase>('idle');
   const [mode, setMode] = useState<PlayMode>(initialMode);
   const [session, setSession] = useState<Session | null>(null);
@@ -38,18 +46,60 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
   useEffect(() => { setInspector(new URLSearchParams(location.search).has('inspector')); setMuted(readPrefs().muted); }, []);
 
+  const usesSave = capabilities.includes('save');
+
+  const loadSave = useCallback(async () => {
+    if (!usesSave) return;
+    try {
+      const sv = await api<{ data: unknown; version: number }>(`/me/saves/${slug}`);
+      saveRef.current = { loaded: true, data: sv.data, version: sv.version };
+    } catch { saveRef.current = { loaded: true, data: null, version: saveRef.current.version }; }
+  }, [slug, usesSave]);
+
+  const flushSave = useCallback(async (overwrite = false) => {
+    if (saveTimerRef.current) { clearTimeout(saveTimerRef.current); saveTimerRef.current = null; }
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    setSaveState('saving');
+    try {
+      if (overwrite) await loadSave().then(() => undefined); // take the server's version number, keep our data
+      const r = await api<{ version: number }>(`/me/saves/${slug}`, { method: 'PUT', body: { data: pending.data, expectedVersion: saveRef.current.version } });
+      saveRef.current = { loaded: true, data: pending.data, version: r.version };
+      if (pendingSaveRef.current === pending) pendingSaveRef.current = null;
+      setSaveState('saved');
+    } catch (e) {
+      setSaveState((e as { status?: number }).status === 409 ? 'conflict' : 'error');
+    }
+  }, [slug, loadSave]);
+
+  const flushSaveRef = useRef(flushSave);
+  flushSaveRef.current = flushSave;
+  const saveStateRef = useRef(saveState);
+  saveStateRef.current = saveState;
+
+  // Save whatever is pending when the player leaves.
+  useEffect(() => () => { void flushSave(); }, [flushSave]);
+
   const startSession = useCallback(async (m: PlayMode): Promise<Session> => {
     await ensureUser();
-    const s = await api<Session>('/game-sessions', { method: 'POST', body: { gameSlug: slug, mode: m } });
+    if (usesSave && !saveRef.current.loaded) await loadSave();
+    const s = await api<Session>('/game-sessions', { method: 'POST', body: challengeCode ? { gameSlug: slug, challengeCode } : { gameSlug: slug, mode: m } });
     sessionRef.current = s;
     setSession(s);
     return s;
-  }, [slug]);
+  }, [slug, usesSave, loadSave, challengeCode]);
 
   const onEvent = useCallback(async (msg: GameMessage) => {
     switch (msg.type) {
       case 'GAME_READY': setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); setPhase('ready'); break;
       case 'GAME_START': setPhase('playing'); setLiveScore(0); break;
+      case 'GAME_SAVE': {
+        if (!usesSave || saveStateRef.current === 'conflict') break;
+        pendingSaveRef.current = { data: (msg.payload as PayloadMap['GAME_SAVE']).data };
+        if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = setTimeout(() => { void flushSaveRef.current(); }, 800);
+        break;
+      }
       case 'GAME_SCORE_UPDATE': setLiveScore((msg.payload as PayloadMap['GAME_SCORE_UPDATE']).score); break;
       case 'GAME_ERROR': {
         const p = msg.payload as PayloadMap['GAME_ERROR'];
@@ -73,7 +123,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         break;
       }
     }
-  }, [slug]);
+  }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps -- save handling goes through refs so the bridge is not rebuilt mid-game
 
   // Create the bridge once the iframe exists.
   useEffect(() => {
@@ -106,7 +156,8 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   function sendInit(s: Session) {
     const prefs = readPrefs();
     const reducedMotion = prefs.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en' });
+    initSentRef.current = true;
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {
@@ -114,7 +165,8 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     setPhase(loadedRef.current ? 'starting' : 'loading');
     try {
       const s = await startSession(m);
-      if (loadedRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed }); setPhase('ready'); }
+      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed }); setPhase('ready'); }
+      else if (loadedRef.current) sendInit(s); // the frame finished loading before the session was ready
       // otherwise HOST_INIT is sent from the iframe onLoad handler
     } catch (e) {
       setError((e as Error).message);
@@ -128,11 +180,25 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     if (s) sendInit(s);
   }
 
-  function retry() {
+  function reloadFrame() {
     loadedRef.current = false;
+    initSentRef.current = false;
     setDeclared(null);
     if (frameRef.current) frameRef.current.src = frameSrc();
     void play();
+  }
+  const retry = reloadFrame;
+
+  /** Conflict: another device saved newer progress. The player chooses which copy wins. */
+  async function chooseOtherDeviceSave() {
+    pendingSaveRef.current = null;
+    await loadSave();
+    setSaveState('idle');
+    reloadFrame();
+  }
+  async function chooseThisDeviceSave() {
+    setSaveState('idle');
+    await flushSave(true);
   }
 
   function toggleMute() {
@@ -154,7 +220,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
   const frameSrc = () => `${entryUrl}?host=${encodeURIComponent(location.origin)}`;
   const canDaily = capabilities.includes('daily');
-  const shareText = verdict?.score !== undefined ? `I scored ${verdict.score} in ${title}. Can you beat it?` : '';
+  const canChallenge = verdict?.status === 'finished' && !verdict.assisted && (verdict.integrity === 'verified' || verdict.integrity === 'plausible');
 
   return (
     <div>
@@ -174,11 +240,11 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         {phase === 'idle' && (
           <div className="player-overlay">
             <h2 style={{ margin: 0 }}>{title}</h2>
-            <div className="row" style={{ justifyContent: 'center' }} role="group" aria-label="Play mode">
+            {!challengeCode && <div className="row" style={{ justifyContent: 'center' }} role="group" aria-label="Play mode">
               <button className={`chip ${mode === 'ranked' ? 'active' : ''}`} aria-pressed={mode === 'ranked'} onClick={() => setMode('ranked')}>Ranked</button>
               {canDaily && <button className={`chip ${mode === 'daily' ? 'active' : ''}`} aria-pressed={mode === 'daily'} onClick={() => setMode('daily')}>Daily challenge</button>}
               <button className={`chip ${mode === 'practice' ? 'active' : ''}`} aria-pressed={mode === 'practice'} onClick={() => setMode('practice')}>Practice</button>
-            </div>
+            </div>}
             <button className="btn" style={{ background: 'var(--accent)', color: '#1a1330', fontSize: '1.2rem', padding: '14px 32px' }} onClick={() => play()}>▶ Play now</button>
             <p className="small" style={{ opacity: 0.8, margin: 0 }}>No sign-up needed. Your progress is saved as a guest on this device.</p>
           </div>
@@ -198,7 +264,8 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
                   <span className={`badge ${verdict.integrity === 'verified' ? 'verified' : ''}`}>{verdict.integrity === 'verified' ? '✓ Verified score' : verdict.integrity === 'plausible' ? 'Checked score' : 'Personal score'}</span>
                   <div className="score">{verdict.score}</div>
                   <p style={{ margin: 0 }}>
-                    {session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.' : 'Counted for the leaderboard.'}
+                    {verdict.challenge ? (verdict.challenge.beaten ? `You beat the challenge score of ${verdict.challenge.target}!` : `Challenge score to beat: ${verdict.challenge.target}.`)
+                      : session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.' : 'Counted for the leaderboard.'}
                     {verdict.personalBest !== undefined && <> Personal best: <b>{verdict.personalBest}</b>.</>}
                   </p>
                   {verdict.xpAwarded > 0 && <p style={{ margin: 0 }}>+{verdict.xpAwarded} XP</p>}
@@ -212,7 +279,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
               )}
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn" style={{ background: 'var(--accent)', color: '#1a1330' }} onClick={() => play(session?.mode === 'daily' ? 'practice' : mode)}>Play again</button>
-                {shareText && <ShareButton text={shareText} url={`${SITE_URL}/game/${slug}`} />}
+                {canChallenge && session && <ChallengeButton sessionId={session.sessionId} text={`I scored ${verdict.score} in ${title}. Can you beat it?`} />}
               </div>
             </div>
           </div>
@@ -231,17 +298,29 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
       <div className="player-bar">
         <div className="row small">
-          {session && <span className="chip">{session.mode === 'daily' ? `Daily · ${session.dailyDate}` : session.mode === 'ranked' ? 'Ranked' : 'Practice'}</span>}
+          {session && <span className="chip">{session.mode === 'daily' ? `Daily · ${session.dailyDate}` : session.mode === 'ranked' ? 'Ranked' : session.mode === 'challenge' ? 'Friend challenge' : 'Practice'}</span>}
           {liveScore !== null && phase === 'playing' && <span className="chip" aria-live="off">Score {liveScore}</span>}
           {session?.note && <span className="muted">{session.note}</span>}
+          {saveState === 'saved' && <span className="muted" data-testid="save-status">Progress saved</span>}
+          {saveState === 'error' && <span className="error-text" data-testid="save-status">Progress not saved. We&apos;ll try again next time.</span>}
         </div>
         <div className="row">
           <button className="icon-btn" onClick={toggleMute} aria-label={muted ? 'Unmute game' : 'Mute game'} aria-pressed={muted} disabled={phase === 'idle'}>{muted ? '🔇' : '🔊'}</button>
           {phase !== 'idle' && declared?.includes('pause') && <button className="icon-btn" aria-label="Pause game" onClick={() => bridgeRef.current?.send('HOST_PAUSE', {})}>⏸</button>}
           <button className="icon-btn" onClick={fullscreen} aria-label="Fullscreen" disabled={phase === 'idle'}>⛶</button>
-          {phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; }}>Change mode</button>}
+          {!challengeCode && phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; initSentRef.current = false; }}>Change mode</button>}
         </div>
       </div>
+
+      {saveState === 'conflict' && (
+        <div className="notice row" role="alert" style={{ justifyContent: 'space-between' }}>
+          <span>This game has newer progress saved from another device.</span>
+          <span className="row">
+            <button className="btn small" onClick={() => void chooseOtherDeviceSave()}>Use the other device&apos;s progress</button>
+            <button className="btn secondary small" onClick={() => void chooseThisDeviceSave()}>Keep this device&apos;s progress</button>
+          </span>
+        </div>
+      )}
 
       {inspector && (
         <details open className="card" style={{ padding: 12 }}>
@@ -258,13 +337,27 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   );
 }
 
-function ShareButton({ text, url }: { text: string; url: string }) {
-  const [copied, setCopied] = useState(false);
+/** Creates a Challenge Link for this run (same seed for friends) and shares or copies it. */
+function ChallengeButton({ sessionId, text }: { sessionId: string; text: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'copied' | 'error'>('idle');
+  const [url, setUrl] = useState<string | null>(null);
   async function share() {
-    if (navigator.share) { await navigator.share({ title: text, text, url }).catch(() => undefined); return; }
-    await navigator.clipboard?.writeText(`${text} ${url}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setState('busy');
+    try {
+      const link = url ?? `${SITE_URL}${(await api<{ path: string }>('/challenges', { method: 'POST', body: { sessionId } })).path}`;
+      setUrl(link);
+      if (navigator.share) { await navigator.share({ title: text, text, url: link }).catch(() => undefined); setState('idle'); return; }
+      await navigator.clipboard?.writeText(`${text} ${link}`).catch(() => undefined);
+      setState('copied');
+    } catch { setState('error'); }
   }
-  return <button className="btn secondary" style={{ background: '#ffffff2a', color: '#fff' }} onClick={share}>{copied ? 'Link copied' : 'Challenge a friend'}</button>;
+  return (
+    <span className="stack" style={{ gap: 4, alignItems: 'center' }}>
+      <button className="btn secondary" style={{ background: '#ffffff2a', color: '#fff' }} onClick={share} disabled={state === 'busy'}>
+        {state === 'copied' ? 'Challenge link copied' : state === 'busy' ? 'Creating link…' : 'Challenge a friend'}
+      </button>
+      {url && <a className="small" style={{ color: '#fff' }} href={url} data-testid="challenge-link">{url.replace(/^https?:\/\//, '')}</a>}
+      {state === 'error' && <span className="small">Couldn&apos;t create a link. Try again.</span>}
+    </span>
+  );
 }

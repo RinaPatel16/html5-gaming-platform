@@ -23,7 +23,7 @@ export type HostCommandType = (typeof HOST_COMMANDS)[number];
 export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
-export type PlayMode = 'ranked' | 'daily' | 'practice';
+export type PlayMode = 'ranked' | 'daily' | 'practice' | 'challenge';
 
 export interface PayloadMap {
   GAME_LOADING: { progress: number };
@@ -63,7 +63,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isNonNegInt = (v: unknown, max = Number.MAX_SAFE_INTEGER) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
 const isShortString = (v: unknown, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
 const jsonSize = (v: unknown) => { try { return JSON.stringify(v)?.length ?? 0; } catch { return Infinity; } };
-const MODES: PlayMode[] = ['ranked', 'daily', 'practice'];
+const MODES: PlayMode[] = ['ranked', 'daily', 'practice', 'challenge'];
 
 function validatePayload(type: GameEventType, p: unknown): string | null {
   if (!isObj(p)) return 'payload must be an object';
