@@ -40,7 +40,7 @@ jobs:
       - run: npx playwright test
         env: { PW_CHANNEL: chromium, PW_ALL_BROWSERS: 1 }
       - if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: logs
           path: |
