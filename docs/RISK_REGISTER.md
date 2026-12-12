@@ -1,5 +1,7 @@
 # Risk register
 
+Review status: **reviewed by owner (Rina) on 2026-12-12.** Each risk will be worked through once the product is complete; mitigations already built stay in place.
+
 | ID | Risk | Likelihood | Impact | Mitigation | Owner |
 |---|---|---|---|---|---|
 | R1 | Score cheating on leaderboards | High | Med | Server seeds, replay verification, plausibility caps, verification badge, reports | Eng |

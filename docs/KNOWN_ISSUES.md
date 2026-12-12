@@ -6,7 +6,7 @@
 3. Hosting: **localhost only** until the project is complete.
 4. Legal review: **owner** reviews the policy pages; they stay marked draft until signed off.
 5. Prior competitor workbook (84 requirements): owner has it and will upload it; it will then be checked against the register (RES-008).
-6. Phase 0 sign-off: owner is reviewing BUSINESS_MODEL, RISK_REGISTER, research/COMPETITOR_ANALYSIS and PRD (2026-12-12).
+6. Phase 0 sign-off: RISK_REGISTER reviewed by owner 2026-12-12 (risks to be worked after product completion); BUSINESS_MODEL, research/COMPETITOR_ANALYSIS and PRD still with owner.
 
 ## Technical
 - Dockerfiles and compose untested (images unavailable in build environment).
