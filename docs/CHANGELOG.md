@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 (2026-12-12): Phase 2 complete
+- Cloud saves in games, with a choice when two devices conflict; Challenge Links with their own boards.
+- Independent security review: fixes for 2 high, 3 medium and 9 low findings (docs/SECURITY_REVIEW.md).
+- Admin can edit homepage sections, categories and badge rules; per-game progress reset.
+- Provider import pipeline (flag-gated, drafts only, licence needed to publish); structured logs; Dependabot.
+- E2E tests on Chromium, Firefox and WebKit in CI.
+
 ## 0.3.0 — 2026-12-11
 - Forgotten password (emailed single-use link), signed-in password change, email outbox with optional SMTP, admin outbox view.
 - Owner decisions recorded (ADR-011).

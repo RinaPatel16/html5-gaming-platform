@@ -11,6 +11,7 @@
 ## Technical
 - Dockerfiles and compose untested (images unavailable in build environment).
 - E2E only on Chromium (desktop + mobile emulation).
+- Dependabot npm updates failed on their first run (GitHub Actions updates work; 4 Dependabot PRs for action versions are open and not merged).
 - Next CSP allows 'unsafe-inline' scripts (needed for the prefs bootstrap); nonce-based CSP planned.
 - Rate limiting is in-memory (single instance); needs shared store before horizontal scale.
 - Prism Breaker and Reflex Lab use plausibility checks, not full replay; scores labelled accordingly.

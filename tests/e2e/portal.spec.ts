@@ -294,19 +294,18 @@ test('a game that never loads shows a timeout, retry and a safe alternative', as
   await expect(page).toHaveURL(/\/game\/[a-z-]+$/);
 });
 
-test('a fatal game error shows recovery options; leaving mid-game asks first', async ({ page }) => {
-  const started = page.waitForResponse((r) => r.url().endsWith('/api/v1/game-sessions') && r.request().method() === 'POST');
-  await page.goto('/game/glowworm');
+test('leaving mid-game asks first', async ({ page }) => {
+  // Prism Breaker stays in play until the ball is launched, so the run is still open when we try to leave.
+  await page.goto('/game/prism-breaker');
   await page.getByRole('button', { name: '▶ Play now' }).click();
-  const session = await (await started).json();
   const frame = page.frameLocator('iframe[title$="game"]');
   await frame.getByRole('button', { name: 'Play' }).click();
-  // Unsaved progress: closing the tab during play triggers the browser's leave warning.
+  await expect(page.getByText('Score 0')).toBeVisible();
+  await page.getByRole('button', { name: 'Mute game' }).click(); // a click on the page itself (browsers need one before warning)
   let warned = false;
   page.once('dialog', async (d) => { warned = d.type() === 'beforeunload'; await d.dismiss(); });
   await page.close({ runBeforeUnload: true }).catch(() => undefined);
   await expect.poll(() => warned).toBe(true);
-  void session;
 });
 
 test('fatal GAME_ERROR from the game opens the error panel', async ({ page }) => {
