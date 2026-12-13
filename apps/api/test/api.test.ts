@@ -1579,3 +1579,35 @@ describe('documentation deliverables', () => {
     expect(gdd).toMatch(/^## IP roadmap/m);
   });
 });
+
+describe('backups and restore (SEC-015)', () => {
+  it('a backup restores into an empty database with identical data; bad checksums and non-empty targets are refused', async () => {
+    const { TEST_DB } = await import('./helpers');
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(`${tmpdir()}/joyloop-backup-`);
+    const root = new URL('../../../', import.meta.url).pathname;
+    const file = execFileSync('bash', [`${root}scripts/backup.sh`], { env: { ...process.env, DATABASE_URL: TEST_DB, BACKUP_DIR: dir } }).toString().trim();
+    const name = `h5restore_${Date.now()}`;
+    await pool.query(`CREATE DATABASE ${name}`);
+    const target = TEST_DB.replace(/\/[^/?]+(\?|$)/, `/${name}$1`);
+    const restoreTo = (f: string, extra: Record<string, string> = {}) => execFileSync('bash', [`${root}scripts/restore.sh`, f], { env: { ...process.env, TARGET_DATABASE_URL: target, ...extra }, stdio: 'pipe' });
+    const other = new (pool.constructor as typeof import('pg').Pool)({ connectionString: target });
+    try {
+      restoreTo(file);
+      for (const t of ['users', 'games', 'game_sessions', 'reward_ledger', 'audit_logs', 'saves', 'schema_migrations']) {
+        const a = (await pool.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n;
+        const b = (await other.query(`SELECT count(*)::int AS n FROM ${t}`)).rows[0].n;
+        expect(b, t).toBe(a);
+      }
+      // Refuses to overwrite a database that already has tables.
+      expect(() => restoreTo(file)).toThrow();
+      // Refuses a dump whose checksum does not match.
+      writeFileSync(`${file}.sha256`, '0'.repeat(64));
+      expect(() => restoreTo(file, { RESTORE_FORCE: '1' })).toThrow();
+    } finally {
+      await other.end();
+      await pool.query(`DROP DATABASE IF EXISTS ${name}`);
+    }
+  });
+});

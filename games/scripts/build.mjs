@@ -38,4 +38,6 @@ for (const [slug, title, bg] of GAMES) {
   const kb = (statSync(join(out, 'game.js')).size + statSync(join(out, 'index.html')).size) / 1024;
   report.push(`${slug}: ${kb.toFixed(1)} KB`);
 }
+// Offline Game Vault support files (PRF-005), served from the games origin root.
+for (const f of ['sw.js', 'vault.js']) copyFileSync(join(root, 'static', f), join(root, 'dist', f));
 console.log('Built games:\n  ' + report.join('\n  '));

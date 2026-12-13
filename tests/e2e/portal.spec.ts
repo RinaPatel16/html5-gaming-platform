@@ -689,3 +689,29 @@ test('new originals: Mine Meadow (server-revealed), Orchard Merge and Stack Four
   await expect(frame.getByRole('button', { name: 'Column 4: 5 spaces left' }).or(frame.getByRole('button', { name: 'Column 4: 4 spaces left' }))).toBeVisible();
   await expect(frame.getByText('Easy · Your turn')).toBeVisible();
 });
+
+test('offline: the portal shows an offline page and a vaulted game plays without a connection', async ({ page, context, browserName }) => {
+  test.skip(browserName === 'webkit', 'WebKit in Playwright does not run service workers on http://localhost reliably');
+  await page.goto('/game/orchard-merge');
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await page.getByRole('link', { name: 'Save for offline' }).click();
+  await expect(page).toHaveURL(/\/game\/orchard-merge\?vault=saved/);
+  await expect(page.getByText('Saved for offline play.')).toBeVisible();
+  await page.goto('/offline');
+  await context.setOffline(true);
+  try {
+    await page.goto('/a-z/q').catch(() => undefined); // never visited, so the offline page is served
+    await expect(page.getByRole('heading', { name: "You're offline" })).toBeVisible();
+    await page.getByRole('link', { name: '▶ Play Orchard Merge offline' }).click();
+    await expect(page.getByRole('heading', { name: 'Orchard Merge' })).toBeVisible();
+    await page.getByRole('button', { name: 'Plant the orchard' }).click();
+    await expect(page.getByRole('grid', { name: 'Orchard, 5 by 5' })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
+});
+
+test('the vault page only returns to the portal', async ({ page }) => {
+  await page.goto('http://localhost:4100/vault.html?add=glowworm&return=' + encodeURIComponent('https://evil.example/steal'));
+  await expect(page).toHaveURL(/localhost:3000\/offline/);
+});

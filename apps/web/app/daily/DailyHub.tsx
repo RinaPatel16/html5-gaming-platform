@@ -13,14 +13,20 @@ export function DailyHub() {
   const [data, setData] = useState<Daily | null>(null);
   const [error, setError] = useState(false);
   useEffect(() => { api<Daily>(`/daily${date ? `?date=${date}` : ''}`).then(setData).catch(() => setError(true)); }, [date]);
-  if (error) return <div className="notice warn" role="alert">Daily challenges are unavailable right now.</div>;
-  if (!data) return <div className="skeleton" style={{ height: 240 }} />;
+  // The heading and intro render before the data arrives, and the placeholder holds the space, so nothing jumps (PRF-002).
+  const intro = (
+    <>
+      <h1>Daily challenges</h1>
+      <p className="muted">Everyone plays the same puzzle each day (UTC). Your first run counts for the daily leaderboard; after that, keep practising as much as you like.</p>
+    </>
+  );
+  if (error) return <>{intro}<div className="notice warn" role="alert">Daily challenges are unavailable right now.</div></>;
+  if (!data) return <>{intro}<div className="skeleton" style={{ height: 640 }} aria-busy="true" aria-label="Loading daily challenges" /></>;
   const isToday = data.date === data.today;
   const stamps = data.games.filter((g) => g.played).length;
   return (
     <>
-      <h1>Daily challenges</h1>
-      <p className="muted">Everyone plays the same puzzle each day (UTC). Your first run counts for the daily leaderboard; after that, keep practising as much as you like.</p>
+      {intro}
       <div className="card" style={{ marginBottom: 20 }}>
         <h2>Daily Game Passport · {data.date}</h2>
         <p>{stamps} of {data.games.length} stamps {isToday ? 'today' : 'on this day'}. {stamps === data.games.length && data.games.length > 0 ? '🎉 Passport complete!' : ''}</p>

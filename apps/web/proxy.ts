@@ -19,6 +19,8 @@ export function proxy(request: NextRequest) {
     `media-src 'self' ${GAMES}`,
     `connect-src 'self' ${API}${isDev ? ' ws:' : ''}`,
     `frame-src ${GAMES}`,
+    "worker-src 'self'",
+    "manifest-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

@@ -22,13 +22,21 @@ export function createGamesApp(dist = GAMES_DIST) {
     {
       res.setHeader('Content-Security-Policy', [
         "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
-        "media-src 'self' blob:", "connect-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+        "media-src 'self' blob:", "connect-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
         `frame-ancestors ${config.webOrigin}`,
       ].join('; '));
       res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     }
     next();
   });
+  // Offline Game Vault (PRF-005): a tiny page that stores a game for offline play. The portal origin is passed in
+  // a data attribute so the script only ever returns to the portal.
+  app.get('/vault.html', (_req, res) => {
+    res.type('html').setHeader('Cache-Control', 'no-store');
+    res.send(`<!doctype html><html lang="en" data-portal="${config.webOrigin}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saving for offline play</title></head><body style="font:16px system-ui;padding:24px"><p id="msg" role="status">Saving this game for offline play…</p><script src="/vault.js"></script></body></html>`);
+  });
+  // The vault service worker must control the whole games origin.
+  app.get('/sw.js', (_req, res, next) => { res.setHeader('Service-Worker-Allowed', '/'); res.setHeader('Cache-Control', 'no-cache'); next(); });
   if (!existsSync(dist)) console.warn(`[games] build folder missing: ${dist} (run pnpm --filter @h5/games build)`);
   app.use(express.static(dist, { maxAge: config.isProd ? '1h' : 0, index: ['index.html'], dotfiles: 'deny', redirect: false }));
   app.get('/health', (_req, res) => { res.json({ status: 'ok' }); });
