@@ -4,7 +4,7 @@ import type { HomeSection } from '@/lib/types';
 import { Rail } from '@/components/GameCard';
 import { ContinuePlaying } from '@/components/ContinuePlaying';
 import { PersonalRails } from '@/components/PersonalRails';
-import { Banners } from '@/components/Banners';
+import { Banners, type Banner } from '@/components/Banners';
 import { BRAND } from '@/lib/config';
 
 export const revalidate = 30;
@@ -16,10 +16,11 @@ export default async function Home() {
   let sections: HomeSection[] = [];
   let failed = false;
   try { sections = (await getJson<{ sections: HomeSection[] }>('/home')).sections; } catch { failed = true; }
+  const banners = await getJson<{ items: Banner[] }>('/banners', 10).then((r) => r.items).catch(() => [] as Banner[]);
   const featured = sections.find((s) => s.key === 'featured')?.games[0];
   return (
     <>
-      <Banners />
+      <Banners initial={banners} />
       <section className="hero">
         <div>
           <h1>Play something great in seconds.</h1>

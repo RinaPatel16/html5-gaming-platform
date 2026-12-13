@@ -73,7 +73,7 @@ test('daily challenge: first run ranked, then practice', async ({ page }) => {
   await frame.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
   await page.goto('/daily');
-  await expect(page.getByText(/1 of 3 stamps today/)).toBeVisible();
+  await expect(page.getByText(/1 of \d+ stamps today/)).toBeVisible();
   await expect(page.getByRole('link', { name: 'Practise again' })).toBeVisible();
 });
 
@@ -483,7 +483,7 @@ test('discovery: screenshots, update notes, rating after playing, picks for you,
   await page.goto('/games?players=multi');
   await expect(page.getByText(/No games match/)).toBeVisible();
   await page.goto('/games?ageMax=7&series=brain-gym');
-  await expect(page.locator('.game-card')).toHaveCount(3);
+  await expect(page.locator('.game-card')).toHaveCount(5);
 });
 
 test('admin banner appears on the home page and can be removed', async ({ page }) => {

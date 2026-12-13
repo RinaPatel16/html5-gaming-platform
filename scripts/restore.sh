@@ -14,5 +14,9 @@ tables="$(psql -tA "$TARGET_DATABASE_URL" -c "select count(*) from information_s
 if [ "$tables" != "0" ] && [ "${RESTORE_FORCE:-0}" != "1" ]; then
   echo "target database is not empty ($tables tables); set RESTORE_FORCE=1 to replace it" >&2; exit 3
 fi
-pg_restore --clean --if-exists --no-owner --no-privileges --exit-on-error --dbname="$TARGET_DATABASE_URL" "$file"
+# Render to SQL and drop settings a newer pg_dump emits but an older server does not know (e.g. transaction_timeout
+# from pg_dump 17 against a PostgreSQL 16 server), then apply in one transaction so a failure leaves nothing half-restored.
+pg_restore --clean --if-exists --no-owner --no-privileges -f - "$file" \
+  | grep -v -E '^SET (transaction_timeout) ' \
+  | psql -q -v ON_ERROR_STOP=1 --single-transaction "$TARGET_DATABASE_URL" >/dev/null
 echo "restored $file"

@@ -3,9 +3,14 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
 
-/** Promotional banners managed in admin (DIS-011). Internal promotions only; never ads. Fetched live so changes show at once. */
-export function Banners() {
-  const [items, setItems] = useState<{ id: string; title: string; body: string; link: string | null }[]>([]);
+export type Banner = { id: string; title: string; body: string; link: string | null };
+
+/**
+ * Promotional banners managed in admin (DIS-011). Internal promotions only; never ads. Rendered on the server so the
+ * page does not shift when they arrive (PRF-002), then refreshed live so admin changes show at once.
+ */
+export function Banners({ initial = [] }: { initial?: Banner[] }) {
+  const [items, setItems] = useState<Banner[]>(initial);
   useEffect(() => { api<{ items: typeof items }>('/banners').then((r) => setItems(r.items)).catch(() => undefined); }, []);
   if (!items.length) return null;
   return (
