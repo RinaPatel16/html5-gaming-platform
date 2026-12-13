@@ -9,7 +9,9 @@ import { ApiError, badRequest, conflict, notFound, parse, rateLimit } from '../h
 import { randomBytes } from 'node:crypto';
 import { randomSeed } from '../security';
 import { verifySubmission } from '../verifiers';
-import { achievementsFor, awardXp, rewardedSessionsToday, SESSION_XP_DAILY_CAP, unlockAchievement } from '../services/rewards';
+import { achievementsFor, awardXp, rewardedSessionsToday } from '../services/rewards';
+import { rewardRules } from '../services/settings';
+import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
 
 export const DAILY_ARCHIVE_START = '2026-12-01';
 export const utcToday = () => new Date().toISOString().slice(0, 10);
@@ -50,6 +52,29 @@ function displayName(row: { username: string | null; display_name: string | null
   return row.kind === 'guest' ? `Guest ${row.id.slice(0, 4).toUpperCase()}` : (row.display_name ?? row.username ?? 'Player');
 }
 
+/** Games that support shared seeds (the daily capability) can host weekly and monthly challenges. */
+export async function seededGameSlugs(db: pg.Pool | pg.PoolClient): Promise<string[]> {
+  return (await db.query<{ slug: string }>("SELECT slug FROM games WHERE status='published' AND 'daily' = ANY(capabilities) ORDER BY slug")).rows.map((r) => r.slug);
+}
+
+async function eventView(db: pg.Pool, period: EventPeriod, viewerId?: string) {
+  const ev = eventChallenge(period, await seededGameSlugs(db));
+  const g = await db.query('SELECT id, slug, title, short_description FROM games WHERE slug=$1', [ev.slug]);
+  const game = g.rows[0];
+  const board = await db.query(`SELECT * FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id
+      FROM game_sessions s JOIN users u ON u.id=s.user_id
+      WHERE s.game_id=$1 AND s.mode=$2 AND s.daily_date=$3 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND u.deleted_at IS NULL
+      ORDER BY s.user_id, s.score DESC, s.finished_at ASC) best ORDER BY score DESC, finished_at ASC LIMIT 20`, [game.id, period, ev.start]);
+  const mine = viewerId ? await db.query(`SELECT max(score)::int AS best, count(*)::int AS attempts FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND mode=$3 AND daily_date=$4 AND status='finished'`, [viewerId, game.id, period, ev.start]) : null;
+  return {
+    period, key: ev.key, startsOn: ev.start, endsAt: ev.endsAt,
+    game: { slug: game.slug, title: game.title, shortDescription: game.short_description },
+    myBest: mine?.rows[0]?.best ?? null, myAttempts: mine?.rows[0]?.attempts ?? 0,
+    entries: board.rows.map((a, i) => ({ rank: i + 1, name: displayName(a), score: a.score, isMe: a.user_id === viewerId })),
+    rules: 'Everyone plays the same course all period. Play as often as you like; your best confirmed run without hints counts.',
+  };
+}
+
 export function playRoutes(db: pg.Pool) {
   const r = Router();
 
@@ -58,7 +83,7 @@ export function playRoutes(db: pg.Pool) {
     const user = requireUser(req);
     const body = parse(z.object({
       gameSlug: z.string().regex(/^[a-z0-9-]{2,60}$/),
-      mode: z.enum(['ranked', 'daily', 'practice']).default('ranked'),
+      mode: z.enum(['ranked', 'daily', 'practice', 'weekly', 'monthly']).default('ranked'),
       dailyDate: z.string().date().optional(), // practice replays of archived dailies (GAP-M03)
       challengeCode: z.string().regex(CHALLENGE_CODE).optional(), // play a friend's Challenge Link (TRN-005)
     }), req.body);
@@ -66,7 +91,7 @@ export function playRoutes(db: pg.Pool) {
     const game = g.rows[0];
     if (!game) throw notFound('Game');
     const caps: string[] = game.capabilities;
-    let mode: 'ranked' | 'daily' | 'practice' | 'challenge' = body.mode;
+    let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = body.mode;
     let seed = randomSeed();
     let dailyDate: string | null = null;
     let note: string | undefined;
@@ -76,6 +101,11 @@ export function playRoutes(db: pg.Pool) {
       const c = await db.query('SELECT code, seed FROM challenges WHERE code=$1 AND game_id=$2 AND expires_at > now()', [body.challengeCode, game.id]);
       if (!c.rows[0]) throw notFound('Challenge');
       mode = 'challenge'; seed = Number(c.rows[0].seed); challengeCode = c.rows[0].code;
+    } else if (mode === 'weekly' || mode === 'monthly') {
+      // Event challenge: everyone plays the same seed all period; best run counts on the event board only.
+      const ev = eventChallenge(mode, await seededGameSlugs(db));
+      if (ev.slug !== game.slug) throw badRequest(`This game is not this ${mode === 'weekly' ? 'week' : 'month'}'s challenge`);
+      seed = ev.seed; dailyDate = ev.start;
     } else if (mode === 'daily' || body.dailyDate) {
       if (!caps.includes('daily')) throw badRequest('This game has no daily challenge');
       const today = utcToday();
@@ -138,24 +168,34 @@ export function playRoutes(db: pg.Pool) {
         [id, v.score, body.durationMs, v.integrity, assisted, JSON.stringify(body.replay ?? null), JSON.stringify(v.facts)]);
 
       let xpAwarded = 0;
+      const rules = rewardRules;
       await tx.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [user.id]); // serialise the cap check (review L9)
-      if ((await rewardedSessionsToday(tx, user.id)) < SESSION_XP_DAILY_CAP) {
-        xpAwarded += await awardXp(tx, user.id, sess.mode === 'practice' || sess.mode === 'challenge' ? 5 : 10, 'session', `session:${id}`);
+      if ((await rewardedSessionsToday(tx, user.id)) < rules.sessionsPerDay) {
+        xpAwarded += await awardXp(tx, user.id, sess.mode === 'practice' || sess.mode === 'challenge' ? rules.practiceXp : rules.sessionXp, 'session', `session:${id}`);
       }
-      if (sess.mode === 'daily') xpAwarded += await awardXp(tx, user.id, 25, 'daily', `daily:${user.id}:${sess.slug}:${sess.daily_date}`);
-      const unlocked = [];
-      for (const a of achievementsFor(sess.slug, v.facts, { integrity: v.integrity, assisted, mode: sess.mode })) {
-        const u = await unlockAchievement(tx, user.id, a, id);
-        if (u) { unlocked.push(u); xpAwarded += u.xp; }
-      }
+      const today = utcToday();
+      // Daily visit reward (GAM-005): once per UTC day for finishing any game; never taken away.
+      xpAwarded += await awardXp(tx, user.id, rules.visitXp, 'visit', `visit:${user.id}:${today}`);
+      if (sess.mode === 'daily') xpAwarded += await awardXp(tx, user.id, rules.dailyXp, 'daily', `daily:${user.id}:${sess.slug}:${sess.daily_date}`);
+      const { unlocked, xp: achXp, featuredBonus } = await grantAchievements(tx, user.id, id, achievementsFor(sess.slug, v.facts, { integrity: v.integrity, assisted, mode: sess.mode }), today);
+      xpAwarded += achXp;
+      await maybeRewardReferral(tx, user.id);
+      await notifyCompletedQuests(tx, user.id);
       const best = await tx.query<{ best: number }>(`SELECT max(score)::int AS best FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND status='finished' AND mode=$3 AND NOT assisted
         AND finished_at > COALESCE((SELECT reset_at FROM game_resets WHERE user_id=$1 AND game_id=$2), '-infinity')`, [user.id, sess.game_id, sess.mode]);
       let challenge: { code: string; target: number; beaten: boolean } | undefined;
       if (sess.challenge_code) {
         const c = await tx.query<{ target_score: number }>('SELECT target_score FROM challenges WHERE code=$1', [sess.challenge_code]);
         if (c.rows[0]) challenge = { code: sess.challenge_code, target: c.rows[0].target_score, beaten: !assisted && v.score > c.rows[0].target_score };
+        if (challenge?.beaten && ['verified', 'plausible'].includes(v.integrity)) {
+          const cr = await tx.query<{ creator_id: string; title: string }>('SELECT c.creator_id, g.title FROM challenges c JOIN games g ON g.id=c.game_id WHERE c.code=$1', [sess.challenge_code]);
+          const creator = cr.rows[0];
+          if (creator && creator.creator_id !== user.id && (await prefsFor(tx, creator.creator_id)).challengeBeaten) {
+            await notify(tx, creator.creator_id, { kind: 'challenge', title: `Someone beat your ${creator.title} challenge`, body: `Your score of ${challenge.target} was beaten with ${v.score}. Want a rematch?`, link: `/challenge/${sess.challenge_code}`, dedupeKey: `beaten:${sess.challenge_code}:${user.id}` });
+          }
+        }
       }
-      return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: (sess.mode === 'ranked' || sess.mode === 'daily') && !assisted, personalBest: best.rows[0]?.best ?? v.score, xpAwarded, achievements: unlocked, challenge };
+      return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: ['ranked', 'daily', 'weekly', 'monthly'].includes(sess.mode) && !assisted, personalBest: best.rows[0]?.best ?? v.score, xpAwarded, achievements: unlocked, featuredBonus, challenge };
     });
     res.json(result);
   });
@@ -228,6 +268,11 @@ export function playRoutes(db: pg.Pool) {
       totalPlayers: rows[0]?.total ?? 0,
       rules: 'Best score per player. Practice and hint-assisted runs are excluded. Ties go to whoever reached the score first.',
     });
+  });
+
+  /** This week's and this month's challenges (TRN-003). */
+  r.get('/events', rateLimit('events', 120, 60_000), async (req, res) => {
+    res.json({ weekly: await eventView(db, 'weekly', req.user?.id), monthly: await eventView(db, 'monthly', req.user?.id) });
   });
 
   /** Today's daily challenges plus whether the current player has used their ranked attempt. */

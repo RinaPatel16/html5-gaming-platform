@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { getMe } from '@/lib/client-api';
 import type { User } from '@/lib/types';
 import { PrefsMenu } from './PrefsMenu';
+import { NotificationBell } from './NotificationBell';
 
 export function HeaderActions() {
   const [me, setMe] = useState<User | null | undefined>(undefined);
@@ -16,6 +17,7 @@ export function HeaderActions() {
   return (
     <div className="header-actions">
       <PrefsMenu />
+      {me && <NotificationBell />}
       {me?.kind === 'player' ? (
         <Link className="btn secondary small" href="/profile">{me.displayName ?? me.username}</Link>
       ) : (

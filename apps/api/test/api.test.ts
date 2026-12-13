@@ -15,6 +15,8 @@ import { fingerprint } from '../src/providers/types';
 import { execFileSync } from 'node:child_process';
 import { hashPassword } from '../src/security';
 import { redact } from '../src/services/mailer';
+import { activeQuests, featuredAchievement, grantAchievements, inQuietHours, periodBounds, DEFAULT_NOTIFICATION_PREFS } from '../src/services/engagement';
+import { sendDigests } from '../src/services/digest';
 
 let pool: pg.Pool;
 let app: Express;
@@ -508,7 +510,8 @@ describe('independent review regressions', () => {
     await playVerifiedGlowworm(g.token); // guest earns the same achievement + session XP
     // Expected gain: everything the guest earned, minus achievement XP for achievements the account already has.
     const expectedGain = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND NOT (l.reason='achievement' AND EXISTS (
-        SELECT 1 FROM user_achievements pa JOIN users u ON u.id=pa.user_id WHERE u.email='farmer@example.com' AND l.idempotency_key = 'ach:' || $1::text || ':' || pa.achievement_id))`, [g.id])).rows[0].n;
+        SELECT 1 FROM user_achievements pa JOIN users u ON u.id=pa.user_id WHERE u.email='farmer@example.com' AND l.idempotency_key = 'ach:' || $1::text || ':' || pa.achievement_id))
+        AND l.reason NOT IN ('visit','featured')`, [g.id])).rows[0].n; // the account already has today's visit reward
     const duplicated = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND l.reason='achievement'`, [g.id])).rows[0].n;
     expect(duplicated).toBeGreaterThan(0); // the guest did earn First Steps again
     await request(app).post('/api/v1/auth/login').set(H).set(auth(g.token)).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
@@ -516,6 +519,8 @@ describe('independent review regressions', () => {
     expect(after - before).toBe(expectedGain);
     const ledgerSum = (await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com'")).rows[0].n;
     expect(ledgerSum).toBe(after);
+    const visits = (await pool.query("SELECT count(*)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com' AND l.reason='visit'")).rows[0].n;
+    expect(visits).toBe(1); // once-a-day rewards are never paid twice by a merge
   });
 
   it('L6: a missing or malformed replay is rejected neutrally, not a server error', async () => {
@@ -750,5 +755,215 @@ describe('admin', () => {
     expect(out.body.items[0]).toMatchObject({ template: 'password_reset', transport: 'log', status: 'logged' });
     const g = await guest(app);
     await request(app).get('/api/v1/admin/outbox').set(auth(g.token)).expect(401);
+  });
+});
+
+describe('phase 3 engagement', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken: string;
+  const day = (offset: number) => new Date(Date.now() + offset * 86400_000);
+  async function player(name: string, ref?: string) {
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ email: `${name}@example.com`, password: `${name} password 123`, username: name, ref }).expect(201);
+    return { token: r.body.token as string, id: r.body.user.id as string };
+  }
+  async function fakeRuns(userId: string, rows: { slug: string; mode?: string; dailyDate?: string; at?: Date; integrity?: string }[]) {
+    for (const r of rows) {
+      await pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,status,finished_at,score,duration_ms,integrity)
+        SELECT $1, id, $3, 1, $4, 'finished', $5, 10, 60000, $6 FROM games WHERE slug=$2`, [userId, r.slug, r.mode ?? 'ranked', r.dailyDate ?? null, r.at ?? new Date(), r.integrity ?? 'verified']);
+    }
+  }
+  beforeAll(async () => {
+    adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+  });
+
+  it('GAM-005: daily visit XP is paid once a day and streaks forgive one missed day without punishing', async () => {
+    const g = await guest(app);
+    await playVerifiedGlowworm(g.token);
+    await playVerifiedGlowworm(g.token);
+    expect((await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='visit'", [g.id])).rows[0].n).toBe(1);
+    await fakeRuns(g.id, [{ slug: 'glowworm', at: day(-1) }, { slug: 'glowworm', at: day(-2) }, { slug: 'glowworm', at: day(-4) }]);
+    const s = await request(app).get('/api/v1/me/streak').set(auth(g.token)).expect(200);
+    expect(s.body).toMatchObject({ current: 4, playedToday: true, graceUsed: true, visitRewardClaimed: true });
+    // A day not played yet doesn't break the streak.
+    const g2 = await guest(app);
+    await fakeRuns(g2.id, [{ slug: 'glowworm', at: day(-1) }, { slug: 'glowworm', at: day(-2) }]);
+    const s2 = await request(app).get('/api/v1/me/streak').set(auth(g2.token)).expect(200);
+    expect(s2.body).toMatchObject({ current: 2, playedToday: false, visitRewardClaimed: false });
+  });
+
+  it('GAM-006: quests rotate per period, measure real finished games, notify once and pay once', async () => {
+    expect(activeQuests('daily', '2026-12-13')).toHaveLength(3);
+    expect(activeQuests('weekly', 'W2026-12-07')).toHaveLength(2);
+    expect(periodBounds('weekly', new Date('2026-12-13T10:00:00Z')).key).toBe('W2026-12-07'); // weeks start Monday
+    const g = await guest(app);
+    const q0 = await request(app).get('/api/v1/me/quests').set(auth(g.token)).expect(200);
+    expect(q0.body.quests).toHaveLength(7);
+    expect(q0.body.quests.every((q: { progress: number }) => q.progress === 0)).toBe(true);
+    await request(app).post(`/api/v1/me/quests/${q0.body.quests[0].id}/claim`).set(H).set(auth(g.token)).expect(400);
+    await request(app).post('/api/v1/me/quests/not-a-quest/claim').set(H).set(auth(g.token)).expect(400);
+    // Enough confirmed play this month to finish every quest in the pool.
+    const slugs = ['glowworm', 'sprint-sums', 'pair-bloom', 'reflex-lab', 'prism-breaker'];
+    const rows = [];
+    for (const slug of slugs) {
+      for (let i = 0; i < 8; i++) rows.push({ slug });
+      for (let i = 0; i < 3; i++) rows.push({ slug, mode: 'daily', dailyDate: `2026-01-${String(slugs.indexOf(slug) * 3 + i + 1).padStart(2, '0')}` });
+    }
+    await fakeRuns(g.id, rows);
+    await playVerifiedGlowworm(g.token); // finishing a run sends the "quest complete" notices
+    const notes = await request(app).get('/api/v1/me/notifications').set(auth(g.token)).expect(200);
+    expect(notes.body.items.filter((n: { kind: string }) => n.kind === 'quest')).toHaveLength(7);
+    await playVerifiedGlowworm(g.token);
+    const again = await request(app).get('/api/v1/me/notifications').set(auth(g.token)).expect(200);
+    expect(again.body.items.filter((n: { kind: string }) => n.kind === 'quest')).toHaveLength(7); // no duplicates
+    const q1 = await request(app).get('/api/v1/me/quests').set(auth(g.token)).expect(200);
+    let total = 0;
+    for (const q of q1.body.quests) {
+      expect(q.complete).toBe(true);
+      const c = await request(app).post(`/api/v1/me/quests/${q.id}/claim`).set(H).set(auth(g.token)).expect(200);
+      expect(c.body.xpAwarded).toBe(q.xpReward);
+      total += q.xpReward;
+      const c2 = await request(app).post(`/api/v1/me/quests/${q.id}/claim`).set(H).set(auth(g.token)).expect(200);
+      expect(c2.body).toMatchObject({ xpAwarded: 0, alreadyClaimed: true });
+    }
+    expect((await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='quest'", [g.id])).rows[0].n).toBe(total);
+    const q2 = await request(app).get('/api/v1/me/quests').set(auth(g.token)).expect(200);
+    expect(q2.body.quests.every((q: { claimed: boolean }) => q.claimed)).toBe(true);
+    expect(q2.body.featuredAchievement).toMatchObject({ id: featuredAchievement(new Date().toISOString().slice(0, 10)), unlocked: false });
+  });
+
+  it('GAM-008: the featured achievement pays its bonus once, on the day it is featured', async () => {
+    const g = await guest(app);
+    const today = new Date().toISOString().slice(0, 10);
+    const featured = featuredAchievement(today);
+    const { start } = await playVerifiedGlowworm(g.token);
+    const client = await pool.connect();
+    try {
+      const first = await grantAchievements(client, g.id, start.sessionId, [featured], today);
+      expect(first.featuredBonus).toBe(25);
+      const second = await grantAchievements(client, g.id, start.sessionId, [featured], today);
+      expect(second).toMatchObject({ unlocked: [], featuredBonus: 0, xp: 0 });
+    } finally { client.release(); }
+    expect((await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='featured'", [g.id])).rows[0].n).toBe(1);
+    const notes = await request(app).get('/api/v1/me/notifications').set(auth(g.token)).expect(200);
+    expect(notes.body.items.some((n: { body: string }) => n.body.includes('featured bonus'))).toBe(true);
+  });
+
+  it('TRN-003: weekly and monthly challenges share a seed, keep their own board and never touch the main boards', async () => {
+    const ev = await request(app).get('/api/v1/events').expect(200);
+    for (const period of ['weekly', 'monthly'] as const) {
+      const slug = ev.body[period].game.slug as string;
+      const wrong = ['glowworm', 'sprint-sums', 'pair-bloom'].find((x) => x !== slug)!;
+      const a = await guest(app), b = await guest(app);
+      await request(app).post('/api/v1/game-sessions').set(H).set(auth(a.token)).send({ gameSlug: wrong, mode: period }).expect(400);
+      const sa = await request(app).post('/api/v1/game-sessions').set(H).set(auth(a.token)).send({ gameSlug: slug, mode: period }).expect(201);
+      const sb = await request(app).post('/api/v1/game-sessions').set(H).set(auth(b.token)).send({ gameSlug: slug, mode: period }).expect(201);
+      expect(sa.body).toMatchObject({ mode: period, seed: sb.body.seed, dailyDate: ev.body[period].startsOn });
+      await pool.query("UPDATE game_sessions SET status='finished', finished_at=now(), score=4242, integrity='verified' WHERE id=$1", [sa.body.sessionId]);
+      const after = await request(app).get('/api/v1/events').set(auth(a.token)).expect(200);
+      expect(after.body[period].entries[0]).toMatchObject({ score: 4242, isMe: true });
+      expect(after.body[period]).toMatchObject({ myBest: 4242, myAttempts: 1 });
+      const main = await request(app).get(`/api/v1/leaderboards/${slug}?period=all&limit=100`).expect(200);
+      expect(main.body.entries.some((e: { score: number }) => e.score === 4242)).toBe(false);
+      await pool.query('DELETE FROM game_sessions WHERE id=$1', [sa.body.sessionId]);
+    }
+  });
+
+  it('DIS-004/OPS-006: challenge-beaten notices respect preferences; inbox marks read; email digest is opt-in and respects quiet hours', async () => {
+    const setter = await guest(app);
+    const { start } = await playVerifiedGlowworm(setter.token);
+    const c = await request(app).post('/api/v1/challenges').set(H).set(auth(setter.token)).send({ sessionId: start.sessionId }).expect(201);
+    await pool.query('UPDATE challenges SET target_score=0 WHERE code=$1', [c.body.code]);
+    const playChallenge = async (token: string) => {
+      const s = await request(app).post('/api/v1/game-sessions').set(H).set(auth(token)).send({ gameSlug: 'glowworm', challengeCode: c.body.code }).expect(201);
+      const run = playGlowworm(s.body.seed);
+      await age(pool, s.body.sessionId, run.minDurationMs + 500);
+      return (await request(app).post(`/api/v1/game-sessions/${s.body.sessionId}/finish`).set(H).set(auth(token)).send({ score: run.score, durationMs: run.minDurationMs, replay: run.replay }).expect(200)).body;
+    };
+    const fin = await playChallenge((await guest(app)).token);
+    expect(fin.challenge.beaten).toBe(true);
+    let inbox = await request(app).get('/api/v1/me/notifications').set(auth(setter.token)).expect(200);
+    expect(inbox.body.items.filter((n: { kind: string }) => n.kind === 'challenge')).toHaveLength(1);
+    expect(inbox.body.unread).toBeGreaterThan(0);
+    await request(app).put('/api/v1/me/notification-prefs').set(H).set(auth(setter.token)).send({ challengeBeaten: false }).expect(200);
+    await playChallenge((await guest(app)).token);
+    inbox = await request(app).get('/api/v1/me/notifications').set(auth(setter.token)).expect(200);
+    expect(inbox.body.items.filter((n: { kind: string }) => n.kind === 'challenge')).toHaveLength(1);
+    await request(app).post('/api/v1/me/notifications/read').set(H).set(auth(setter.token)).send({}).expect(204);
+    expect((await request(app).get('/api/v1/me/notifications').set(auth(setter.token)).expect(200)).body.unread).toBe(0);
+    // Email digest: guests can't opt in; players can; quiet hours and the 7-day spacing hold.
+    await request(app).put('/api/v1/me/notification-prefs').set(H).set(auth(setter.token)).send({ emailDigest: true }).expect(400);
+    const p = await player('digester');
+    await playVerifiedGlowworm(p.token); // earns an achievement notice
+    const h = new Date().getUTCHours();
+    await request(app).put('/api/v1/me/notification-prefs').set(H).set(auth(p.token)).send({ emailDigest: true, quietStart: h, quietEnd: (h + 1) % 24 }).expect(200);
+    expect(inQuietHours({ ...DEFAULT_NOTIFICATION_PREFS, quietStart: h, quietEnd: (h + 1) % 24 })).toBe(true);
+    const mails = () => pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE template='weekly_digest' AND to_addr='digester@example.com'").then((r) => r.rows[0].n);
+    await sendDigests(pool);
+    expect(await mails()).toBe(0);
+    await request(app).put('/api/v1/me/notification-prefs').set(H).set(auth(p.token)).send({ quietStart: (h + 2) % 24, quietEnd: (h + 3) % 24 }).expect(200);
+    await sendDigests(pool);
+    expect(await mails()).toBe(1);
+    await sendDigests(pool);
+    expect(await mails()).toBe(1);
+  });
+
+  it('GAM-010: referrals pay XP only after the friend registers and plays, capped per month', async () => {
+    const g = await guest(app);
+    await request(app).get('/api/v1/me/referral').set(auth(g.token)).expect(401);
+    const a = await player('inviter');
+    const ref = await request(app).get('/api/v1/me/referral').set(auth(a.token)).expect(200);
+    expect(ref.body.code).toMatch(/^[a-z2-9]{8}$/);
+    expect((await request(app).get('/api/v1/me/referral').set(auth(a.token))).body.code).toBe(ref.body.code);
+    const b = await player('invitee', ref.body.code);
+    await player('nobody', 'zzzzzzzz'); // unknown codes are ignored
+    for (let i = 0; i < 2; i++) await playVerifiedGlowworm(b.token);
+    const xp = () => pool.query("SELECT COALESCE(sum(amount),0)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='referral'", [a.id]).then((r) => r.rows[0].n);
+    expect(await xp()).toBe(0);
+    await playVerifiedGlowworm(b.token);
+    expect(await xp()).toBe(100);
+    await playVerifiedGlowworm(b.token);
+    expect(await xp()).toBe(100);
+    const stats = await request(app).get('/api/v1/me/referral').set(auth(a.token)).expect(200);
+    expect(stats.body).toMatchObject({ joined: 1, rewarded: 1 });
+    // Monthly cap: once reached, further invites are recorded but pay nothing.
+    await pool.query("UPDATE settings SET value = jsonb_set(value, '{referralMonthlyCap}', '1') WHERE key='rewards'");
+    const { loadSettings } = await import('../src/services/settings');
+    await loadSettings(pool);
+    const c = await player('invitee2', ref.body.code);
+    for (let i = 0; i < 3; i++) await playVerifiedGlowworm(c.token);
+    expect(await xp()).toBe(100);
+    expect((await request(app).get('/api/v1/me/referral').set(auth(a.token))).body).toMatchObject({ joined: 2, rewarded: 2 });
+    await pool.query("UPDATE settings SET value = jsonb_set(value, '{referralMonthlyCap}', '10') WHERE key='rewards'");
+    await loadSettings(pool);
+  });
+
+  it('GAM-013: reward rules are admin-only, audited with a reason, take effect immediately, and the ledger is viewable', async () => {
+    const g = await guest(app);
+    await request(app).put('/api/v1/admin/settings/rewards').set(H).set(auth(g.token)).send({}).expect(401);
+    const cur = (await request(app).get('/api/v1/admin/settings/rewards').set(auth(adminToken)).expect(200)).body;
+    await request(app).put('/api/v1/admin/settings/rewards').set(H).set(auth(adminToken)).send({ ...cur, sessionXp: 7 }).expect(400); // reason required
+    await request(app).put('/api/v1/admin/settings/rewards').set(H).set(auth(adminToken)).send({ ...cur, sessionXp: -1, reason: 'bad' }).expect(400);
+    await request(app).put('/api/v1/admin/settings/rewards').set(H).set(auth(adminToken)).send({ ...cur, sessionXp: 7, reason: 'tuning test' }).expect(200);
+    const { start } = await playVerifiedGlowworm(g.token);
+    expect((await pool.query('SELECT amount FROM reward_ledger WHERE idempotency_key=$1', [`session:${start.sessionId}`])).rows[0].amount).toBe(7);
+    const audit = await request(app).get('/api/v1/admin/audit').set(auth(adminToken)).expect(200);
+    expect(audit.body.items[0]).toMatchObject({ action: 'settings.update', target: 'settings:rewards' });
+    expect(audit.body.items[0].details).toMatchObject({ reason: 'tuning test', after: { sessionXp: 7 } });
+    const ledger = await request(app).get(`/api/v1/admin/ledger?user=${g.id}&reason=session`).set(auth(adminToken)).expect(200);
+    expect(ledger.body.items).toHaveLength(1);
+    expect(ledger.body.items[0]).toMatchObject({ amount: 7, reason: 'session' });
+    expect(ledger.body.last7Days.length).toBeGreaterThan(0);
+    await request(app).get('/api/v1/admin/ledger').set(auth(g.token)).expect(401);
+    await request(app).put('/api/v1/admin/settings/rewards').set(H).set(auth(adminToken)).send({ ...cur, reason: 'restore defaults' }).expect(200);
+  });
+
+  it('engagement data is exported and removed with the account', async () => {
+    const p = await player('leaver');
+    await playVerifiedGlowworm(p.token);
+    const ex = await request(app).get('/api/v1/me/export').set(auth(p.token)).expect(200);
+    expect(ex.body).toHaveProperty('quests');
+    expect(ex.body.notifications.length).toBeGreaterThan(0);
+    await request(app).delete('/api/v1/me').set(H).set(auth(p.token)).send({ password: 'leaver password 123' }).expect(204);
+    expect((await pool.query('SELECT count(*)::int AS n FROM notifications WHERE user_id=$1', [p.id])).rows[0].n).toBe(0);
   });
 });

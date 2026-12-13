@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import { rewardedSessionsToday, SESSION_XP_DAILY_CAP } from './rewards';
+import { rewardedSessionsToday } from './rewards';
+import { rewardRules } from './settings';
 
 /**
  * Merge a guest profile into a player account (charter §14, GAP-P06).
@@ -27,10 +28,18 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
     WHERE l.user_id=$1 AND l.reason='daily' AND g.user_id=$1 AND g.mode='daily' AND gm.id=g.game_id
       AND p.user_id=$2 AND p.mode='daily' AND p.game_id=g.game_id AND p.daily_date=g.daily_date
       AND l.idempotency_key = 'daily:' || $1::text || ':' || gm.slug || ':' || to_char(g.daily_date, 'YYYY-MM-DD')`, [guestId, playerId]);
+  //  - once-per-day and once-per-period rewards (visit, featured bonus, quests) the account already has are not paid twice.
+  await tx.query(`DELETE FROM reward_ledger l WHERE l.user_id=$1 AND l.reason IN ('visit','featured') AND EXISTS (
+      SELECT 1 FROM reward_ledger p WHERE p.user_id=$2 AND p.reason=l.reason AND split_part(p.idempotency_key, ':', 3) = split_part(l.idempotency_key, ':', 3))`, [guestId, playerId]);
+  await tx.query(`DELETE FROM reward_ledger l USING quest_claims pq
+    WHERE l.user_id=$1 AND l.reason='quest' AND pq.user_id=$2 AND l.idempotency_key = 'quest:' || $1::text || ':' || pq.quest_id || ':' || pq.period_key`, [guestId, playerId]);
+  await tx.query('INSERT INTO quest_claims(user_id,quest_id,period_key,xp,claimed_at) SELECT $2, quest_id, period_key, xp, claimed_at FROM quest_claims WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
+  await tx.query('DELETE FROM quest_claims WHERE user_id=$1', [guestId]);
+  await tx.query('UPDATE notifications SET user_id=$2 WHERE user_id=$1', [guestId, playerId]);
   const playerToday = await rewardedSessionsToday(tx, playerId);
   await tx.query(`DELETE FROM reward_ledger WHERE id IN (
       SELECT id FROM reward_ledger WHERE user_id=$1 AND reason='session' AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-      ORDER BY created_at ASC OFFSET $2)`, [guestId, Math.max(0, SESSION_XP_DAILY_CAP - playerToday)]);
+      ORDER BY created_at ASC OFFSET $2)`, [guestId, Math.max(0, rewardRules.sessionsPerDay - playerToday)]);
   // Daily attempts: if both played the same daily, keep the account's attempt and demote the guest's to practice.
   await tx.query(
     `UPDATE game_sessions g SET mode='practice', daily_date=NULL WHERE g.user_id=$1 AND g.mode='daily'

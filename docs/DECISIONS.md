@@ -47,3 +47,11 @@ Context: the owner decided the platform runs on localhost until the whole projec
 - **UX-011 high-fidelity designs for every screen:** needs a designer and a design tool; the coded design system (DESIGN_SYSTEM.md) is the source of truth meanwhile. Moved to Phase 3, flagged for the owner.
 - **FND-018 observability** is split: structured logs, request ids and an error-capture hook are done now; an external error tracker and trace exporter (FND-020) need a paid service and owner approval, Phase 6.
 Status: accepted. Nothing was dropped; the register shows the new phases and reasons.
+
+## ADR-013 Split seasonal challenges and web push out of Phase 3 (2026-12-13)
+Context: TRN-003 asked for weekly, monthly and seasonal challenges; OPS-006 asked for in-app, email and push notices.
+Decision:
+- Weekly and monthly challenges ship in Phase 3. **Seasonal challenges** need seasons, which arrive with GAM-011 in Phase 4, so they are tracked as new **TRN-009** (Phase 4).
+- In-app inbox and opt-in email digest ship in Phase 3. **Web push** needs an HTTPS origin and VAPID keys, which only exist once hosting is decided (ADR-011 keeps us on localhost), so it is tracked as new **OPS-010** (Phase 6).
+- Quiet hours are in UTC until per-player time zones ship with localisation.
+Nothing is dropped; both new rows stay in the register.

@@ -80,7 +80,7 @@ export function esc(s: string): string {
 }
 
 export function modeTag(mode: PlayMode): string {
-  return `<span class="tag">${mode === 'daily' ? 'Daily challenge' : mode === 'ranked' ? 'Ranked' : mode === 'challenge' ? 'Friend challenge' : 'Practice'}</span>`;
+  return `<span class="tag">${mode === 'daily' ? 'Daily challenge' : mode === 'ranked' ? 'Ranked' : mode === 'challenge' ? 'Friend challenge' : mode === 'weekly' ? 'Weekly challenge' : mode === 'monthly' ? 'Monthly challenge' : 'Practice'}</span>`;
 }
 
 export function createShell(opts: ShellOptions): Shell {

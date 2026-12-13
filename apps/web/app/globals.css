@@ -170,3 +170,7 @@ label { font-weight: 600; }
 :root[data-lite="on"] .hero img, :root[data-lite="on"] .skeleton { display: none; }
 :root[data-lite="on"] .game-card:hover { transform: none; box-shadow: none; }
 :root[data-lite="on"] .header { backdrop-filter: none; background: var(--bg); }
+
+/* Notification bell (DIS-004) */
+.bell { position: relative; }
+.bell-count { position: absolute; top: -4px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #1a1330; font-size: 0.7rem; font-weight: 700; line-height: 18px; text-align: center; }

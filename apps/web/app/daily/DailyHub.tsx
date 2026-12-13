@@ -28,6 +28,7 @@ export function DailyHub() {
           {data.games.map((g) => <span key={g.slug} className="chip" style={g.played ? undefined : { color: 'var(--muted)', background: 'transparent', borderColor: 'var(--border)' }}>{g.played ? '✅' : '⬜'} {g.title}</span>)}
         </div>
       </div>
+      <p className="small">Looking for more? This week&apos;s and this month&apos;s challenges, quests and your streak are on <Link href="/quests">Quests and events</Link>.</p>
       <div className="row" style={{ marginBottom: 16 }}>
         <button className="btn secondary small" disabled={data.date <= data.archiveStart} onClick={() => setDate(addDays(data.date, -1))}>← Previous day</button>
         <label className="small">Date <input type="date" min={data.archiveStart} max={data.today} value={data.date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>

@@ -15,14 +15,19 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  useEffect(() => { getMe().then(setMe); }, []);
+  const [ref, setRef] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    getMe().then(setMe);
+    const r = new URLSearchParams(window.location.search).get('ref');
+    if (r && /^[a-z2-9]{8}$/.test(r)) setRef(r);
+  }, []);
   const isGuest = me?.kind === 'guest';
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true); setError(null); setFieldErrors({});
     try {
-      if (mode === 'register') await api('/auth/register', { method: 'POST', body: { email, password, username } });
+      if (mode === 'register') await api('/auth/register', { method: 'POST', body: { email, password, username, ...(ref ? { ref } : {}) } });
       else await api('/auth/login', { method: 'POST', body: { email, password, guestProgress } });
       refreshMe();
       router.push('/profile');
@@ -37,6 +42,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   return (
     <form onSubmit={submit} className="card" style={{ maxWidth: 440 }} noValidate>
       <h1>{mode === 'login' ? 'Sign in' : 'Create your account'}</h1>
+      {mode === 'register' && ref && <p className="notice" data-testid="invite-note">A friend invited you. Welcome!</p>}
       {mode === 'register' && isGuest && <p className="notice">Your guest progress (scores, XP, favourites) will be kept.</p>}
       <div className="field">
         <label htmlFor="email">Email</label>

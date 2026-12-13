@@ -1,7 +1,5 @@
 import type pg from 'pg';
 
-export const SESSION_XP_DAILY_CAP = 50; // max rewarded sessions per user per UTC day (abuse prevention)
-
 export function levelForXp(xp: number): { level: number; current: number; next: number } {
   // Level n starts at 50 * (n-1)^2 XP: 1→0, 2→50, 3→200, 4→450 ...
   const level = Math.floor(Math.sqrt(Math.max(0, xp) / 50)) + 1;

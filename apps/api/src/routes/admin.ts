@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { requireRole } from '../auth';
 import { withTx } from '../db';
 import { ApiError, notFound, pagination, parse } from '../http';
-import { badgeRules, badgeRulesSchema, loadSettings } from '../services/settings';
+import { badgeRules, badgeRulesSchema, loadSettings, rewardRules, rewardRulesSchema } from '../services/settings';
 
 /** Admin API (charter §26). Every write is audited; nothing is simulated. */
 export function adminRoutes(db: pg.Pool) {
@@ -174,6 +174,37 @@ export function adminRoutes(db: pg.Pool) {
     });
     await loadSettings(db);
     res.json(badgeRules);
+  });
+
+  /** Reward rules (GAM-013): XP amounts and anti-abuse caps. XP only; there is no cash value anywhere. */
+  r.get('/admin/settings/rewards', async (req, res) => {
+    staff(req);
+    res.json(rewardRules);
+  });
+
+  r.put('/admin/settings/rewards', async (req, res) => {
+    const actor = admin(req);
+    const body = parse(rewardRulesSchema.extend({ reason: z.string().trim().min(3).max(300) }), req.body);
+    const { reason, ...rules } = body;
+    await withTx(db, async (tx) => {
+      const before = await tx.query("SELECT value FROM settings WHERE key='rewards' FOR UPDATE");
+      await tx.query("INSERT INTO settings(key,value,updated_at) VALUES ('rewards',$1,now()) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()", [rules]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'settings.update',$2,$3)", [actor.id, 'settings:rewards', { before: before.rows[0]?.value ?? null, after: rules, reason }]);
+    });
+    await loadSettings(db);
+    res.json(rewardRules);
+  });
+
+  /** Reward ledger (GAM-013): every XP grant with its reason; filter by player or reason. Read-only. */
+  r.get('/admin/ledger', async (req, res) => {
+    admin(req);
+    const q = parse(pagination.extend({ user: z.string().trim().max(60).optional(), reason: z.string().regex(/^[a-z_-]{2,30}$/).optional() }), req.query);
+    const out = await db.query(`SELECT l.id, l.amount, l.reason, l.idempotency_key, l.created_at, u.username, u.kind, u.id AS user_id, count(*) OVER()::int AS total
+      FROM reward_ledger l JOIN users u ON u.id=l.user_id
+      WHERE ($3::text IS NULL OR u.username ILIKE $3 OR u.id::text = $3) AND ($4::text IS NULL OR l.reason = $4)
+      ORDER BY l.id DESC LIMIT $1 OFFSET $2`, [q.limit, q.offset, q.user ?? null, q.reason ?? null]);
+    const totals = await db.query("SELECT reason, sum(amount)::int AS xp, count(*)::int AS grants FROM reward_ledger WHERE created_at > now() - interval '7 days' GROUP BY reason ORDER BY xp DESC");
+    res.json({ items: out.rows.map(({ total: _t, ...r }) => r), total: out.rows[0]?.total ?? 0, last7Days: totals.rows });
   });
 
   /** Email outbox: lets the owner see emails while running locally without an SMTP provider. Bodies are admin-only. */

@@ -34,7 +34,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
   const g = await load((await params).slug);
   if (!g) notFound();
   const mode = (await searchParams).mode;
-  const initialMode = mode === 'daily' || mode === 'practice' ? mode : 'ranked';
+  const initialMode = mode === 'daily' || mode === 'practice' || mode === 'weekly' || mode === 'monthly' ? mode : 'ranked';
   const jsonLd = {
     '@context': 'https://schema.org', '@type': 'VideoGame', name: g.title, description: g.shortDescription, url: `${SITE_URL}/game/${g.slug}`,
     image: g.thumbnailUrl, genre: g.categories, gamePlatform: 'Web browser', applicationCategory: 'Game', operatingSystem: 'Any',

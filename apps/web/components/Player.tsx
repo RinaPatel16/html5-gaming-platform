@@ -12,7 +12,7 @@ import { SITE_URL } from '@/lib/config';
 import { readPrefs } from './PrefsMenu';
 
 type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
-interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean } }
+interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean }; featuredBonus?: number }
 interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string }
 
 const LOAD_TIMEOUT_MS = 15_000;
@@ -244,6 +244,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
               <button className={`chip ${mode === 'ranked' ? 'active' : ''}`} aria-pressed={mode === 'ranked'} onClick={() => setMode('ranked')}>Ranked</button>
               {canDaily && <button className={`chip ${mode === 'daily' ? 'active' : ''}`} aria-pressed={mode === 'daily'} onClick={() => setMode('daily')}>Daily challenge</button>}
               <button className={`chip ${mode === 'practice' ? 'active' : ''}`} aria-pressed={mode === 'practice'} onClick={() => setMode('practice')}>Practice</button>
+              {(initialMode === 'weekly' || initialMode === 'monthly') && <button className={`chip ${mode === initialMode ? 'active' : ''}`} aria-pressed={mode === initialMode} onClick={() => setMode(initialMode)}>{initialMode === 'weekly' ? 'Weekly challenge' : 'Monthly challenge'}</button>}
             </div>}
             <button className="btn" style={{ background: 'var(--accent)', color: '#1a1330', fontSize: '1.2rem', padding: '14px 32px' }} onClick={() => play()}>▶ Play now</button>
             <p className="small" style={{ opacity: 0.8, margin: 0 }}>No sign-up needed. Your progress is saved as a guest on this device.</p>
@@ -265,11 +266,12 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
                   <div className="score">{verdict.score}</div>
                   <p style={{ margin: 0 }}>
                     {verdict.challenge ? (verdict.challenge.beaten ? `You beat the challenge score of ${verdict.challenge.target}!` : `Challenge score to beat: ${verdict.challenge.target}.`)
-                      : session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.' : 'Counted for the leaderboard.'}
+                      : session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.' : session?.mode === 'weekly' || session?.mode === 'monthly' ? `Counted for the ${session.mode} challenge board.` : 'Counted for the leaderboard.'}
                     {verdict.personalBest !== undefined && <> Personal best: <b>{verdict.personalBest}</b>.</>}
                   </p>
                   {verdict.xpAwarded > 0 && <p style={{ margin: 0 }}>+{verdict.xpAwarded} XP</p>}
                   {verdict.achievements.map((a) => <p key={a.id} style={{ margin: 0 }}>🏅 Achievement unlocked: <b>{a.name}</b></p>)}
+                  {!!verdict.featuredBonus && <p style={{ margin: 0 }}>🌟 Today&apos;s featured achievement: +{verdict.featuredBonus} bonus XP</p>}
                 </>
               ) : (
                 <>
@@ -298,7 +300,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
       <div className="player-bar">
         <div className="row small">
-          {session && <span className="chip">{session.mode === 'daily' ? `Daily · ${session.dailyDate}` : session.mode === 'ranked' ? 'Ranked' : session.mode === 'challenge' ? 'Friend challenge' : 'Practice'}</span>}
+          {session && <span className="chip">{session.mode === 'daily' ? `Daily · ${session.dailyDate}` : session.mode === 'ranked' ? 'Ranked' : session.mode === 'challenge' ? 'Friend challenge' : session.mode === 'weekly' ? 'Weekly challenge' : session.mode === 'monthly' ? 'Monthly challenge' : 'Practice'}</span>}
           {liveScore !== null && phase === 'playing' && <span className="chip" aria-live="off">Score {liveScore}</span>}
           {session?.note && <span className="muted">{session.note}</span>}
           {saveState === 'saved' && <span className="muted" data-testid="save-status">Progress saved</span>}

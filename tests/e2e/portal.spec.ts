@@ -127,7 +127,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/quests', '/notifications', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -373,4 +373,71 @@ test('admin can hide a homepage section, add a category and change badge rules',
   await page.getByLabel('“Trending” needs plays in 7 days').fill('100');
   await page.getByRole('button', { name: 'Save badge rules' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Badge rules: saved.' })).toBeVisible();
+});
+
+test('engagement: notification bell, inbox, quests, streak and the weekly challenge', async ({ page }) => {
+  const frame = await startGame(page, 'glowworm');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  const bell = page.getByTestId('bell');
+  await expect(bell).toHaveAccessibleName(/unread/, { timeout: 10_000 });
+  await bell.click();
+  await expect(page).toHaveURL(/\/notifications/);
+  await expect(page.getByTestId('inbox')).toContainText('Achievement unlocked');
+  await page.getByRole('button', { name: 'Mark all as read' }).click();
+  await expect(page.getByText('0 unread')).toBeVisible();
+  await expect(bell).toHaveAccessibleName('Notifications');
+  await page.getByLabel('When I unlock an achievement').uncheck();
+  await expect(page.getByText('Preferences saved.')).toBeVisible();
+  await expect(page.getByText(/Create an account.*to get optional email summaries/)).toBeVisible();
+
+  await page.goto('/quests');
+  await expect(page.getByTestId('streak')).toContainText('1 day in a row');
+  await expect(page.getByTestId('featured-achievement')).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Today · / })).toBeVisible();
+  await expect(page.getByRole('progressbar').first()).toBeVisible();
+  const weekly = page.getByTestId('event-weekly');
+  await expect(weekly).toBeVisible();
+  await weekly.getByRole('link', { name: 'Play the weekly challenge' }).click();
+  await expect(page.getByRole('button', { name: 'Weekly challenge', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  await expect(page.locator('.player-bar').getByText('Weekly challenge')).toBeVisible({ timeout: 15_000 });
+});
+
+test('invites: a registered player gets a link; the invite is noted on sign-up', async ({ page }) => {
+  const n = Date.now() % 1_000_000;
+  await page.goto('/register');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill(`inviter${n}@example.com`);
+  await page.getByLabel('Username').fill(`inviter${n}`);
+  await page.getByLabel('Password').fill('inviter password 123');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/quests');
+  const box = page.getByTestId('referral');
+  await expect(box).toBeVisible();
+  const path = (await box.locator('code').textContent())!;
+  expect(path).toMatch(/^\/register\?ref=[a-z2-9]{8}$/);
+  const ctx = await page.context().browser()!.newContext();
+  const friend = await ctx.newPage();
+  await friend.goto(path);
+  await expect(friend.getByTestId('invite-note')).toBeVisible();
+  await ctx.close();
+});
+
+test('admin can tune reward rules and read the reward ledger', async ({ page }) => {
+  await page.goto('/login');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/admin');
+  await expect(page.getByTestId('reward-rules')).toBeVisible();
+  await page.getByLabel('Reason for changes').fill('E2E reward check');
+  await page.getByLabel('Daily visit XP').fill('5');
+  await page.getByRole('button', { name: 'Save reward rules' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Reward rules: saved.' })).toBeVisible();
+  await expect(page.getByTestId('ledger')).toBeVisible();
+  await expect(page.getByTestId('ledger').getByRole('cell', { name: 'visit' }).first()).toBeVisible();
 });

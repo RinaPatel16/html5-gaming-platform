@@ -1,3 +1,4 @@
+import { recordReferral } from '../services/engagement';
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -32,7 +33,7 @@ export function authRoutes(db: pg.Pool) {
 
   /** Register. If the caller is a guest, the guest profile is upgraded in place so progress is kept. */
   r.post('/register', authLimit, async (req, res) => {
-    const body = parse(z.object({ email, password, username, displayName: z.string().trim().min(1).max(40).optional() }), req.body);
+    const body = parse(z.object({ email, password, username, displayName: z.string().trim().min(1).max(40).optional(), ref: z.string().max(20).optional() }), req.body);
     if (RESERVED.has(body.username.toLowerCase())) throw badRequest('That username is not available');
     const hash = await hashPassword(body.password);
     try {
@@ -46,6 +47,7 @@ export function authRoutes(db: pg.Pool) {
           const u = await tx.query<{ id: string }>("INSERT INTO users(kind,email,username,display_name,password_hash) VALUES ('player',$1,$2,$3,$4) RETURNING id", [body.email, body.username, body.displayName ?? body.username, hash]);
           id = u.rows[0]!.id;
         }
+        await recordReferral(tx, id, body.ref); // GAM-010: invites only count for new accounts
         const s = await createSession(tx, id, 'player', req.header('user-agent'));
         return { id, s };
       });

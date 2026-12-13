@@ -10,11 +10,29 @@ export const badgeRulesSchema = z.object({
 export type BadgeRules = z.infer<typeof badgeRulesSchema>;
 export let badgeRules: BadgeRules = { newDays: 30, updatedDays: 14, trendingMinPlays7d: 100 };
 
+/** Reward rules (GAM-013). XP only: never cash, never transferable. */
+export const rewardRulesSchema = z.object({
+  sessionXp: z.number().int().min(0).max(1000),
+  practiceXp: z.number().int().min(0).max(1000),
+  dailyXp: z.number().int().min(0).max(1000),
+  sessionsPerDay: z.number().int().min(0).max(1000),
+  visitXp: z.number().int().min(0).max(1000),
+  featuredBonusXp: z.number().int().min(0).max(1000),
+  questXpMultiplier: z.number().min(0).max(10),
+  referralXp: z.number().int().min(0).max(5000),
+  referralMonthlyCap: z.number().int().min(0).max(100),
+  referralGamesNeeded: z.number().int().min(1).max(50),
+});
+export type RewardRules = z.infer<typeof rewardRulesSchema>;
+export let rewardRules: RewardRules = { sessionXp: 10, practiceXp: 5, dailyXp: 25, sessionsPerDay: 50, visitXp: 5, featuredBonusXp: 25, questXpMultiplier: 1, referralXp: 100, referralMonthlyCap: 10, referralGamesNeeded: 3 };
+
 export async function loadSettings(db: pg.Pool): Promise<void> {
   try {
-    const r = await db.query<{ value: unknown }>("SELECT value FROM settings WHERE key='badges'");
-    const parsed = badgeRulesSchema.safeParse(r.rows[0]?.value);
-    if (parsed.success) badgeRules = parsed.data;
+    const r = await db.query<{ key: string; value: unknown }>("SELECT key, value FROM settings WHERE key IN ('badges','rewards')");
+    for (const row of r.rows) {
+      if (row.key === 'badges') { const p = badgeRulesSchema.safeParse(row.value); if (p.success) badgeRules = p.data; }
+      if (row.key === 'rewards') { const p = rewardRulesSchema.safeParse(row.value); if (p.success) rewardRules = p.data; }
+    }
   } catch { /* table may not exist before migrations; keep defaults */ }
 }
 

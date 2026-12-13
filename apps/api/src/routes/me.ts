@@ -6,6 +6,8 @@ import { withTx } from '../db';
 import { badRequest, notFound, parse, rateLimit } from '../http';
 import { verifyPassword } from '../security';
 import { levelForXp } from '../services/rewards';
+import { rewardRules } from '../services/settings';
+import { claimQuest, featuredAchievement, notificationPrefsSchema, prefsFor, questsFor, referralCodeFor, streakFor } from '../services/engagement';
 import { GAME_COLUMNS, toCard } from './games';
 
 const slugParam = z.string().regex(/^[a-z0-9-]{2,60}$/);
@@ -100,7 +102,7 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     if (u.kind !== 'guest') throw badRequest('Only guest progress can be reset here');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
     });
     res.status(204).end();
@@ -136,6 +138,10 @@ export function meRoutes(db: pg.Pool) {
       achievements: await q('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id=$1'),
       rewards: await q('SELECT kind, amount, reason, created_at FROM reward_ledger WHERE user_id=$1'),
       saves: await q('SELECT g.slug, s.data, s.version, s.updated_at FROM saves s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
+      quests: await q('SELECT quest_id, period_key, xp, claimed_at FROM quest_claims WHERE user_id=$1'),
+      notifications: await q('SELECT kind, title, body, link, created_at, read_at FROM notifications WHERE user_id=$1'),
+      notificationPrefs: (await q('SELECT prefs FROM notification_prefs WHERE user_id=$1'))[0]?.prefs ?? null,
+      referrals: await q('SELECT created_at, rewarded_at FROM referrals WHERE referrer_id=$1'),
     };
     res.setHeader('Content-Disposition', 'attachment; filename="my-data.json"');
     res.json(data);
@@ -148,14 +154,83 @@ export function meRoutes(db: pg.Pool) {
     const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'password_resets']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'password_resets', 'notifications', 'notification_prefs']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
-      await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
+      await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);
     });
     res.clearCookie(SESSION_COOKIE, { path: '/' });
     res.status(204).end();
+  });
+
+  /** Quests (GAM-006): daily, weekly and monthly goals measured from finished games. */
+  r.get('/me/quests', async (req, res) => {
+    const u = requireUser(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const f = featuredAchievement(today);
+    const a = await db.query('SELECT a.id, a.name, a.description, g.slug AS game_slug, EXISTS (SELECT 1 FROM user_achievements ua WHERE ua.user_id=$2 AND ua.achievement_id=a.id) AS unlocked FROM achievements a LEFT JOIN games g ON g.id=a.game_id WHERE a.id=$1', [f, u.id]);
+    res.json({ quests: await questsFor(db, u.id), featuredAchievement: a.rows[0] ? { ...a.rows[0], bonusXp: rewardRules.featuredBonusXp } : null });
+  });
+
+  r.post('/me/quests/:id/claim', rateLimit('quest-claim', 30, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const id = parse(z.string().regex(/^[a-z0-9-]{2,40}$/), req.params.id);
+    const out = await withTx(db, async (tx) => {
+      await tx.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [u.id]);
+      return claimQuest(tx, u.id, id);
+    });
+    if ('error' in out) throw badRequest(out.error === 'unknown' ? 'That quest is not active right now' : 'That quest is not complete yet');
+    res.json({ xpAwarded: out.xp, alreadyClaimed: out.xp === 0 });
+  });
+
+  /** Play streak and daily visit (GAM-005). Non-punitive: nothing is lost when a streak ends. */
+  r.get('/me/streak', async (req, res) => {
+    const u = requireUser(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const visit = await db.query('SELECT 1 FROM reward_ledger WHERE idempotency_key=$1', [`visit:${u.id}:${today}`]);
+    res.json({ ...(await streakFor(db, u.id)), visitRewardClaimed: !!visit.rowCount, visitXp: rewardRules.visitXp });
+  });
+
+  /** Notifications centre (DIS-004 / OPS-006). */
+  r.get('/me/notifications', rateLimit('notifications', 120, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const [items, unread] = await Promise.all([
+      db.query('SELECT id, kind, title, body, link, created_at, read_at FROM notifications WHERE user_id=$1 ORDER BY id DESC LIMIT 30', [u.id]),
+      db.query('SELECT count(*)::int AS n FROM notifications WHERE user_id=$1 AND read_at IS NULL', [u.id]),
+    ]);
+    res.json({ items: items.rows.map((n) => ({ ...n, id: String(n.id) })), unread: unread.rows[0].n });
+  });
+
+  r.post('/me/notifications/read', rateLimit('notifications-read', 60, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const body = parse(z.object({ ids: z.array(z.string().regex(/^\d{1,18}$/)).max(100).optional() }), req.body ?? {});
+    if (body.ids?.length) await db.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND read_at IS NULL AND id = ANY($2::bigint[])', [u.id, body.ids]);
+    else await db.query('UPDATE notifications SET read_at=now() WHERE user_id=$1 AND read_at IS NULL', [u.id]);
+    res.status(204).end();
+  });
+
+  r.get('/me/notification-prefs', async (req, res) => {
+    const u = requireUser(req);
+    res.json(await prefsFor(db, u.id));
+  });
+
+  r.put('/me/notification-prefs', rateLimit('notification-prefs', 30, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const body = parse(notificationPrefsSchema.partial(), req.body);
+    if (body.emailDigest && u.kind === 'guest') throw badRequest('Create an account to get email updates');
+    const prefs = { ...(await prefsFor(db, u.id)), ...body };
+    await db.query('INSERT INTO notification_prefs(user_id,prefs,updated_at) VALUES ($1,$2,now()) ON CONFLICT (user_id) DO UPDATE SET prefs=$2, updated_at=now()', [u.id, prefs]);
+    res.json(prefs);
+  });
+
+  /** Invite friends (GAM-010). Registered players only; rewards are XP after the friend plays. */
+  r.get('/me/referral', async (req, res) => {
+    const u = requirePlayer(req);
+    const code = await referralCodeFor(db, u.id);
+    const stats = await db.query('SELECT count(*)::int AS joined, count(rewarded_at)::int AS rewarded FROM referrals WHERE referrer_id=$1', [u.id]);
+    res.json({ code, path: `/register?ref=${code}`, joined: stats.rows[0].joined, rewarded: stats.rows[0].rewarded,
+      rules: { xp: rewardRules.referralXp, gamesNeeded: rewardRules.referralGamesNeeded, monthlyCap: rewardRules.referralMonthlyCap } });
   });
 
   r.post('/games/:slug/reports', rateLimit('report', 10, 60_000), async (req, res) => {
