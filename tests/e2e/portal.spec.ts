@@ -146,7 +146,7 @@ test('admin console requires staff and changes are audited', async ({ page }) =>
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/profile/);
   await page.goto('/admin');
-  await expect(page.getByRole('heading', { name: 'Games' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Games', exact: true })).toBeVisible();
   await expect(page.getByText('published games')).toBeVisible();
 });
 
