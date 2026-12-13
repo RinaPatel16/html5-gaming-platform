@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { ChangePasswordForm } from '@/components/PasswordForms';
 import { PersonalisationSettings } from '@/components/PersonalisationSettings';
+import { AccountSettings } from '@/components/AccountSettings';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, getMe, refreshMe } from '@/lib/client-api';
@@ -122,7 +123,9 @@ export function Profile() {
         <section className="card stack">
           <h2>Privacy &amp; account</h2>
           <p>We collect the minimum needed to run games and leaderboards. <Link href="/privacy">Read the privacy notice</Link>.</p>
+          {!isGuest && <AccountSettings />}
           <PersonalisationSettings />
+          <p className="small"><Link href="/privacy-choices">Cookie and privacy choices</Link></p>
           <div className="row">
             <a className="btn secondary" href={`${API_URL}/api/v1/me/export`} download>Download my data</a>
             {isGuest && <button className="btn danger" onClick={resetGuest}>Reset guest progress</button>}

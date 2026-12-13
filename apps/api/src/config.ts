@@ -24,6 +24,10 @@ export const config = {
   smtpUrl: env.SMTP_URL || null,
   mailFrom: env.MAIL_FROM ?? 'Joyloop <no-reply@localhost>',
   passwordResetMinutes: 30,
+  emailVerifyHours: 48,
+  /** Staff (admin/editor) must have two-step sign-in on before using the admin API (ADM-007). Default on in production. */
+  requireStaffMfa: env.REQUIRE_STAFF_MFA ? env.REQUIRE_STAFF_MFA === '1' : isProd,
+  minimumAge: 13,
 };
 
 if (isProd && !config.smtpUrl) throw new Error('SMTP_URL is required in production (emails must be delivered, and reset links must never be stored readable)');

@@ -31,11 +31,11 @@ function newChallengeCode() {
 
 async function challengeView(db: pg.Pool, code: string, viewerId?: string) {
   const c = await db.query(`SELECT c.code, c.target_score, c.created_at, c.expires_at, c.creator_id, (c.expires_at <= now()) AS expired,
-      g.slug, g.title, g.status, u.username, u.display_name, u.kind, u.id
+      g.slug, g.title, g.status, u.username, u.display_name, u.kind, u.id, u.show_on_leaderboards
     FROM challenges c JOIN games g ON g.id=c.game_id JOIN users u ON u.id=c.creator_id WHERE c.code=$1 AND u.deleted_at IS NULL`, [code]);
   const row = c.rows[0];
   if (!row || row.status !== 'published') throw notFound('Challenge');
-  const attempts = await db.query(`SELECT * FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id
+  const attempts = await db.query(`SELECT * FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id, u.show_on_leaderboards
       FROM game_sessions s JOIN users u ON u.id=s.user_id
       WHERE s.challenge_code=$1 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND u.deleted_at IS NULL
       ORDER BY s.user_id, s.score DESC, s.finished_at ASC) best ORDER BY score DESC, finished_at ASC LIMIT 20`, [code]);
@@ -48,8 +48,11 @@ async function challengeView(db: pg.Pool, code: string, viewerId?: string) {
   };
 }
 
-function displayName(row: { username: string | null; display_name: string | null; kind: string; id: string }) {
-  return row.kind === 'guest' ? `Guest ${row.id.slice(0, 4).toUpperCase()}` : (row.display_name ?? row.username ?? 'Player');
+/** Public name on boards. Players who chose privacy (default for under-16s, USR-014/USR-017) appear as "Player XXXX". */
+function displayName(row: { username: string | null; display_name: string | null; kind: string; id: string; show_on_leaderboards?: boolean }) {
+  if (row.kind === 'guest') return `Guest ${row.id.slice(0, 4).toUpperCase()}`;
+  if (row.show_on_leaderboards === false) return `Player ${row.id.slice(0, 4).toUpperCase()}`;
+  return row.display_name ?? row.username ?? 'Player';
 }
 
 /** Games that support shared seeds (the daily capability) can host weekly and monthly challenges. */
@@ -61,7 +64,7 @@ async function eventView(db: pg.Pool, period: EventPeriod, viewerId?: string) {
   const ev = eventChallenge(period, await seededGameSlugs(db));
   const g = await db.query('SELECT id, slug, title, short_description FROM games WHERE slug=$1', [ev.slug]);
   const game = g.rows[0];
-  const board = await db.query(`SELECT * FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id
+  const board = await db.query(`SELECT * FROM (SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, u.username, u.display_name, u.kind, u.id, u.show_on_leaderboards
       FROM game_sessions s JOIN users u ON u.id=s.user_id
       WHERE s.game_id=$1 AND s.mode=$2 AND s.daily_date=$3 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND u.deleted_at IS NULL
       ORDER BY s.user_id, s.score DESC, s.finished_at ASC) best ORDER BY score DESC, finished_at ASC LIMIT 20`, [game.id, period, ev.start]);
@@ -253,7 +256,7 @@ export function playRoutes(db: pg.Pool) {
         SELECT DISTINCT ON (s.user_id) s.user_id, s.score, s.finished_at, s.integrity FROM game_sessions s
         WHERE s.game_id=$1 AND s.status='finished' AND NOT s.assisted AND s.integrity IN ('verified','plausible') AND ${filter}
         ORDER BY s.user_id, s.score DESC, s.finished_at ASC)
-      , ranked AS (SELECT b.*, u.username, u.display_name, u.kind, u.id, rank() OVER (ORDER BY b.score DESC, b.finished_at ASC)::int AS rank, count(*) OVER ()::int AS total
+      , ranked AS (SELECT b.*, u.username, u.display_name, u.kind, u.id, u.show_on_leaderboards, rank() OVER (ORDER BY b.score DESC, b.finished_at ASC)::int AS rank, count(*) OVER ()::int AS total
         FROM best b JOIN users u ON u.id=b.user_id WHERE u.deleted_at IS NULL)
       SELECT * FROM ranked WHERE rank <= $${params.length + 1} OR user_id = $${params.length + 2} ORDER BY rank LIMIT $${params.length + 1} + 1`;
     // Ranking and the limit happen in SQL so boards stay cheap however many players there are (review L8).

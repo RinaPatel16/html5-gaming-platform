@@ -12,7 +12,7 @@ import { DEFAULT_NOTIFICATION_PREFS, inQuietHours, notificationPrefsSchema } fro
 export async function sendDigests(db: pg.Pool, now = new Date()): Promise<number> {
   const due = await db.query<{ user_id: string; prefs: unknown; email: string; display_name: string | null }>(
     `SELECT p.user_id, p.prefs, u.email, u.display_name FROM notification_prefs p JOIN users u ON u.id=p.user_id
-     WHERE (p.prefs->>'emailDigest')::boolean IS TRUE AND u.kind <> 'guest' AND u.deleted_at IS NULL AND u.email IS NOT NULL
+     WHERE (p.prefs->>'emailDigest')::boolean IS TRUE AND u.kind <> 'guest' AND u.deleted_at IS NULL AND u.email IS NOT NULL AND u.email_verified_at IS NOT NULL
        AND (p.last_digest_at IS NULL OR p.last_digest_at < $1::timestamptz - interval '7 days') LIMIT 200`, [now]);
   let sent = 0;
   for (const row of due.rows) {

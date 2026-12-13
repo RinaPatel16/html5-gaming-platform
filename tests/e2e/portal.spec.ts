@@ -85,6 +85,7 @@ test('register keeps guest progress; profile shows XP and achievements', async (
   const id = Date.now().toString(36);
   await page.getByLabel('Email').fill(`e2e-${id}@example.test`);
   await page.getByLabel('Username').fill(`e2e_${id}`.slice(0, 20));
+  await page.getByLabel('Year you were born').fill('1990');
   await page.getByLabel('Password').fill('a long test password');
   await expect(page.getByText('Your guest progress (scores, XP, favourites) will be kept.')).toBeVisible();
   await page.getByRole('button', { name: 'Create account' }).click();
@@ -127,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -155,6 +156,7 @@ test('forgotten password: email link resets the password and old one stops worki
   await page.goto('/register');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Username').fill(`rs${Date.now() % 1e8}`);
+  await page.getByLabel('Year you were born').fill('1990');
   await page.getByLabel('Password').fill('my first password');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/profile/);
@@ -410,6 +412,7 @@ test('invites: a registered player gets a link; the invite is noted on sign-up',
   await page.waitForLoadState('networkidle');
   await page.getByLabel('Email').fill(`inviter${n}@example.com`);
   await page.getByLabel('Username').fill(`inviter${n}`);
+  await page.getByLabel('Year you were born').fill('1990');
   await page.getByLabel('Password').fill('inviter password 123');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/profile/);
@@ -503,4 +506,100 @@ test('admin banner appears on the home page and can be removed', async ({ page }
   await page.getByLabel('Reason for discovery changes').fill('E2E cleanup');
   await page.getByRole('button', { name: `Delete banner ${title}` }).click();
   await expect(page.getByRole('status').filter({ hasText: `Deleted ${title}: saved.` })).toBeVisible();
+});
+
+test('age gate: under-13s are kindly turned away and can keep playing as guests', async ({ page }) => {
+  await page.goto('/register');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill(`kid${Date.now() % 1e6}@example.com`);
+  await page.getByLabel('Username').fill(`kid${Date.now() % 1e6}`);
+  await page.getByLabel('Year you were born').fill(String(new Date().getUTCFullYear() - 9));
+  await page.getByLabel('Password').fill('kid password 1234');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByTestId('too-young')).toContainText('You can keep playing every game as a guest');
+  await page.getByRole('link', { name: 'Keep playing' }).click();
+  await expect(page).toHaveURL(/\/games/);
+});
+
+test('account settings, email confirmation and two-step sign-in', async ({ page }) => {
+  const n = Date.now() % 1_000_000;
+  const email = `mfa${n}@example.com`;
+  await page.goto('/register');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Username').fill(`mfa${n}`);
+  await page.getByLabel('Year you were born').fill('1992');
+  await page.getByLabel('Password').fill('mfa password 12345');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/profile?tab=privacy');
+  const settings = page.getByTestId('account-settings');
+  await expect(settings).toContainText('Not confirmed yet');
+  await settings.getByRole('radio', { name: 'fox' }).click();
+  await expect(settings.getByRole('status')).toHaveText('Avatar saved.');
+  await expect(settings.getByRole('radio', { name: 'fox' })).toHaveAttribute('aria-checked', 'true');
+
+  // Confirm the email using the link from the outbox (local development mail).
+  const admin = await page.context().browser()!.newContext();
+  const ap = await admin.newPage();
+  await ap.goto('/login'); await ap.waitForLoadState('networkidle');
+  await ap.getByLabel('Email').fill('admin@example.test'); await ap.getByLabel('Password').fill('dev admin password');
+  await ap.getByRole('button', { name: 'Sign in' }).click(); await expect(ap).toHaveURL(/\/profile/);
+  const outbox = await ap.request.get('http://localhost:4000/api/v1/admin/outbox?limit=50');
+  const mail = (await outbox.json()).items.find((m: { to_addr: string; template: string }) => m.to_addr === email && m.template === 'verify_email');
+  const link = (mail.body as string).match(/(\/verify-email\?token=[A-Za-z0-9_-]+)/)![1]!;
+  await admin.close();
+  await page.goto(link);
+  await page.getByRole('button', { name: 'Confirm my email' }).click();
+  await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible();
+
+  // Two-step sign-in with a real TOTP computed from the shown key.
+  await page.goto('/profile?tab=privacy');
+  await page.getByRole('button', { name: 'Set up two-step sign-in' }).click();
+  const secret = (await page.getByTestId('mfa-secret').textContent())!.trim();
+  const { createHmac } = await import('node:crypto');
+  const totp = (offset = 0) => {
+    const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, v = 0; const bytes: number[] = [];
+    for (const c of secret) { v = (v << 5) | A.indexOf(c); bits += 5; if (bits >= 8) { bytes.push((v >>> (bits - 8)) & 255); bits -= 8; } }
+    const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + offset));
+    const h = createHmac('sha1', Buffer.from(bytes)).update(msg).digest(); const o = h[h.length - 1]! & 15;
+    return String((((h[o]! & 0x7f) << 24) | (h[o + 1]! << 16) | (h[o + 2]! << 8) | h[o + 3]!) % 1_000_000).padStart(6, '0');
+  };
+  await page.getByLabel('6-digit code').fill(totp());
+  await page.getByRole('button', { name: 'Turn on' }).click();
+  await expect(page.getByTestId('recovery-codes')).toBeVisible();
+  await page.context().clearCookies();
+  await page.goto('/login');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password').fill('mfa password 12345');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Two-step sign-in' })).toBeVisible();
+  await page.getByLabel('Code').fill(totp(1));
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+});
+
+test('privacy choices, security reports and a nonce-based CSP', async ({ page, request }) => {
+  const res = await request.get('/');
+  const csp = res.headers()['content-security-policy']!;
+  expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=]+' 'strict-dynamic'/);
+  expect(csp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
+  const again = (await request.get('/')).headers()['content-security-policy']!;
+  expect(again).not.toBe(csp); // fresh nonce per response
+  const errors: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+  await page.goto('/privacy-choices');
+  await expect(page.getByLabel(/Help us improve/)).not.toBeChecked();
+  await page.getByLabel(/Help us improve/).check();
+  await expect(page.getByRole('status')).toHaveText('Your choices are saved.');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('h5consent')!))).toEqual({ analytics: true, marketing: false });
+  await page.goto('/security');
+  await page.getByLabel('Summary').fill('Test report from E2E');
+  await page.getByLabel('Steps to reproduce and impact').fill('This is an automated test report with enough detail to pass validation.');
+  await page.getByRole('button', { name: 'Send report' }).click();
+  await expect(page.getByRole('status')).toContainText('We read every report');
+  const txt = await request.get('/.well-known/security.txt');
+  expect(await txt.text()).toMatch(/^Contact: .*\/security$/m);
+  expect(errors).toEqual([]);
 });

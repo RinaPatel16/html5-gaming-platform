@@ -16,6 +16,10 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [ref, setRef] = useState<string | undefined>(undefined);
+  const [birthYear, setBirthYear] = useState('');
+  const [tooYoung, setTooYoung] = useState(false);
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState('');
   useEffect(() => {
     getMe().then(setMe);
     const r = new URLSearchParams(window.location.search).get('ref');
@@ -27,17 +31,43 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
     e.preventDefault();
     setBusy(true); setError(null); setFieldErrors({});
     try {
-      if (mode === 'register') await api('/auth/register', { method: 'POST', body: { email, password, username, ...(ref ? { ref } : {}) } });
-      else await api('/auth/login', { method: 'POST', body: { email, password, guestProgress } });
+      if (mode === 'register') await api('/auth/register', { method: 'POST', body: { email, password, username, birthYear: Number(birthYear), ...(ref ? { ref } : {}) } });
+      else if (challenge) await api('/auth/login/mfa', { method: 'POST', body: { challenge, code: code.trim() } });
+      else {
+        const r = await api<{ mfaRequired?: boolean; challenge?: string }>('/auth/login', { method: 'POST', body: { email, password, guestProgress } });
+        if (r.mfaRequired && r.challenge) { setChallenge(r.challenge); return; }
+      }
       refreshMe();
       router.push('/profile');
     } catch (x) {
       const err = x as ApiError;
+      if (err.code === 'too_young') { setTooYoung(true); return; }
+      if (challenge && err.status === 400) { setChallenge(null); setCode(''); }
       if (Array.isArray(err.details)) setFieldErrors(Object.fromEntries((err.details as { path: string; message: string }[]).map((d) => [d.path, d.message])));
       setError(err.message);
     } finally { setBusy(false); }
   }
 
+  if (tooYoung) return (
+    <div className="card" style={{ maxWidth: 440 }} role="status" data-testid="too-young">
+      <h1>Thanks for telling us</h1>
+      <p>You need to be 13 or older to create an account. You can keep playing every game as a guest: no account and no personal details needed.</p>
+      <p className="small muted">Grown-ups can read <Link href="/parents">our page for parents</Link>.</p>
+      <Link className="btn" href="/games">Keep playing</Link>
+    </div>
+  );
+  if (challenge) return (
+    <form onSubmit={submit} className="card" style={{ maxWidth: 440 }} noValidate>
+      <h1>Two-step sign-in</h1>
+      <p>Enter the 6-digit code from your authenticator app, or one of your recovery codes.</p>
+      <div className="field">
+        <label htmlFor="mfa-code">Code</label>
+        <input id="mfa-code" autoComplete="one-time-code" inputMode="text" required value={code} onChange={(e) => setCode(e.target.value)} autoFocus />
+      </div>
+      {error && <p className="error-text" role="alert">{error}</p>}
+      <button className="btn" disabled={busy} style={{ width: '100%' }}>{busy ? 'Checking…' : 'Verify and sign in'}</button>
+    </form>
+  );
   if (me?.kind === 'player') return <div className="notice">You&apos;re signed in as <b>{me.displayName}</b>. <Link href="/profile">Go to your profile</Link>.</div>;
   return (
     <form onSubmit={submit} className="card" style={{ maxWidth: 440 }} noValidate>
@@ -55,6 +85,14 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
           <input id="username" autoComplete="username" required pattern="[A-Za-z0-9_]{3,20}" value={username} onChange={(e) => setUsername(e.target.value)} aria-describedby="username-hint" aria-invalid={!!fieldErrors.username} />
           <span id="username-hint" className="hint">3–20 letters, numbers or underscores. Shown on leaderboards.</span>
           {fieldErrors.username && <span className="error-text small">{fieldErrors.username}</span>}
+        </div>
+      )}
+      {mode === 'register' && (
+        <div className="field">
+          <label htmlFor="birth-year">Year you were born</label>
+          <input id="birth-year" inputMode="numeric" autoComplete="bday-year" required pattern="[0-9]{4}" value={birthYear} onChange={(e) => setBirthYear(e.target.value.replace(/\D/g, '').slice(0, 4))} aria-describedby="by-hint" aria-invalid={!!fieldErrors.birthYear} />
+          <span id="by-hint" className="hint">We only keep an age range, to set up the right privacy options.</span>
+          {fieldErrors.birthYear && <span className="error-text small">{fieldErrors.birthYear}</span>}
         </div>
       )}
       <div className="field">

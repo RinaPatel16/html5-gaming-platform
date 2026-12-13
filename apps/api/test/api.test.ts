@@ -17,6 +17,9 @@ import { hashPassword } from '../src/security';
 import { redact } from '../src/services/mailer';
 import { activeQuests, featuredAchievement, grantAchievements, inQuietHours, periodBounds, DEFAULT_NOTIFICATION_PREFS } from '../src/services/engagement';
 import { sendDigests } from '../src/services/digest';
+import { base32Decode, base32Encode, hotp, totpStep } from '../src/services/totp';
+import { ageBand } from '../src/routes/auth';
+import { config } from '../src/config';
 
 let pool: pg.Pool;
 let app: Express;
@@ -283,7 +286,7 @@ describe('accounts, guest merge and privacy', () => {
     const g = await guest(app);
     await playVerifiedGlowworm(g.token);
     await request(app).put('/api/v1/me/favourites/pair-bloom').set('x-h5-client', 'web').set(auth(g.token)).expect(204);
-    const reg = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').set(auth(g.token)).send({ email: 'Keeper@Example.com', password: 'correct horse battery', username: 'keeper' }).expect(201);
+    const reg = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').set(auth(g.token)).send({ birthYear: 1990, email: 'Keeper@Example.com', password: 'correct horse battery', username: 'keeper' }).expect(201);
     expect(reg.body.keptGuestProgress).toBe(true);
     const prof = await request(app).get('/api/v1/me/profile').set(auth(reg.body.token)).expect(200);
     expect(prof.body.xp).toBeGreaterThan(0);
@@ -293,10 +296,10 @@ describe('accounts, guest merge and privacy', () => {
   });
 
   it('prevents duplicate accounts with a non-specific message and reserved usernames', async () => {
-    const dup = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ email: 'keeper@example.com', password: 'another long password', username: 'keeper2' }).expect(409);
+    const dup = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ birthYear: 1990, email: 'keeper@example.com', password: 'another long password', username: 'keeper2' }).expect(409);
     expect(dup.body.error.message).not.toMatch(/email/i);
-    await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ email: 'a@example.com', password: 'another long password', username: 'admin' }).expect(400);
-    await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ email: 'b@example.com', password: 'short', username: 'bobby' }).expect(400);
+    await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ birthYear: 1990, email: 'a@example.com', password: 'another long password', username: 'admin' }).expect(400);
+    await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ birthYear: 1990, email: 'b@example.com', password: 'short', username: 'bobby' }).expect(400);
   });
 
   it('login merges guest progress without overwriting the account', async () => {
@@ -353,7 +356,7 @@ describe('accounts, guest merge and privacy', () => {
   });
 
   it('export contains my data; deletion anonymises and revokes', async () => {
-    const reg = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ email: 'leaver@example.com', password: 'a long enough password', username: 'leaver' }).expect(201);
+    const reg = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ birthYear: 1990, email: 'leaver@example.com', password: 'a long enough password', username: 'leaver' }).expect(201);
     const exp = await request(app).get('/api/v1/me/export').set(auth(reg.body.token)).expect(200);
     expect(exp.body.user.email).toBe('leaver@example.com');
     await request(app).delete('/api/v1/me').set('x-h5-client', 'web').set(auth(reg.body.token)).send({ password: 'nope' }).expect(400);
@@ -434,7 +437,7 @@ describe('password reset and change', () => {
   };
 
   it('forgot answers identically for known and unknown emails and only mails real accounts', async () => {
-    await request(app).post('/api/v1/auth/register').set(H).send({ email: 'forgetful@example.com', password: 'original password 1', username: 'forgetful' }).expect(201);
+    await request(app).post('/api/v1/auth/register').set(H).send({ birthYear: 1990, email: 'forgetful@example.com', password: 'original password 1', username: 'forgetful' }).expect(201);
     const known = await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'Forgetful@example.com' }).expect(202);
     const unknown = await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'nobody@example.com' }).expect(202);
     expect(known.body).toEqual(unknown.body);
@@ -502,7 +505,7 @@ describe('independent review regressions', () => {
   });
 
   it('H2: merging a guest does not double-count achievement XP the account already has', async () => {
-    await request(app).post('/api/v1/auth/register').set(H).send({ email: 'farmer@example.com', password: 'farmer password 1', username: 'farmer' }).expect(201);
+    await request(app).post('/api/v1/auth/register').set(H).send({ birthYear: 1990, email: 'farmer@example.com', password: 'farmer password 1', username: 'farmer' }).expect(201);
     const acct = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
     await playVerifiedGlowworm(acct.body.token); // account earns First Steps
     const before = (await pool.query("SELECT xp FROM users WHERE email='farmer@example.com'")).rows[0].xp;
@@ -721,7 +724,7 @@ describe('admin', () => {
   it('players and guests cannot use admin endpoints', async () => {
     const g = await guest(app);
     await request(app).get('/api/v1/admin/overview').set(auth(g.token)).expect(401);
-    const p = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ email: 'pleb@example.com', password: 'a long enough password', username: 'pleb' });
+    const p = await request(app).post('/api/v1/auth/register').set('x-h5-client', 'web').send({ birthYear: 1990, email: 'pleb@example.com', password: 'a long enough password', username: 'pleb' });
     await request(app).get('/api/v1/admin/overview').set(auth(p.body.token)).expect(403);
   });
 
@@ -752,7 +755,7 @@ describe('admin', () => {
 
   it('email outbox is visible to admins only', async () => {
     const out = await request(app).get('/api/v1/admin/outbox').set(auth(adminToken)).expect(200);
-    expect(out.body.items[0]).toMatchObject({ template: 'password_reset', transport: 'log', status: 'logged' });
+    expect(out.body.items.find((m: { template: string }) => m.template === 'password_reset')).toMatchObject({ transport: 'log', status: 'logged' });
     const g = await guest(app);
     await request(app).get('/api/v1/admin/outbox').set(auth(g.token)).expect(401);
   });
@@ -763,7 +766,7 @@ describe('phase 3 engagement', () => {
   let adminToken: string;
   const day = (offset: number) => new Date(Date.now() + offset * 86400_000);
   async function player(name: string, ref?: string) {
-    const r = await request(app).post('/api/v1/auth/register').set(H).send({ email: `${name}@example.com`, password: `${name} password 123`, username: name, ref }).expect(201);
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear: 1990, email: `${name}@example.com`, password: `${name} password 123`, username: name, ref }).expect(201);
     return { token: r.body.token as string, id: r.body.user.id as string };
   }
   async function fakeRuns(userId: string, rows: { slug: string; mode?: string; dailyDate?: string; at?: Date; integrity?: string }[]) {
@@ -901,6 +904,9 @@ describe('phase 3 engagement', () => {
     await sendDigests(pool);
     expect(await mails()).toBe(0);
     await request(app).put('/api/v1/me/notification-prefs').set(H).set(auth(p.token)).send({ quietStart: (h + 2) % 24, quietEnd: (h + 3) % 24 }).expect(200);
+    await sendDigests(pool);
+    expect(await mails()).toBe(0); // USR-023: unconfirmed addresses get no digest
+    await pool.query('UPDATE users SET email_verified_at=now() WHERE id=$1', [p.id]);
     await sendDigests(pool);
     expect(await mails()).toBe(1);
     await sendDigests(pool);
@@ -1124,5 +1130,142 @@ describe('phase 3 discovery', () => {
     expect((await home()).some((s) => s.key === 'device')).toBe(false);
     const dev = (await home('?device=mobile')).find((s) => s.key === 'device');
     expect(dev?.games.length).toBeGreaterThan(0);
+  });
+});
+
+describe('phase 3 accounts and safety', () => {
+  const H = { 'x-h5-client': 'web' };
+  const reg = (name: string, birthYear: number, extra: Record<string, unknown> = {}) =>
+    request(app).post('/api/v1/auth/register').set(H).send({ email: `${name}@example.com`, password: `${name} password 123`, username: name, birthYear, ...extra });
+  const codeFor = (secretB32: string, offset = 0) => hotp(base32Decode(secretB32), totpStep() + offset);
+
+  it('USR-017: year-of-birth gate blocks under-13 accounts, remembers it, keeps guest play and defaults teens to private', async () => {
+    const y = new Date().getUTCFullYear();
+    expect(ageBand(y - 13)).toBe('under-13'); // could still be 12: treated as the younger age
+    expect(ageBand(y - 14)).toBe('13-15');
+    expect(ageBand(y - 18)).toBe('16-17');
+    expect(ageBand(y - 19)).toBe('18+');
+    await request(app).post('/api/v1/auth/register').set(H).send({ email: 'nobirth@example.com', password: 'nobirth password 1', username: 'nobirth' }).expect(400);
+    const kid = await reg('kiddo', y - 10).expect(403);
+    expect(kid.body.error.code).toBe('too_young');
+    const cookie = kid.headers['set-cookie'] as unknown as string[];
+    expect(cookie.join(';')).toMatch(/h5_age_gate=1/);
+    await reg('kiddo2', 1990).set('Cookie', cookie).expect(403); // retrying with another year does not work
+    expect((await pool.query("SELECT count(*)::int AS n FROM users WHERE email LIKE 'kiddo%'")).rows[0].n).toBe(0);
+    await request(app).post('/api/v1/auth/guest').set(H).set('Cookie', cookie).expect(201); // guests can still play
+    const teen = await reg('teenager', y - 15).expect(201);
+    const t = await pool.query('SELECT age_band, show_on_leaderboards FROM users WHERE id=$1', [teen.body.user.id]);
+    expect(t.rows[0]).toEqual({ age_band: '13-15', show_on_leaderboards: false });
+    await playVerifiedGlowworm(teen.body.token);
+    const lb = await request(app).get('/api/v1/leaderboards/glowworm?period=all&limit=100').set(auth(teen.body.token)).expect(200);
+    expect(lb.body.me.name).toMatch(/^Player [0-9A-F]{4}$/);
+    expect(lb.body.me.name).not.toContain('teenager');
+  });
+
+  it('USR-014: avatar, country, language and leaderboard privacy settings', async () => {
+    const p = await reg('settler', 1990).expect(201);
+    const s0 = await request(app).get('/api/v1/me/settings').set(auth(p.body.token)).expect(200);
+    expect(s0.body).toMatchObject({ avatar: 'star', showOnLeaderboards: true, emailVerified: false, mfaEnabled: false, ageBand: '18+' });
+    await request(app).patch('/api/v1/me/settings').set(H).set(auth(p.body.token)).send({ avatar: 'not-an-avatar' }).expect(400);
+    await request(app).patch('/api/v1/me/settings').set(H).set(auth(p.body.token)).send({ country: 'india' }).expect(400);
+    await request(app).patch('/api/v1/me/settings').set(H).set(auth(p.body.token)).send({ avatar: 'fox', country: 'IN', displayName: 'Settle Down', showOnLeaderboards: false }).expect(204);
+    const s1 = await request(app).get('/api/v1/me/settings').set(auth(p.body.token)).expect(200);
+    expect(s1.body).toMatchObject({ avatar: 'fox', country: 'IN', displayName: 'Settle Down', showOnLeaderboards: false });
+    expect((await request(app).get('/api/v1/me/profile').set(auth(p.body.token)).expect(200)).body.user.avatar).toBe('fox');
+    const g = await guest(app);
+    await request(app).get('/api/v1/me/settings').set(auth(g.token)).expect(401);
+  });
+
+  it('USR-023: sign-up sends a single-use confirmation link; a reset link also confirms the address', async () => {
+    const p = await reg('verifier', 1990).expect(201);
+    const mail = (await pool.query("SELECT body FROM email_outbox WHERE to_addr='verifier@example.com' AND template='verify_email' ORDER BY id DESC LIMIT 1")).rows[0].body as string;
+    const token = mail.match(/verify-email\?token=([A-Za-z0-9_-]+)/)![1]!;
+    await request(app).post('/api/v1/auth/verify-email').set(H).send({ token: 'x'.repeat(30) }).expect(400);
+    await request(app).post('/api/v1/auth/verify-email').set(H).send({ token }).expect(204);
+    await request(app).post('/api/v1/auth/verify-email').set(H).send({ token }).expect(400); // single use
+    expect((await request(app).get('/api/v1/me/settings').set(auth(p.body.token)).expect(200)).body.emailVerified).toBe(true);
+    expect((await request(app).post('/api/v1/auth/verify-email/resend').set(H).set(auth(p.body.token)).expect(200)).body.alreadyVerified).toBe(true);
+    // Reset path: using the emailed reset link proves inbox control.
+    await reg('resetverify', 1990).expect(201);
+    await request(app).post('/api/v1/auth/password/forgot').set(H).send({ email: 'resetverify@example.com' }).expect(202);
+    await new Promise((r) => setTimeout(r, 300));
+    const rm = (await pool.query("SELECT body FROM email_outbox WHERE to_addr='resetverify@example.com' AND template='password_reset' ORDER BY id DESC LIMIT 1")).rows[0].body as string;
+    const rt = rm.match(/reset-password\?token=([A-Za-z0-9_-]+)/)![1]!;
+    await request(app).post('/api/v1/auth/password/reset').set(H).send({ token: rt, password: 'brand new password 1' }).expect(204);
+    expect((await pool.query("SELECT email_verified_at FROM users WHERE email='resetverify@example.com'")).rows[0].email_verified_at).not.toBeNull();
+  });
+
+  it('USR-013: TOTP matches RFC test vectors; enrolment, two-step sign-in, replay blocking, recovery codes and disabling', async () => {
+    const rfc = Buffer.from('12345678901234567890');
+    expect([0, 1, 2, 9].map((c) => hotp(rfc, c))).toEqual(['755224', '287082', '359152', '520489']);
+    expect(base32Decode(base32Encode(rfc)).equals(rfc)).toBe(true);
+    const p = await reg('twostep', 1990).expect(201);
+    const setup = await request(app).post('/api/v1/me/mfa/setup').set(H).set(auth(p.body.token)).expect(200);
+    expect(setup.body.otpauthUri).toMatch(/^otpauth:\/\/totp\/Joyloop:twostep%40example\.com\?secret=[A-Z2-7]+/);
+    expect((await pool.query('SELECT mfa_secret FROM users WHERE id=$1', [p.body.user.id])).rows[0].mfa_secret).not.toContain(setup.body.secret); // encrypted at rest
+    await request(app).post('/api/v1/me/mfa/enable').set(H).set(auth(p.body.token)).send({ code: '000000' }).expect(400);
+    const en = await request(app).post('/api/v1/me/mfa/enable').set(H).set(auth(p.body.token)).send({ code: codeFor(setup.body.secret) }).expect(200);
+    expect(en.body.recoveryCodes).toHaveLength(8);
+    // Sign-in now needs a second step; the password alone signs nothing in.
+    const step1 = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'twostep@example.com', password: 'twostep password 123' }).expect(200);
+    expect(step1.body).toMatchObject({ mfaRequired: true });
+    expect(step1.body.token).toBeUndefined();
+    await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: step1.body.challenge, code: '123456' }).expect(401);
+    // The code used to enable is already spent (replay protection), so use the next step.
+    const ok = await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: step1.body.challenge, code: codeFor(setup.body.secret, 1) }).expect(200);
+    expect(ok.body.token).toBeTruthy();
+    await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: step1.body.challenge, code: codeFor(setup.body.secret, 1) }).expect(400); // challenge used
+    // Recovery code works once.
+    const s2 = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'twostep@example.com', password: 'twostep password 123' }).expect(200);
+    await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: s2.body.challenge, code: en.body.recoveryCodes[0] }).expect(200);
+    const s3 = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'twostep@example.com', password: 'twostep password 123' }).expect(200);
+    await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: s3.body.challenge, code: en.body.recoveryCodes[0] }).expect(401);
+    // Five wrong tries burn the challenge.
+    for (let i = 0; i < 4; i++) await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: s3.body.challenge, code: '000001' }).expect(401);
+    await request(app).post('/api/v1/auth/login/mfa').set(H).send({ challenge: s3.body.challenge, code: codeFor(setup.body.secret) }).expect(400);
+    // Disable needs password and a fresh code.
+    await request(app).post('/api/v1/me/mfa/disable').set(H).set(auth(ok.body.token)).send({ password: 'wrong password', code: codeFor(setup.body.secret, 1) }).expect(400);
+    await pool.query('UPDATE users SET mfa_last_step=NULL WHERE id=$1', [p.body.user.id]);
+    await request(app).post('/api/v1/me/mfa/disable').set(H).set(auth(ok.body.token)).send({ password: 'twostep password 123', code: codeFor(setup.body.secret) }).expect(204);
+    const plain = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'twostep@example.com', password: 'twostep password 123' }).expect(200);
+    expect(plain.body.token).toBeTruthy();
+  });
+
+  it('ADM-007: when required, staff need two-step sign-in before any admin endpoint', async () => {
+    const adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+    config.requireStaffMfa = true;
+    try {
+      const r = await request(app).get('/api/v1/admin/overview').set(auth(adminToken)).expect(403);
+      expect(r.body.error.code).toBe('mfa_required');
+      const setup = await request(app).post('/api/v1/me/mfa/setup').set(H).set(auth(adminToken)).expect(200);
+      await request(app).post('/api/v1/me/mfa/enable').set(H).set(auth(adminToken)).send({ code: codeFor(setup.body.secret) }).expect(200);
+      await request(app).get('/api/v1/admin/overview').set(auth(adminToken)).expect(200);
+    } finally {
+      config.requireStaffMfa = false;
+      await pool.query("UPDATE users SET mfa_secret=NULL, mfa_enabled_at=NULL, mfa_last_step=NULL WHERE email='boss@example.com'");
+    }
+  });
+
+  it('SEC-013: consent defaults to off, choices are recorded with the policy version and exported', async () => {
+    const g = await guest(app);
+    expect((await request(app).get('/api/v1/me/consent').set(auth(g.token)).expect(200)).body).toMatchObject({ analytics: false, marketing: false, decidedAt: null });
+    await request(app).put('/api/v1/me/consent').set(H).set(auth(g.token)).send({ analytics: true }).expect(400);
+    await request(app).put('/api/v1/me/consent').set(H).set(auth(g.token)).send({ analytics: true, marketing: false }).expect(200);
+    await request(app).put('/api/v1/me/consent').set(H).set(auth(g.token)).send({ analytics: false, marketing: false }).expect(200);
+    const c = await request(app).get('/api/v1/me/consent').set(auth(g.token)).expect(200);
+    expect(c.body).toMatchObject({ analytics: false, current: true });
+    const ex = await request(app).get('/api/v1/me/export').set(auth(g.token)).expect(200);
+    expect(ex.body.consent.map((x: { analytics: boolean }) => x.analytics)).toEqual([true, false]);
+  });
+
+  it('SEC-014: security reports are accepted from anyone and readable only by admins', async () => {
+    await request(app).post('/api/v1/security-reports').set(H).send({ summary: 'x', details: 'short' }).expect(400);
+    const r = await request(app).post('/api/v1/security-reports').set(H).send({ summary: 'XSS in search', details: 'Steps to reproduce: open /search?q=... and observe the alert box.', contact: 'researcher at example dot com' }).expect(201);
+    expect(r.body.id).toBeTruthy();
+    const g = await guest(app);
+    await request(app).get('/api/v1/admin/security-reports').set(auth(g.token)).expect(401);
+    const adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+    const list = await request(app).get('/api/v1/admin/security-reports').set(auth(adminToken)).expect(200);
+    expect(list.body.items[0]).toMatchObject({ summary: 'XSS in search', status: 'new' });
   });
 });

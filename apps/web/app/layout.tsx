@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
+import { headers } from 'next/headers';
 import './globals.css';
 import { BRAND, SITE_URL } from '@/lib/config';
 import { SearchBox } from '@/components/SearchBox';
@@ -25,11 +26,12 @@ export const viewport: Viewport = {
 // Applies saved preferences before first paint to avoid a flash of the wrong theme.
 const prefsScript = `try{var p=JSON.parse(localStorage.getItem('h5prefs')||'{}');var d=document.documentElement;if(p.theme&&p.theme!=='system')d.dataset.theme=p.theme;if(p.lite)d.dataset.lite='on';if(p.reducedMotion)d.dataset.motion='reduced';if(p.largeText)d.dataset.text='large';}catch(e){}`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const nonce = (await headers()).get('x-nonce') ?? undefined; // SEC-011: also makes every page render per request
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: prefsScript }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: prefsScript }} />
       </head>
       <body>
         <a className="skip" href="#main">Skip to content</a>
@@ -56,6 +58,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link href="/terms">Terms</Link>
                 <Link href="/cookies">Cookies</Link>
                 <Link href="/copyright">Copyright &amp; reporting</Link>
+                <Link href="/privacy-choices">Privacy choices</Link>
+                <Link href="/security">Security</Link>
                 <Link href="/developers">For developers</Link>
                 <Link href="/roadmap">Roadmap</Link>
                 <Link href="/status">Service status</Link>

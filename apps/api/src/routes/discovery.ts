@@ -94,6 +94,17 @@ export function discoveryRoutes(db: pg.Pool) {
     res.status(204).end();
   });
 
+  /** Responsible disclosure (SEC-014): anyone can report a security problem; only admins can read reports. */
+  r.post('/security-reports', rateLimit('security-report', 5, 60 * 60_000), async (req, res) => {
+    const body = parse(z.object({ summary: z.string().trim().min(5).max(200), details: z.string().trim().min(20).max(10_000), contact: z.string().trim().max(200).optional() }), req.body);
+    const out = await db.query<{ id: string }>('INSERT INTO security_reports(summary,details,contact) VALUES ($1,$2,$3) RETURNING id', [body.summary, body.details, body.contact || null]);
+    res.status(201).json({ id: out.rows[0]!.id, message: 'Thank you. We read every report and will reply if you left a way to contact you.' });
+  });
+  r.get('/admin/security-reports', async (req, res) => {
+    requireRole(req, 'admin');
+    res.json({ items: (await db.query('SELECT * FROM security_reports ORDER BY id DESC LIMIT 100')).rows });
+  });
+
   /* ---------- Admin: collections, banners, update notes, media (audited, reason required) ---------- */
   r.get('/admin/collections', async (req, res) => {
     staff(req);

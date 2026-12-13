@@ -7,10 +7,14 @@ import { badRequest, notFound, parse, rateLimit } from '../http';
 import { verifyPassword } from '../security';
 import { levelForXp } from '../services/rewards';
 import { rewardRules } from '../services/settings';
+import { newSecret, base32Encode, otpauthUri, sealSecret, openSecret, verifyTotp, recoveryCodes, sha256 } from '../services/totp';
 import { claimQuest, featuredAchievement, notificationPrefsSchema, prefsFor, questsFor, referralCodeFor, streakFor } from '../services/engagement';
 import { GAME_COLUMNS, toCard } from './games';
 
 const slugParam = z.string().regex(/^[a-z0-9-]{2,60}$/);
+export const AVATARS = ['star', 'rocket', 'cat', 'fox', 'owl', 'panda', 'robot', 'ghost', 'flower', 'planet', 'dragon', 'whale'] as const;
+export const CONSENT_POLICY_VERSION = '2026-12-13';
+export const LOCALES = ['en'] as const; // more languages arrive with localisation (Phase 7)
 
 export function meRoutes(db: pg.Pool) {
   const r = Router();
@@ -24,7 +28,7 @@ export function meRoutes(db: pg.Pool) {
   r.get('/me/profile', async (req, res) => {
     const u = requireUser(req);
     const [user, ach, stats] = await Promise.all([
-      db.query('SELECT id, kind, username, display_name, xp, created_at, locale, country FROM users WHERE id=$1', [u.id]),
+      db.query('SELECT id, kind, username, display_name, avatar, xp, created_at, locale, country FROM users WHERE id=$1', [u.id]),
       db.query(`SELECT a.id, a.name, a.description, a.xp, ua.unlocked_at, g.slug AS game_slug FROM user_achievements ua JOIN achievements a ON a.id=ua.achievement_id LEFT JOIN games g ON g.id=a.game_id WHERE ua.user_id=$1 ORDER BY ua.unlocked_at DESC`, [u.id]),
       db.query(`SELECT g.slug, g.title, count(*)::int AS plays, max(s.score) FILTER (WHERE NOT s.assisted)::int AS best, sum(s.duration_ms)::bigint AS total_ms
                 FROM game_sessions s JOIN games g ON g.id=s.game_id LEFT JOIN game_resets gr ON gr.user_id=s.user_id AND gr.game_id=s.game_id
@@ -32,7 +36,7 @@ export function meRoutes(db: pg.Pool) {
     ]);
     const row = user.rows[0]!;
     res.json({
-      user: { id: row.id, kind: row.kind, username: row.username, displayName: row.display_name, createdAt: row.created_at, locale: row.locale },
+      user: { id: row.id, kind: row.kind, username: row.username, displayName: row.display_name, avatar: row.avatar, createdAt: row.created_at, locale: row.locale },
       xp: row.xp, ...levelForXp(row.xp),
       achievements: ach.rows,
       stats: stats.rows.map((s) => ({ slug: s.slug, title: s.title, plays: s.plays, best: s.best, totalMinutes: Math.round(Number(s.total_ms ?? 0) / 60000) })),
@@ -132,7 +136,8 @@ export function meRoutes(db: pg.Pool) {
     const q = (sql: string) => db.query(sql, [u.id]).then((r) => r.rows);
     const data = {
       exportedAt: new Date().toISOString(),
-      user: (await q('SELECT id, kind, email, username, display_name, xp, locale, country, created_at FROM users WHERE id=$1'))[0],
+      user: (await q('SELECT id, kind, email, email_verified_at, username, display_name, avatar, xp, locale, country, age_band, show_on_leaderboards, (mfa_enabled_at IS NOT NULL) AS mfa_enabled, created_at FROM users WHERE id=$1'))[0],
+      consent: await q('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
       favourites: await q('SELECT g.slug, f.created_at FROM favourites f JOIN games g ON g.id=f.game_id WHERE f.user_id=$1'),
       sessions: await q('SELECT g.slug, s.mode, s.status, s.score, s.integrity, s.assisted, s.started_at, s.finished_at FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
       achievements: await q('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id=$1'),
@@ -156,10 +161,10 @@ export function meRoutes(db: pg.Pool) {
     const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'password_resets', 'notifications', 'notification_prefs']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
-      await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
+      await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);
     });
     res.clearCookie(SESSION_COOKIE, { path: '/' });
@@ -233,6 +238,89 @@ export function meRoutes(db: pg.Pool) {
     const stats = await db.query('SELECT count(*)::int AS joined, count(rewarded_at)::int AS rewarded FROM referrals WHERE referrer_id=$1', [u.id]);
     res.json({ code, path: `/register?ref=${code}`, joined: stats.rows[0].joined, rewarded: stats.rows[0].rewarded,
       rules: { xp: rewardRules.referralXp, gamesNeeded: rewardRules.referralGamesNeeded, monthlyCap: rewardRules.referralMonthlyCap } });
+  });
+
+  /**
+   * Privacy choices (SEC-013). Strictly necessary storage is always on; analytics and marketing are off until chosen.
+   * Signed-in and guest choices are recorded (append-only) with the policy version, so we can show what was agreed and when.
+   */
+  r.get('/me/consent', async (req, res) => {
+    const u = requireUser(req);
+    const row = (await db.query('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [u.id])).rows[0];
+    res.json(row ? { analytics: row.analytics, marketing: row.marketing, policyVersion: row.policy_version, decidedAt: row.created_at, current: row.policy_version === CONSENT_POLICY_VERSION }
+      : { analytics: false, marketing: false, policyVersion: null, decidedAt: null, current: false });
+  });
+  r.put('/me/consent', rateLimit('consent', 20, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const body = parse(z.object({ analytics: z.boolean(), marketing: z.boolean() }), req.body);
+    await db.query('INSERT INTO consent_records(user_id,analytics,marketing,policy_version) VALUES ($1,$2,$3,$4)', [u.id, body.analytics, body.marketing, CONSENT_POLICY_VERSION]);
+    res.json({ ...body, policyVersion: CONSENT_POLICY_VERSION });
+  });
+
+  /** Profile settings (USR-014): built-in avatars only (no uploads to moderate), country, language and leaderboard privacy. */
+  r.get('/me/settings', async (req, res) => {
+    const u = requirePlayer(req);
+    const row = (await db.query('SELECT display_name, avatar, country, locale, show_on_leaderboards, age_band, email, email_verified_at, mfa_enabled_at FROM users WHERE id=$1', [u.id])).rows[0];
+    res.json({ displayName: row.display_name, avatar: row.avatar, country: row.country, locale: row.locale, showOnLeaderboards: row.show_on_leaderboards, ageBand: row.age_band,
+      email: row.email, emailVerified: !!row.email_verified_at, mfaEnabled: !!row.mfa_enabled_at, avatars: AVATARS, locales: LOCALES });
+  });
+
+  r.patch('/me/settings', rateLimit('settings', 30, 60_000), async (req, res) => {
+    const u = requirePlayer(req);
+    const body = parse(z.object({
+      displayName: z.string().trim().min(1).max(40).optional(),
+      avatar: z.enum(AVATARS).optional(),
+      country: z.string().regex(/^[A-Z]{2}$/).nullable().optional(),
+      locale: z.enum(LOCALES).optional(),
+      showOnLeaderboards: z.boolean().optional(),
+    }), req.body);
+    const cols: Record<string, string> = { displayName: 'display_name', avatar: 'avatar', country: 'country', locale: 'locale', showOnLeaderboards: 'show_on_leaderboards' };
+    for (const [k, v] of Object.entries(body)) if (v !== undefined) await db.query(`UPDATE users SET ${cols[k]}=$2 WHERE id=$1`, [u.id, v]);
+    res.status(204).end();
+  });
+
+  /** Two-step sign-in (USR-013). Setup returns a secret for the authenticator app; it is only active after a correct code. */
+  r.post('/me/mfa/setup', rateLimit('mfa', 10, 60_000), async (req, res) => {
+    const u = requirePlayer(req);
+    const row = (await db.query('SELECT email, mfa_enabled_at FROM users WHERE id=$1', [u.id])).rows[0];
+    if (row.mfa_enabled_at) throw badRequest('Two-step sign-in is already on');
+    const secret = newSecret();
+    await db.query('UPDATE users SET mfa_secret=$2, mfa_last_step=NULL WHERE id=$1', [u.id, sealSecret(secret)]);
+    const b32 = base32Encode(secret);
+    res.json({ secret: b32, otpauthUri: otpauthUri(b32, row.email ?? u.username ?? 'player') });
+  });
+
+  r.post('/me/mfa/enable', rateLimit('mfa', 10, 60_000), async (req, res) => {
+    const u = requirePlayer(req);
+    const { code } = parse(z.object({ code: z.string().regex(/^\d{6}$/) }), req.body);
+    const codes = await withTx(db, async (tx) => {
+      const row = (await tx.query('SELECT mfa_secret, mfa_enabled_at FROM users WHERE id=$1 FOR UPDATE', [u.id])).rows[0];
+      if (!row.mfa_secret || row.mfa_enabled_at) throw badRequest('Start setup first');
+      const step = verifyTotp(openSecret(row.mfa_secret), code, null);
+      if (step === null) throw badRequest('That code is not right. Check the time on your device and try again.');
+      await tx.query('UPDATE users SET mfa_enabled_at=now(), mfa_last_step=$2 WHERE id=$1', [u.id, step]);
+      await tx.query('DELETE FROM mfa_recovery_codes WHERE user_id=$1', [u.id]);
+      const list = recoveryCodes();
+      for (const c of list) await tx.query('INSERT INTO mfa_recovery_codes(user_id,code_hash) VALUES ($1,$2)', [u.id, sha256(c)]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'mfa.enable',$2)", [u.id, `user:${u.id}`]);
+      return list;
+    });
+    res.json({ enabled: true, recoveryCodes: codes });
+  });
+
+  r.post('/me/mfa/disable', rateLimit('mfa', 10, 60_000), async (req, res) => {
+    const u = requirePlayer(req);
+    const body = parse(z.object({ password: z.string().min(1).max(200), code: z.string().regex(/^\d{6}$/) }), req.body);
+    await withTx(db, async (tx) => {
+      const row = (await tx.query('SELECT password_hash, mfa_secret, mfa_last_step, mfa_enabled_at FROM users WHERE id=$1 FOR UPDATE', [u.id])).rows[0];
+      if (!row.mfa_enabled_at) throw badRequest('Two-step sign-in is not on');
+      if (!(await verifyPassword(body.password, row.password_hash))) throw badRequest('Password is incorrect');
+      if (verifyTotp(openSecret(row.mfa_secret), body.code, row.mfa_last_step === null ? null : Number(row.mfa_last_step)) === null) throw badRequest('That code is not right');
+      await tx.query('UPDATE users SET mfa_secret=NULL, mfa_enabled_at=NULL, mfa_last_step=NULL WHERE id=$1', [u.id]);
+      await tx.query('DELETE FROM mfa_recovery_codes WHERE user_id=$1', [u.id]);
+      await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'mfa.disable',$2)", [u.id, `user:${u.id}`]);
+    });
+    res.status(204).end();
   });
 
   r.post('/games/:slug/reports', rateLimit('report', 10, 60_000), async (req, res) => {

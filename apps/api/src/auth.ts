@@ -2,11 +2,11 @@ import type { NextFunction, Request, Response } from 'express';
 import type pg from 'pg';
 import { config } from './config';
 import { signToken, verifyToken } from './security';
-import { forbidden, unauthorized } from './http';
+import { ApiError, forbidden, unauthorized } from './http';
 
 export const SESSION_COOKIE = 'h5_session';
 
-export interface AuthUser { id: string; kind: 'guest' | 'player'; role: 'player' | 'editor' | 'admin'; sessionId: string; username: string | null; displayName: string | null }
+export interface AuthUser { id: string; kind: 'guest' | 'player'; role: 'player' | 'editor' | 'admin'; sessionId: string; username: string | null; displayName: string | null; mfa?: boolean }
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -40,10 +40,10 @@ export function loadUser(db: pg.Pool) {
       const p = verifyToken(readToken(req));
       if (p) {
         const r = await db.query(
-          `SELECT u.id, u.kind, u.role, u.username, u.display_name FROM user_sessions s JOIN users u ON u.id = s.user_id
+          `SELECT u.id, u.kind, u.role, u.username, u.display_name, u.mfa_enabled_at IS NOT NULL AS mfa FROM user_sessions s JOIN users u ON u.id = s.user_id
            WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.deleted_at IS NULL`, [p.sid, p.uid]);
         const u = r.rows[0];
-        if (u) req.user = { id: u.id, kind: u.kind, role: u.role, sessionId: p.sid, username: u.username, displayName: u.display_name };
+        if (u) req.user = { id: u.id, kind: u.kind, role: u.role, sessionId: p.sid, username: u.username, displayName: u.display_name, mfa: u.mfa };
       }
       next();
     } catch (e) {
@@ -66,6 +66,7 @@ export function requirePlayer(req: Request): AuthUser {
 export function requireRole(req: Request, ...roles: AuthUser['role'][]): AuthUser {
   const u = requirePlayer(req);
   if (!roles.includes(u.role)) throw forbidden();
+  if (config.requireStaffMfa && !u.mfa) throw new ApiError(403, 'mfa_required', 'Turn on two-step sign-in in your profile before using staff tools.');
   return u;
 }
 

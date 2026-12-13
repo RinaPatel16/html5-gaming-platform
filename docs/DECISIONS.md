@@ -55,3 +55,10 @@ Decision:
 - In-app inbox and opt-in email digest ship in Phase 3. **Web push** needs an HTTPS origin and VAPID keys, which only exist once hosting is decided (ADR-011 keeps us on localhost), so it is tracked as new **OPS-010** (Phase 6).
 - Quiet hours are in UTC until per-player time zones ship with localisation.
 Nothing is dropped; both new rows stay in the register.
+
+## ADR-014 Accounts and safety choices (2026-12-13)
+- **Age gate (USR-017):** we ask only the year of birth, assume the younger possible age, and store an age band, not the year. Under-13s get a friendly "keep playing as a guest" screen; the answer is remembered for a day so it can't simply be retried. 13–15 accounts are hidden on public boards by default. Parental-consent accounts for under-13s are not offered (they would need verified parental consent; revisit with legal review SEC-012).
+- **Email confirmation (USR-023):** reset links still go to unconfirmed addresses because receiving the link proves control of the inbox, and completing a reset confirms the address. Digest emails only go to confirmed addresses.
+- **Two-step sign-in (USR-013/ADM-007):** TOTP built on Node crypto (no new dependency), secrets encrypted with a key derived from TOKEN_SECRET. Rotating TOKEN_SECRET therefore requires staff to re-enrol; noted in the ops runbook. Staff MFA is enforced when REQUIRE_STAFF_MFA=1 and by default in production; local development leaves it off so the dev admin keeps working.
+- **Nonce CSP (SEC-011):** a nonce needs per-request rendering, so every page is now rendered on request instead of ISR. API responses are still cached by fetch; page performance is measured under PRF-002.
+- **Security contact (SEC-014):** security.txt points to the on-site form rather than publishing the owner's personal email.
