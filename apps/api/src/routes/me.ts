@@ -180,7 +180,7 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     if (u.kind !== 'guest') throw badRequest('Only guest progress can be reset here');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_ratings', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_ratings', 'analytics_events', 'experiment_assignments', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
     });
     res.status(204).end();
@@ -213,6 +213,8 @@ export function meRoutes(db: pg.Pool) {
       exportedAt: new Date().toISOString(),
       user: (await q('SELECT id, kind, email, email_verified_at, username, display_name, avatar, xp, locale, country, age_band, show_on_leaderboards, (mfa_enabled_at IS NOT NULL) AS mfa_enabled, created_at FROM users WHERE id=$1'))[0],
       consent: await q('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
+      analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
+      experiments: await q('SELECT experiment_key, variant, assigned_at FROM experiment_assignments WHERE user_id=$1'),
       favourites: await q('SELECT g.slug, f.created_at FROM favourites f JOIN games g ON g.id=f.game_id WHERE f.user_id=$1'),
       sessions: await q('SELECT g.slug, s.mode, s.status, s.score, s.integrity, s.assisted, s.started_at, s.finished_at FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
       achievements: await q('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id=$1'),
@@ -236,7 +238,7 @@ export function meRoutes(db: pg.Pool) {
     const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records', 'analytics_events', 'experiment_assignments']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
@@ -329,7 +331,9 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     const body = parse(z.object({ analytics: z.boolean(), marketing: z.boolean() }), req.body);
     await db.query('INSERT INTO consent_records(user_id,analytics,marketing,policy_version) VALUES ($1,$2,$3,$4)', [u.id, body.analytics, body.marketing, CONSENT_POLICY_VERSION]);
-    res.json({ ...body, policyVersion: CONSENT_POLICY_VERSION });
+    // Withdrawing analytics consent also erases the analytics events already collected (ANA-001).
+    const erased = body.analytics ? 0 : (await db.query('DELETE FROM analytics_events WHERE user_id=$1', [u.id])).rowCount ?? 0;
+    res.json({ ...body, policyVersion: CONSENT_POLICY_VERSION, erasedEvents: erased });
   });
 
   /** Profile settings (USR-014): built-in avatars only (no uploads to moderate), country, language and leaderboard privacy. */

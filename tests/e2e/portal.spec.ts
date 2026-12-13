@@ -715,3 +715,39 @@ test('the vault page only returns to the portal', async ({ page }) => {
   await page.goto('http://localhost:4100/vault.html?add=glowworm&return=' + encodeURIComponent('https://evil.example/steal'));
   await expect(page).toHaveURL(/localhost:3000\/offline/);
 });
+
+test('analytics: nothing is sent without consent; after opting in, events and game loads reach the admin dashboard', async ({ page }) => {
+  const sent: string[] = [];
+  page.on('request', (r) => { if (r.url().endsWith('/api/v1/events')) sent.push(r.postData() ?? ''); });
+  await page.goto('/games');
+  await page.goto('/game/glowworm');
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  await expect(page.frameLocator('iframe[title$="game"]').getByRole('button', { name: 'Play' })).toBeVisible();
+  await page.waitForTimeout(4500);
+  expect(sent).toEqual([]);
+  await page.goto('/privacy-choices');
+  await page.getByLabel(/Help us improve/).check();
+  await expect(page.getByRole('status')).toHaveText('Your choices are saved.');
+  const posted = page.waitForRequest((r) => r.url().endsWith('/api/v1/events'), { timeout: 15_000 });
+  await page.goto('/games');
+  await page.goto('/collections');
+  const body = JSON.parse((await posted).postData()!);
+  expect(body.events.map((e: { name: string }) => e.name)).toContain('page_view');
+  expect(JSON.stringify(body)).not.toMatch(/@|email/);
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Game load success/ })).toContainText(/\d+(\.\d)?% of \d+ loads/);
+  await page.getByLabel('Reason for experiment changes').fill('e2e experiment');
+  const key = `e2e-${Date.now().toString(36)}`;
+  await page.getByLabel('Key', { exact: true }).fill(key);
+  await page.getByLabel('What changes').fill('Test variant');
+  await page.getByRole('button', { name: 'Create experiment' }).click();
+  await expect(page.getByText('New experiment: done.')).toBeVisible();
+  await expect(page.getByRole('cell', { name: new RegExp(key) })).toBeVisible();
+});

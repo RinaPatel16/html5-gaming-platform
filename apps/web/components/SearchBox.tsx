@@ -1,4 +1,5 @@
 'use client';
+import { track } from '@/lib/analytics';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client-api';
@@ -28,6 +29,7 @@ export function SearchBox() {
     timer.current = window.setTimeout(async () => {
       try {
         const s = await api<Suggest>(`/search/suggest?q=${encodeURIComponent(q.trim())}`);
+        track('search', { results: s.games.length + s.categories.length + s.tags.length, length: Math.min(80, q.trim().length) }); // never the search text
         setOptions([
           ...s.games.map((g) => ({ label: g.title, href: `/game/${g.slug}`, group: 'Games' })),
           ...s.categories.map((c) => ({ label: c.name, href: `/category/${c.slug}`, group: 'Categories' })),

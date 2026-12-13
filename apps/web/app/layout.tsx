@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { ServiceWorker } from '@/components/ServiceWorker';
+import { PageViews } from '@/components/PageViews';
 import { headers } from 'next/headers';
 import './globals.css';
 import { BRAND, SITE_URL } from '@/lib/config';
@@ -37,6 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <a className="skip" href="#main">Skip to content</a>
         <ServiceWorker />
+        <PageViews />
         <header className="header">
           <Link href="/" className="logo" aria-label={`${BRAND} home`}>
             <span className="logo-mark" aria-hidden>◎</span>

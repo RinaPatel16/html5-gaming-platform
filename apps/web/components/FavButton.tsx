@@ -1,4 +1,5 @@
 'use client';
+import { track } from '@/lib/analytics';
 import { useEffect, useState } from 'react';
 import { api, ensureUser, getMe } from '@/lib/client-api';
 
@@ -21,6 +22,7 @@ export function FavButton({ slug, title, inline = false }: { slug: string; title
       const s = await loadFavs();
       if (fav) s.delete(slug); else s.add(slug);
       setFav(!fav);
+      track('favourite', { game: slug, on: !fav });
     } finally { setBusy(false); }
   }
   const label = fav ? `Remove ${title} from favourites` : `Add ${title} to favourites`;

@@ -1570,6 +1570,97 @@ describe('phase 3 new originals (STU-007)', () => {
   });
 });
 
+describe('analytics and experiments', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken = '';
+  beforeAll(async () => { adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token; });
+  const ev = (name: string, props: object, id = crypto.randomUUID(), at = new Date().toISOString()) => ({ id, name, props, at, path: '/games' });
+
+  it('ANA-001: events need consent, are validated against the taxonomy, de-duplicated, erased on withdrawal and purged after retention', async () => {
+    const g = await guest(app);
+    const send = (events: object[]) => request(app).post('/api/v1/events').set(H).set(auth(g.token)).send({ events }).expect(202);
+    expect((await send([ev('page_view', { section: 'games' })])).body).toMatchObject({ stored: 0, consent: false });
+    await request(app).put('/api/v1/me/consent').set(H).set(auth(g.token)).send({ analytics: true, marketing: false }).expect(200);
+    const dup = crypto.randomUUID();
+    const r = await send([ev('page_view', { section: 'games' }, dup), ev('page_view', { section: 'games' }, dup), ev('game_open', { game: 'glowworm' }),
+      ev('search', { query: 'my email is x@y.z' }), ev('page_view', { section: 'games' }, crypto.randomUUID(), '2020-01-01T00:00:00Z')]);
+    expect(r.body).toMatchObject({ stored: 2, duplicate: 1, dropped: 2, consent: true });
+    await request(app).post('/api/v1/events').set(H).set(auth(g.token)).send({ events: [{ ...ev('page_view', { section: 'games' }), name: 'mouse_move' }] }).expect(400);
+    await request(app).post('/api/v1/events').set(H).set(auth(g.token)).send({ events: [{ ...ev('page_view', { section: 'games' }), path: '/search?q=secret' }] }).expect(400);
+    expect((await request(app).get('/api/v1/me/export').set(auth(g.token)).expect(200)).body.analyticsEvents).toHaveLength(2);
+    // Retention: anything older than the limit is purged.
+    const { purgeExpired } = await import('../src/services/analytics');
+    await pool.query("UPDATE analytics_events SET occurred_at = now() - interval '400 days' WHERE user_id=$1 AND name='game_open'", [g.id]);
+    expect(await purgeExpired(pool)).toBeGreaterThanOrEqual(1);
+    expect((await pool.query('SELECT count(*)::int AS n FROM analytics_events WHERE user_id=$1', [g.id])).rows[0].n).toBe(1);
+    const off = await request(app).put('/api/v1/me/consent').set(H).set(auth(g.token)).send({ analytics: false, marketing: false }).expect(200);
+    expect(off.body.erasedEvents).toBe(1);
+    expect((await pool.query('SELECT count(*)::int AS n FROM analytics_events WHERE user_id=$1', [g.id])).rows[0].n).toBe(0);
+  });
+
+  it('ANA-002: the dashboard reports active players, load success, conversion, finish rate and retention from real data', async () => {
+    const g = await guest(app);
+    await request(app).post('/api/v1/telemetry/load').set(H).send({ game: 'glowworm', ok: true, ms: 420 }).expect(204);
+    await request(app).post('/api/v1/telemetry/load').set(H).send({ game: 'glowworm', ok: false, ms: 15000 }).expect(204);
+    await request(app).post('/api/v1/telemetry/load').set(H).send({ game: 'nope!', ok: true, ms: 1 }).expect(400);
+    await playVerifiedGlowworm(g.token);
+    await request(app).get('/api/v1/admin/analytics').set(auth(g.token)).expect(401);
+    const d = await request(app).get('/api/v1/admin/analytics?days=7').set(auth(adminToken)).expect(200);
+    expect(d.body.active.dau).toBeGreaterThanOrEqual(1);
+    expect(d.body.active.mau).toBeGreaterThanOrEqual(d.body.active.wau);
+    expect(d.body.loadSuccess).toBeGreaterThan(0);
+    expect(d.body.loadSuccess).toBeLessThan(100);
+    expect(d.body.daily).toHaveLength(7);
+    expect(d.body.daily[0].started).toBeGreaterThanOrEqual(1);
+    const gw = d.body.loadsByGame.find((x: { game: string }) => x.game === 'glowworm');
+    expect(gw).toMatchObject({ ok: expect.any(Number), failed: expect.any(Number) });
+    expect(gw.failed).toBeGreaterThanOrEqual(1);
+    expect(d.body.retention).toHaveProperty('d1');
+    // Day-1 retention counts a player who came back the next day.
+    const r = await guest(app);
+    await pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,started_at) SELECT $1, id, 'ranked', 1, now() - interval '3 days' FROM games WHERE slug='glowworm'`, [r.id]);
+    await pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,started_at) SELECT $1, id, 'ranked', 1, now() - interval '2 days' FROM games WHERE slug='glowworm'`, [r.id]);
+    const d2 = await request(app).get('/api/v1/admin/analytics?days=7').set(auth(adminToken)).expect(200);
+    expect(d2.body.retention.d1Eligible).toBeGreaterThanOrEqual(1);
+    expect(d2.body.retention.d1).toBeGreaterThan(0);
+  });
+
+  it('ANA-003: experiments assign stable variants, are audited, and stop themselves when the guardrail is breached', async () => {
+    const body = { key: 'e2e-start-button', description: 'Bigger start button', variants: [{ key: 'control', weight: 50 }, { key: 'big', weight: 50 }], guardrail: { metric: 'finish_rate', maxDrop: 0.2, minSample: 10 }, reason: 'test' };
+    await request(app).post('/api/v1/admin/experiments').set(H).set(auth(adminToken)).send({ ...body, variants: [{ key: 'big', weight: 50 }, { key: 'control', weight: 50 }] }).expect(400);
+    await request(app).post('/api/v1/admin/experiments').set(H).set(auth(adminToken)).send(body).expect(201);
+    await request(app).post('/api/v1/admin/experiments').set(H).set(auth(adminToken)).send(body).expect(409);
+    const g = await guest(app);
+    expect((await request(app).get('/api/v1/experiments/e2e-start-button').set(auth(g.token)).expect(200)).body).toMatchObject({ variant: 'control', running: false });
+    await request(app).post('/api/v1/admin/experiments/e2e-start-button/start').set(H).set(auth(adminToken)).send({ reason: 'go live' }).expect(200);
+    const players = await Promise.all(Array.from({ length: 40 }, () => guest(app)));
+    const assigned: Record<string, string[]> = { control: [], big: [] };
+    for (const p of players) {
+      const a = (await request(app).get('/api/v1/experiments/e2e-start-button').set(auth(p.token)).expect(200)).body.variant as string;
+      const again = (await request(app).get('/api/v1/experiments/e2e-start-button').set(auth(p.token)).expect(200)).body.variant;
+      expect(again).toBe(a);
+      assigned[a]!.push(p.id);
+    }
+    expect(assigned.control!.length).toBeGreaterThan(5);
+    expect(assigned.big!.length).toBeGreaterThan(5);
+    // Control finishes everything; the new variant abandons most runs.
+    const runs = async (ids: string[], finishShare: number) => {
+      for (const [i, id] of ids.entries()) for (let k = 0; k < 2; k++) {
+        await pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,status,finished_at,score,integrity) SELECT $1, id, 'ranked', 1, $2, now(), 1, 'verified' FROM games WHERE slug='glowworm'`, [id, i / ids.length < finishShare ? 'finished' : 'started']);
+      }
+    };
+    await runs(assigned.control!, 1);
+    await runs(assigned.big!, 0.3);
+    const res = await request(app).get('/api/v1/admin/experiments/e2e-start-button/results').set(auth(adminToken)).expect(200);
+    expect(res.body.status).toBe('stopped');
+    expect(res.body.breaches).toEqual(['big']);
+    expect(res.body.stopReason).toMatch(/Guardrail breached/);
+    expect((await request(app).get('/api/v1/experiments/e2e-start-button').set(auth(players[0]!.token)).expect(200)).body).toMatchObject({ variant: 'control', running: false });
+    const audit = await pool.query("SELECT action FROM audit_logs WHERE target='experiment:e2e-start-button' ORDER BY created_at");
+    expect(audit.rows.map((x) => x.action)).toEqual(['experiment.create', 'experiment.start', 'experiment.guardrail_stop']);
+  });
+});
+
 describe('documentation deliverables', () => {
   const doc = (p: string) => readFileSync(new URL(`../../../docs/${p}`, import.meta.url), 'utf8');
   it('STU-012: every original has a design document section, and there is an IP roadmap', async () => {

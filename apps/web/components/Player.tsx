@@ -10,6 +10,7 @@ import type { GameMessage, PayloadMap, PlayMode } from '@h5/sdk/protocol';
 import { api, ensureUser, refreshMe } from '@/lib/client-api';
 import { SITE_URL } from '@/lib/config';
 import { readPrefs, readControls, ControlsPanel } from './PrefsMenu';
+import { reportLoad, track } from '@/lib/analytics';
 
 type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
 interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean }; featuredBonus?: number; variant?: string; hintPenalty?: number }
@@ -43,6 +44,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   const [log, setLog] = useState<InspectorEntry[]>([]);
   const [inspector, setInspector] = useState(false);
   const [declared, setDeclared] = useState<string[] | null>(null);
+  const loadStartRef = useRef(0);
   const [theatre, setTheatre] = useState(false);
   const [showControls, setShowControls] = useState(false);
   const [leaveAsk, setLeaveAsk] = useState(false);
@@ -107,8 +109,11 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
   const onEvent = useCallback(async (msg: GameMessage) => {
     switch (msg.type) {
-      case 'GAME_READY': setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); setPhase('ready'); break;
-      case 'GAME_START': setPhase('playing'); setLiveScore(0); break;
+      case 'GAME_READY':
+        setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); setPhase('ready');
+        if (loadStartRef.current) { reportLoad(slug, true, performance.now() - loadStartRef.current); loadStartRef.current = 0; }
+        break;
+      case 'GAME_START': setPhase('playing'); setLiveScore(0); track('game_start', { game: slug, mode: sessionRef.current?.mode ?? 'ranked' }); break;
       case 'GAME_SAVE': {
         if (!usesSave || saveStateRef.current === 'conflict') break;
         pendingSaveRef.current = { data: (msg.payload as PayloadMap['GAME_SAVE']).data };
@@ -143,6 +148,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         try {
           const v = await api<Verdict>(`/game-sessions/${s.sessionId}/finish`, { method: 'POST', body: { score: p.score, durationMs: p.durationMs, replay: p.replay, assisted: p.assisted } });
           setVerdict(v);
+          track('game_finish', { game: slug, mode: s.mode, counted: v.status === 'finished' });
           refreshMe();
           window.dispatchEvent(new CustomEvent('h5:score', { detail: { slug } }));
         } catch (e) {
@@ -170,7 +176,10 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   // Load timeout with retry (charter §10).
   useEffect(() => {
     if (phase !== 'loading') return;
-    const t = setTimeout(() => { setError('The game is taking too long to load.'); setPhase('error'); }, LOAD_TIMEOUT_MS);
+    const t = setTimeout(() => {
+      if (loadStartRef.current) { reportLoad(slug, false, performance.now() - loadStartRef.current); loadStartRef.current = 0; }
+      setError('The game is taking too long to load.'); setPhase('error');
+    }, LOAD_TIMEOUT_MS);
     return () => clearTimeout(t);
   }, [phase]);
 
@@ -196,6 +205,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
   async function play(m: PlayMode = mode) {
     setError(null); setVerdict(null); setLiveScore(null);
+    if (!loadedRef.current) { loadStartRef.current = performance.now(); track('game_open', { game: slug }); }
     setPhase(loadedRef.current ? 'starting' : 'loading');
     try {
       const s = await startSession(m);

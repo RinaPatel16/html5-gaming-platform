@@ -5,6 +5,7 @@ import type { User } from '@/lib/types';
 import { AdminConfig } from './AdminConfig';
 import { AdminDiscovery } from './AdminDiscovery';
 import { AdminIntegrity } from './AdminIntegrity';
+import { AdminAnalytics } from './AdminAnalytics';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
@@ -56,6 +57,7 @@ export function Admin() {
       </section>
       <AdminConfig isAdmin={me.role === 'admin'} onChange={() => void load()} />
       <AdminDiscovery isAdmin={me.role === 'admin'} />
+      <AdminAnalytics isAdmin={me.role === 'admin'} />
       {games.length > 0 && <AdminIntegrity isAdmin={me.role === 'admin'} games={games.map((g) => ({ slug: g.slug, title: g.title, variants: (g as { variants?: string[] }).variants }))} />}
       <section className="card"><h2>Open reports ({reports.length})</h2>
         {reports.length ? <table className="table"><tbody>{reports.map((r) => (
