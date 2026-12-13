@@ -168,5 +168,117 @@ export function adminToolRoutes(db: pg.Pool) {
     res.json({ key, restoredVersion: body.version });
   });
 
+  // ---- Users and staff (ADM-008) ----
+  const userView = (u: Record<string, unknown>, showEmail: boolean) => ({
+    id: u.id, kind: u.kind, role: u.role, username: u.username, displayName: u.display_name, email: showEmail ? u.email : undefined,
+    xp: u.xp, createdAt: u.created_at, deleted: !!u.deleted_at, mfa: !!u.mfa_enabled_at, emailVerified: !!u.email_verified_at,
+    suspended: !!u.suspended_at && (!u.suspended_until || new Date(u.suspended_until as string) > new Date()),
+    suspendedUntil: u.suspended_until, suspendReason: u.suspend_reason,
+  });
+
+  r.get('/admin/users', async (req, res) => {
+    const actor = staff(req);
+    const q = parse(z.object({ q: z.string().trim().max(80).optional(), role: z.enum(['player', 'editor', 'admin']).optional(), suspended: z.enum(['1']).optional(), limit: z.coerce.number().int().min(1).max(100).default(30) }), req.query);
+    // Editors search by username only; email search is for admins.
+    const byEmail = actor.role === 'admin';
+    const out = await db.query(`SELECT * FROM users WHERE kind='player' AND deleted_at IS NULL
+        AND ($1::text IS NULL OR username ILIKE '%'||$1||'%' OR display_name ILIKE '%'||$1||'%' OR ($4 AND email ILIKE '%'||$1||'%') OR id::text=$1)
+        AND ($2::text IS NULL OR role=$2) AND ($3::boolean IS NULL OR (suspended_at IS NOT NULL AND (suspended_until IS NULL OR suspended_until > now())))
+      ORDER BY created_at DESC LIMIT $5`, [q.q || null, q.role ?? null, q.suspended ? true : null, byEmail, q.limit]);
+    res.json({ items: out.rows.map((u) => userView(u, byEmail)) });
+  });
+
+  r.get('/admin/users/:id', async (req, res) => {
+    const actor = staff(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const u = (await db.query('SELECT * FROM users WHERE id=$1', [id])).rows[0];
+    if (!u) throw notFound('User');
+    const stats = (await db.query(`SELECT
+        (SELECT count(*) FROM game_sessions WHERE user_id=$1)::int AS sessions,
+        (SELECT max(started_at) FROM game_sessions WHERE user_id=$1) AS last_played,
+        (SELECT count(*) FROM game_sessions WHERE user_id=$1 AND status IN ('rejected','removed'))::int AS uncounted,
+        (SELECT count(*) FROM user_sessions WHERE user_id=$1 AND revoked_at IS NULL AND expires_at > now())::int AS active_sessions,
+        (SELECT count(*) FROM support_tickets WHERE user_id=$1)::int AS support_tickets`, [id])).rows[0];
+    const history = await db.query(`SELECT a.action, a.details->>'reason' AS reason, a.created_at, s.username AS actor FROM audit_logs a LEFT JOIN users s ON s.id=a.actor_id
+      WHERE a.target=$1 ORDER BY a.id DESC LIMIT 20`, [`user:${id}`]);
+    res.json({ user: userView(u, actor.role === 'admin'), stats: { sessions: stats.sessions, lastPlayed: stats.last_played, uncounted: stats.uncounted, activeSessions: stats.active_sessions, supportTickets: stats.support_tickets }, history: history.rows });
+  });
+
+  r.post('/admin/users/:id/suspend', async (req, res) => {
+    const actor = staff(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const body = parse(z.object({ days: z.number().int().min(1).max(365).nullable().default(7), reason }), req.body);
+    if (id === actor.id) throw badRequest('You cannot suspend yourself');
+    const out = await withTx(db, async (tx) => {
+      const u = (await tx.query("SELECT role, kind FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", [id])).rows[0];
+      if (!u || u.kind !== 'player') throw notFound('Account');
+      if (u.role !== 'player' && actor.role !== 'admin') throw new ApiError(403, 'forbidden', 'Only an admin can suspend a staff account');
+      const until = (await tx.query<{ until: Date | null }>("UPDATE users SET suspended_at=now(), suspended_until=CASE WHEN $2::int IS NULL THEN NULL ELSE now() + make_interval(days => $2::int) END, suspend_reason=$3 WHERE id=$1 RETURNING suspended_until AS until", [id, body.days, body.reason])).rows[0]!.until;
+      const revoked = await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [id]);
+      await audit(tx, actor.id, 'user.suspend', `user:${id}`, { reason: body.reason, days: body.days, until, sessionsRevoked: revoked.rowCount });
+      return { suspendedUntil: until, sessionsRevoked: revoked.rowCount };
+    });
+    res.json(out);
+  });
+
+  r.post('/admin/users/:id/unsuspend', async (req, res) => {
+    const actor = staff(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const body = parse(z.object({ reason }), req.body);
+    await withTx(db, async (tx) => {
+      const u = await tx.query('UPDATE users SET suspended_at=NULL, suspended_until=NULL, suspend_reason=NULL WHERE id=$1 AND suspended_at IS NOT NULL RETURNING id', [id]);
+      if (!u.rowCount) throw notFound('Suspended account');
+      await audit(tx, actor.id, 'user.unsuspend', `user:${id}`, { reason: body.reason });
+    });
+    res.json({ ok: true });
+  });
+
+  /** Staff roles: admins only. The last admin cannot be removed, so the console can never be locked out. */
+  r.put('/admin/users/:id/role', async (req, res) => {
+    const actor = admin(req);
+    const id = parse(z.string().uuid(), req.params.id);
+    const body = parse(z.object({ role: z.enum(['player', 'editor', 'admin']), reason }), req.body);
+    const out = await withTx(db, async (tx) => {
+      await tx.query("SELECT id FROM users WHERE role='admin' FOR UPDATE");
+      const u = (await tx.query("SELECT role, kind FROM users WHERE id=$1 AND deleted_at IS NULL FOR UPDATE", [id])).rows[0];
+      if (!u || u.kind !== 'player') throw notFound('Account');
+      if (u.role === body.role) return { role: u.role };
+      if (u.role === 'admin') {
+        const admins = (await tx.query("SELECT count(*)::int AS n FROM users WHERE role='admin' AND deleted_at IS NULL")).rows[0].n;
+        if (admins <= 1) throw new ApiError(409, 'last_admin', 'This is the last admin. Make someone else an admin first.');
+      }
+      await tx.query('UPDATE users SET role=$2 WHERE id=$1', [id, body.role]);
+      // A role change signs the person out everywhere so the new permissions apply at once.
+      await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [id]);
+      await audit(tx, actor.id, 'user.role', `user:${id}`, { before: u.role, after: body.role, reason: body.reason });
+      return { role: body.role };
+    });
+    res.json(out);
+  });
+
+  // ---- Health (ADM-008): what an operator checks first ----
+  r.get('/admin/health', async (req, res) => {
+    staff(req);
+    const t0 = Date.now();
+    const h = (await db.query(`SELECT
+        (SELECT max(name) FROM schema_migrations) AS migration,
+        (SELECT count(*) FROM email_outbox WHERE status='failed')::int AS email_failed,
+        (SELECT count(*) FROM email_outbox WHERE status='queued')::int AS email_queued,
+        (SELECT count(*) FROM reports WHERE status='open')::int AS open_reports,
+        (SELECT count(*) FROM support_tickets WHERE status='open')::int AS open_support,
+        (SELECT count(*) FROM score_appeals WHERE status='open')::int AS open_appeals,
+        (SELECT count(*) FROM game_sessions WHERE status='rejected' AND finished_at > now() - interval '1 day')::int AS rejected_24h,
+        (SELECT count(*) FROM game_sessions WHERE finished_at > now() - interval '1 day')::int AS finished_24h,
+        (SELECT COALESCE(sum(failed),0)::int FROM load_stats WHERE day >= current_date - 1) AS load_failures_48h,
+        (SELECT COALESCE(sum(ok + failed),0)::int FROM load_stats WHERE day >= current_date - 1) AS loads_48h,
+        pg_database_size(current_database())::bigint AS db_bytes`)).rows[0];
+    res.json({
+      db: { ok: true, latencyMs: Date.now() - t0, sizeMb: Math.round(Number(h.db_bytes) / 1e5) / 10, migration: h.migration },
+      process: { uptimeS: Math.round(process.uptime()), rssMb: Math.round(process.memoryUsage().rss / 1e5) / 10, node: process.version },
+      queues: { emailQueued: h.email_queued, emailFailed: h.email_failed, openReports: h.open_reports, openSupport: h.open_support, openAppeals: h.open_appeals },
+      play: { finished24h: h.finished_24h, rejected24h: h.rejected_24h, loads48h: h.loads_48h, loadFailures48h: h.load_failures_48h },
+    });
+  });
+
   return r;
 }

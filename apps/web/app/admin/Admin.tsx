@@ -8,6 +8,7 @@ import { AdminIntegrity } from './AdminIntegrity';
 import { AdminAnalytics } from './AdminAnalytics';
 import { AdminSupport } from './AdminSupport';
 import { AdminTools } from './AdminTools';
+import { AdminUsers } from './AdminUsers';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
@@ -60,6 +61,7 @@ export function Admin() {
       <AdminConfig isAdmin={me.role === 'admin'} onChange={() => void load()} />
       <AdminDiscovery isAdmin={me.role === 'admin'} />
       <AdminAnalytics isAdmin={me.role === 'admin'} />
+      <AdminUsers isAdmin={me.role === 'admin'} meId={me.id} />
       <AdminSupport />
       <AdminTools isAdmin={me.role === 'admin'} games={games} reports={reports} onChange={() => void load()} />
       {games.length > 0 && <AdminIntegrity isAdmin={me.role === 'admin'} games={games.map((g) => ({ slug: g.slug, title: g.title, variants: (g as { variants?: string[] }).variants }))} />}

@@ -821,3 +821,44 @@ test('admin tools: export a CSV, restore from the trash, and see settings histor
   await page.getByLabel('Setting', { exact: true }).selectOption('rewards');
   await expect(page.getByRole('cell', { name: /sessionXp/ }).first()).toBeVisible();
 });
+
+test('admin users: suspend a player from the console; they see why at sign-in; lift it', async ({ page, browser }) => {
+  const id = Date.now().toString(36);
+  const email = `e2e-sus-${id}@example.test`;
+  const player = await browser.newContext();
+  const pp = await player.newPage();
+  await pp.goto('/register');
+  await pp.getByLabel('Email').fill(email);
+  await pp.getByLabel('Username').fill(`sus_${id}`.slice(0, 20));
+  await pp.getByLabel('Year you were born').fill('1990');
+  await pp.getByLabel('Password').fill('a long test password');
+  await pp.getByRole('button', { name: 'Create account' }).click();
+  await expect(pp).toHaveURL(/\/profile/);
+
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Health' })).toBeVisible();
+  await page.getByLabel('Username, name or email').fill(email);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await page.getByRole('button', { name: `sus_${id}`.slice(0, 20) }).click();
+  await page.getByLabel('Reason (audit log; shown to the player when suspending)').fill('spam in display name');
+  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+  await expect(page.getByText('Suspended: done.')).toBeVisible();
+  await expect(page.getByText(/Suspended until .*: spam in display name/)).toBeVisible();
+
+  await pp.goto('/login');
+  await pp.getByLabel('Email').fill(email);
+  await pp.getByLabel('Password').fill('a long test password');
+  await pp.getByRole('button', { name: 'Sign in' }).click();
+  await expect(pp.locator('p[role=alert]')).toContainText(/suspended until .*spam in display name/);
+
+  await page.getByRole('button', { name: 'Lift suspension' }).click();
+  await expect(page.getByText('Restored: done.')).toBeVisible();
+  await pp.getByRole('button', { name: 'Sign in' }).click();
+  await expect(pp).toHaveURL(/\/profile/);
+  await player.close();
+});

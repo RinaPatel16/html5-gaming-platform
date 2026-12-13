@@ -75,3 +75,8 @@ Nothing is dropped; both new rows stay in the register.
 
 ## ADR-016 New originals in Phase 3 (2026-12-13)
 STU-007 lists ten further originals. Phase 3 ships three that exercise every integrity path: **Mine Meadow** (server-revealed and server-scored hidden information), **Orchard Merge** (seeded replay) and **Stack Four** (replay including a deterministic computer opponent). The other seven (Sudoku-style grid, word puzzle, bubble pop, endless runner, car dodge, noughts and crosses, chess/strategy) move to new **STU-014** (Phase 4), because a word puzzle needs a word list with a clear licence and the action games need a fixed-step input replay to be verifiable. STU-007 is marked Tested for the three shipped games with this split recorded; nothing is dropped.
+
+## ADR-017 Admin modules split by the feature they manage (2026-12-13)
+**Context.** ADM-008 lists 27 admin modules. Many manage features that do not exist yet (tournaments, subscriptions, ads, developer portal, tenants). Building empty screens for them would be simulated functionality, which the charter forbids.
+**Decision.** ADM-008 covers the modules whose features exist in Phase 3 (see `docs/admin/ADMIN_MODULES.md`). The rest move, unchanged in intent, to ADM-010 (Phase 4), ADM-011 (Phase 5), ADM-012 (Phase 6) and ADM-013 (Phase 7), each built with its feature.
+**Consequences.** Nothing is dropped; each later admin module is tested with the feature it manages.

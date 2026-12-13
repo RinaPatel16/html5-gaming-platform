@@ -41,7 +41,8 @@ export function loadUser(db: pg.Pool) {
       if (p) {
         const r = await db.query(
           `SELECT u.id, u.kind, u.role, u.username, u.display_name, u.mfa_enabled_at IS NOT NULL AS mfa FROM user_sessions s JOIN users u ON u.id = s.user_id
-           WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.deleted_at IS NULL`, [p.sid, p.uid]);
+           WHERE s.id = $1 AND s.user_id = $2 AND s.revoked_at IS NULL AND s.expires_at > now() AND u.deleted_at IS NULL
+             AND NOT (u.suspended_at IS NOT NULL AND (u.suspended_until IS NULL OR u.suspended_until > now()))`, [p.sid, p.uid]);
         const u = r.rows[0];
         if (u) req.user = { id: u.id, kind: u.kind, role: u.role, sessionId: p.sid, username: u.username, displayName: u.display_name, mfa: u.mfa };
       }

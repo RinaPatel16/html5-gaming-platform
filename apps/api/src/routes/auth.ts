@@ -103,10 +103,14 @@ export function authRoutes(db: pg.Pool) {
    */
   r.post('/login', authLimit, async (req, res) => {
     const body = parse(z.object({ email, password: z.string().min(1).max(200), guestProgress: z.enum(['merge', 'discard']).default('merge') }), req.body);
-    const u = await db.query('SELECT id, kind, role, username, display_name, password_hash, mfa_enabled_at FROM users WHERE email=$1 AND deleted_at IS NULL', [body.email]);
+    const u = await db.query('SELECT id, kind, role, username, display_name, password_hash, mfa_enabled_at, suspended_at, suspended_until, suspend_reason FROM users WHERE email=$1 AND deleted_at IS NULL', [body.email]);
     const row = u.rows[0];
     const ok = await verifyPassword(body.password, row?.password_hash ?? null);
     if (!row || !ok) throw unauthorized('Email or password is incorrect');
+    // Suspension is checked only after the password, so it reveals nothing to someone who does not know it.
+    if (row.suspended_at && (!row.suspended_until || new Date(row.suspended_until) > new Date())) {
+      throw new ApiError(403, 'suspended', `This account is suspended${row.suspended_until ? ` until ${new Date(row.suspended_until).toUTCString()}` : ''}. Reason: ${row.suspend_reason ?? 'not given'}. To appeal, contact support.`);
+    }
     if (row.mfa_enabled_at) {
       // Two-step sign-in (USR-013): the password was right; now ask for a code. Nothing is signed in yet.
       const challenge = randomBytes(32).toString('base64url');

@@ -1835,3 +1835,62 @@ describe('admin tools (ADM-009)', () => {
     expect((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='export' AND target='export:reports'")).rows[0].n).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('admin users and health (ADM-008)', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken = '';
+  let adminId = '';
+  beforeAll(async () => {
+    const l = await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' });
+    adminToken = l.body.token; adminId = l.body.user.id;
+  });
+  const A = () => auth(adminToken);
+
+  it('ADM-008: staff find players, suspend and restore them (sessions revoked, login explains why), and only admins change roles', async () => {
+    const id = Date.now().toString(36);
+    const reg = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear: 1990, email: `sus-${id}@example.com`, password: 'a long password 123', username: `sus_${id}`.slice(0, 20) }).expect(201);
+    const pid = reg.body.user.id;
+    const found = await request(app).get(`/api/v1/admin/users?q=sus-${id}@`).set(A()).expect(200);
+    expect(found.body.items).toEqual([expect.objectContaining({ id: pid, email: `sus-${id}@example.com`, suspended: false })]);
+    await request(app).post(`/api/v1/admin/users/${pid}/suspend`).set(H).set(A()).send({ days: 3 }).expect(400);
+    const s = await request(app).post(`/api/v1/admin/users/${pid}/suspend`).set(H).set(A()).send({ days: 3, reason: 'abusive display name' }).expect(200);
+    expect(s.body.sessionsRevoked).toBeGreaterThanOrEqual(1);
+    await request(app).get('/api/v1/auth/me').set(auth(reg.body.token)).expect(401);
+    const login = await request(app).post('/api/v1/auth/login').set(H).send({ email: `sus-${id}@example.com`, password: 'a long password 123' }).expect(403);
+    expect(login.body.error.message).toMatch(/suspended until .*abusive display name.*contact support/);
+    // A wrong password still gets the neutral error, so suspension status is not revealed.
+    await request(app).post('/api/v1/auth/login').set(H).send({ email: `sus-${id}@example.com`, password: 'wrong password 123' }).expect(401);
+    expect((await request(app).get('/api/v1/admin/users?suspended=1').set(A())).body.items.map((u: { id: string }) => u.id)).toContain(pid);
+    const detail = await request(app).get(`/api/v1/admin/users/${pid}`).set(A()).expect(200);
+    expect(detail.body.user).toMatchObject({ suspended: true, suspendReason: 'abusive display name' });
+    expect(detail.body.history[0]).toMatchObject({ action: 'user.suspend', reason: 'abusive display name' });
+    await request(app).post(`/api/v1/admin/users/${pid}/unsuspend`).set(H).set(A()).send({ reason: 'name changed' }).expect(200);
+    const back = await request(app).post('/api/v1/auth/login').set(H).send({ email: `sus-${id}@example.com`, password: 'a long password 123' }).expect(200);
+
+    // Roles: promote to editor; editors use staff tools but cannot change roles, see emails, or suspend admins.
+    await request(app).put(`/api/v1/admin/users/${pid}/role`).set(H).set(A()).send({ role: 'editor', reason: 'new moderator' }).expect(200);
+    await request(app).get('/api/v1/auth/me').set(auth(back.body.token)).expect(401); // signed out so the new role applies
+    const ed = (await request(app).post('/api/v1/auth/login').set(H).send({ email: `sus-${id}@example.com`, password: 'a long password 123' }).expect(200)).body.token;
+    await request(app).get('/api/v1/admin/support').set(auth(ed)).expect(200);
+    const edSearch = await request(app).get(`/api/v1/admin/users?q=sus_${id}`.slice(0, 200)).set(auth(ed)).expect(200);
+    expect(edSearch.body.items[0].email).toBeUndefined();
+    await request(app).put(`/api/v1/admin/users/${pid}/role`).set(H).set(auth(ed)).send({ role: 'admin', reason: 'self promote' }).expect(403);
+    await request(app).post(`/api/v1/admin/users/${adminId}/suspend`).set(H).set(auth(ed)).send({ days: 1, reason: 'coup attempt' }).expect(403);
+    await request(app).post(`/api/v1/admin/users/${adminId}/suspend`).set(H).set(A()).send({ days: 1, reason: 'self' }).expect(400);
+    // The last admin cannot be demoted.
+    const admins = (await pool.query("SELECT id FROM users WHERE role='admin' AND deleted_at IS NULL")).rows;
+    if (admins.length === 1) await request(app).put(`/api/v1/admin/users/${adminId}/role`).set(H).set(A()).send({ role: 'player', reason: 'oops' }).expect(409);
+    await request(app).put(`/api/v1/admin/users/${pid}/role`).set(H).set(A()).send({ role: 'player', reason: 'trial over' }).expect(200);
+    const roles = (await pool.query("SELECT details FROM audit_logs WHERE target=$1 AND action='user.role' ORDER BY id", [`user:${pid}`])).rows.map((x) => [x.details.before, x.details.after]);
+    expect(roles).toEqual([['player', 'editor'], ['editor', 'player']]);
+  });
+
+  it('ADM-008: the health view reports database, queues and play numbers from live data', async () => {
+    const h = await request(app).get('/api/v1/admin/health').set(A()).expect(200);
+    expect(h.body.db).toMatchObject({ ok: true, migration: '013_user_admin.sql' });
+    expect(h.body.queues).toEqual(expect.objectContaining({ openSupport: expect.any(Number), openAppeals: expect.any(Number), emailFailed: expect.any(Number) }));
+    expect(h.body.play.finished24h).toBeGreaterThan(0);
+    const g = await guest(app);
+    await request(app).get('/api/v1/admin/health').set(auth(g.token)).expect(401);
+  });
+});
