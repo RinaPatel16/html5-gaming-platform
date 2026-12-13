@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateGameMessage, TokenBucket, PROTOCOL, PROTOCOL_VERSION } from '../src/protocol';
+import { validateGameMessage, validateHostMessage, TokenBucket, PROTOCOL, PROTOCOL_VERSION } from '../src/protocol';
 import { HostBridge } from '../src/host';
 
 const msg = (type: string, payload: unknown, seq = 0, nonce = 'n1') => ({ protocol: PROTOCOL, v: PROTOCOL_VERSION, nonce, seq, type, payload });
@@ -68,5 +68,22 @@ describe('HostBridge', () => {
     let accepted = 0;
     for (let i = 0; i < 500; i++) if (bridge.receive(msg('GAME_SCORE_UPDATE', { score: i }, i), 'https://games.test', frame)) accepted++;
     expect(accepted).toBeLessThanOrEqual(121);
+  });
+});
+
+describe('server reveal messages (SCR-013)', () => {
+  it('validates GAME_REVEAL requests', () => {
+    expect(validateGameMessage(msg('GAME_REVEAL', { requestId: 1, variant: 'sprout', action: 'flip', index: 3 })).ok).toBe(true);
+    expect(validateGameMessage(msg('GAME_REVEAL', { requestId: 2, variant: 'sprout', action: 'peek' })).ok).toBe(true);
+    expect(validateGameMessage(msg('GAME_REVEAL', { requestId: 1, variant: 'sprout', action: 'flip' })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_REVEAL', { requestId: 1, variant: 'sprout', action: 'all' })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_REVEAL', { requestId: -1, variant: 'sprout', action: 'peek' })).ok).toBe(false);
+  });
+  it('validates HOST_REVEAL replies', () => {
+    const host = (payload: unknown) => validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_REVEAL', payload });
+    expect(host({ requestId: 1, ok: true, faces: [{ index: 3, face: 7 }] }).ok).toBe(true);
+    expect(host({ requestId: 1, ok: false, faces: [], error: 'x' }).ok).toBe(true);
+    expect(host({ requestId: 1, ok: true, faces: [{ index: -1, face: 7 }] }).ok).toBe(false);
+    expect(host({ requestId: 1, ok: 'yes', faces: [] }).ok).toBe(false);
   });
 });

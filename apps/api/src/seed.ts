@@ -60,7 +60,8 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
       await tx.query('DELETE FROM game_categories WHERE game_id=$1', [id]);
       for (const c of g.categories) await tx.query('INSERT INTO game_categories VALUES ($1,$2)', [id, c]);
       // Originals are only on this site (DIS-021); series and player count drive series pages and filters.
-      await tx.query('UPDATE games SET series=$2, players=$3, exclusive=true WHERE id=$1', [id, g.series ?? null, g.players ?? 'single']);
+      await tx.query('UPDATE games SET series=$2, players=$3, exclusive=true, variants=$4, default_variant=$5 WHERE id=$1',
+        [id, g.series ?? null, g.players ?? 'single', g.variants ?? ['standard'], g.defaultVariant ?? g.variants?.[0] ?? 'standard']);
       for (const [version, date, notes] of g.updates ?? []) {
         await tx.query('INSERT INTO game_updates(game_id,version,notes,published_at) VALUES ($1,$2,$3,$4) ON CONFLICT (game_id,version) DO UPDATE SET notes=$3', [id, version, notes, date]);
       }

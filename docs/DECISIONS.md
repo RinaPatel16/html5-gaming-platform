@@ -62,3 +62,13 @@ Nothing is dropped; both new rows stay in the register.
 - **Two-step sign-in (USR-013/ADM-007):** TOTP built on Node crypto (no new dependency), secrets encrypted with a key derived from TOKEN_SECRET. Rotating TOKEN_SECRET therefore requires staff to re-enrol; noted in the ops runbook. Staff MFA is enforced when REQUIRE_STAFF_MFA=1 and by default in production; local development leaves it off so the dev admin keeps working.
 - **Nonce CSP (SEC-011):** a nonce needs per-request rendering, so every page is now rendered on request instead of ISR. API responses are still cached by fetch; page performance is measured under PRF-002.
 - **Security contact (SEC-014):** security.txt points to the on-site form rather than publishing the owner's personal email.
+
+## ADR-015 Play and score-integrity choices (2026-12-13)
+- **Server-revealed cards (SCR-013):** games that declare `server-reveal` get seed 0. Each flip goes through `POST /game-sessions/:id/reveal`, the server logs it, and the finished replay must equal that log exactly. Only Pair Bloom needs this today; new hidden-information games add a handler in `services/reveal.ts`.
+- **Variants (PLY-021):** a variant is chosen at the first reveal (or by the replay at finish) and is fixed for daily, weekly/monthly and challenge runs: the game's default variant for shared-seed modes, the creator's variant for challenges. Older Pair Bloom runs were back-filled from their replay.
+- **Integrity on boards (SCR-012):** replay-verified games rank only `verified` (and moderator `reviewed`) runs. Plausibility-only games (Reflex Lab, Prism Breaker) keep their own boards and say so; they are never mixed with verified games because boards are per game. Upgrading those two to input replay is still possible later.
+- **Hint policy (PLY-020):** default stays "hinted runs are not ranked". Admins can switch a game to a per-hint penalty; the raw score is kept so the change can be audited.
+- **Snapshots (SCR-009):** last week's board is snapshotted the first time anyone opens a weekly board in a new week (no scheduler yet). A reset always snapshots first.
+- **Appeals:** only registered players can appeal (guests have no inbox to hear back). One appeal per run, within 30 days.
+- **Picture-in-picture (PLY-013):** deferred. Moving a cross-origin iframe into a Document Picture-in-Picture window reloads it, which would end the run, and the API only exists in Chromium. Theatre mode ships now; PiP is tracked as new **PLY-032** (Phase 7) to revisit when games can resume from a save mid-run.
+- **Controls (PLY-011):** the SDK applies remapped keys and left-handed layout for every game, so games need no changes; sensitivity is a 0.5–2× multiplier games may read (Prism Breaker does).

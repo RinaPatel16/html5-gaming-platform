@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ChangePasswordForm } from '@/components/PasswordForms';
 import { PersonalisationSettings } from '@/components/PersonalisationSettings';
 import { AccountSettings } from '@/components/AccountSettings';
+import { UncountedScores } from '@/components/UncountedScores';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, getMe, refreshMe } from '@/lib/client-api';
@@ -108,6 +109,7 @@ export function Profile() {
           <section className="card" id="recent"><h2>Recently played</h2>
             {recent.length ? <div className="chips">{recent.map((g) => <Link key={g.slug} className="chip" href={`/game/${g.slug}`}>▶ {g.title}</Link>)}</div> : <p className="muted">Nothing yet.</p>}
           </section>
+          {isGuest ? <p className="small muted" id="scores">To ask for a review of a score that did not count, <Link href="/register">create a free account</Link> first.</p> : <UncountedScores />}
         </>
       )}
       {tab === 'history' && (

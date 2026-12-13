@@ -145,7 +145,7 @@ export function gameRoutes(db: pg.Pool) {
   });
 
   r.get('/games/:slug', async (req, res) => {
-    const out = await db.query(`SELECT ${GAME_COLUMNS}, g.description, g.how_to_play, g.controls FROM games g WHERE g.slug=$1 AND g.status='published'`, [req.params.slug]);
+    const out = await db.query(`SELECT ${GAME_COLUMNS}, g.description, g.how_to_play, g.controls, g.variants, g.default_variant, g.hint_policy FROM games g WHERE g.slug=$1 AND g.status='published'`, [req.params.slug]);
     const g = out.rows[0];
     if (!g) throw notFound('Game');
     const [ach, related, media, updates, series, myRating] = await Promise.all([
@@ -169,6 +169,8 @@ export function gameRoutes(db: pg.Pool) {
       updates: updates.rows.map((u) => ({ version: u.version, notes: u.notes, publishedAt: u.published_at })),
       seriesInfo: series.rows[0] ?? null,
       myRating: myRating.rows[0]?.value ?? 0,
+      variants: g.variants, defaultVariant: g.default_variant, hintPolicy: g.hint_policy,
+      version: updates.rows[0]?.version ?? null,
     });
   });
 

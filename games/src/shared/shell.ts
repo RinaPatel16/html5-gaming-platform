@@ -5,6 +5,13 @@
 import { H5Game } from '@h5/sdk/client';
 import type { Capability, PlayMode } from '@h5/sdk/protocol';
 
+// Left-handed mode (PLY-011): on-screen controls move to the left-hand side.
+if (typeof document !== 'undefined') {
+  const st = document.createElement('style');
+  st.textContent = 'html[data-hand=left] .hud{flex-direction:row-reverse}html[data-hand=left] .hud>div{flex-direction:row-reverse}html[data-hand=left] .pad{direction:rtl}';
+  document.head.appendChild(st);
+}
+
 export interface ShellOptions {
   title: string;
   width: number;

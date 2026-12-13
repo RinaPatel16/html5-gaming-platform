@@ -9,11 +9,11 @@ import { HostBridge, type InspectorEntry } from '@h5/sdk/host';
 import type { GameMessage, PayloadMap, PlayMode } from '@h5/sdk/protocol';
 import { api, ensureUser, refreshMe } from '@/lib/client-api';
 import { SITE_URL } from '@/lib/config';
-import { readPrefs } from './PrefsMenu';
+import { readPrefs, readControls, ControlsPanel } from './PrefsMenu';
 
 type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
-interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean }; featuredBonus?: number }
-interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string }
+interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean }; featuredBonus?: number; variant?: string; hintPenalty?: number }
+interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string; reveal?: boolean; variant?: string; variants?: string[]; gameVersion?: string | null }
 
 const LOAD_TIMEOUT_MS = 15_000;
 
@@ -43,6 +43,22 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   const [log, setLog] = useState<InspectorEntry[]>([]);
   const [inspector, setInspector] = useState(false);
   const [declared, setDeclared] = useState<string[] | null>(null);
+  const [theatre, setTheatre] = useState(false);
+  const [showControls, setShowControls] = useState(false);
+  const [leaveAsk, setLeaveAsk] = useState(false);
+  const [lowMemory, setLowMemory] = useState(false);
+
+  // Low-memory devices (PLY-029): ask games for fewer effects and say why.
+  useEffect(() => { setLowMemory(((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 2); }, []);
+
+  // Theatre mode (PLY-013): hide the site around the player; Escape leaves it.
+  useEffect(() => {
+    document.body.classList.toggle('theatre', theatre);
+    if (!theatre) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setTheatre(false); };
+    window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('keydown', esc); document.body.classList.remove('theatre'); };
+  }, [theatre]);
 
   useEffect(() => { setInspector(new URLSearchParams(location.search).has('inspector')); setMuted(readPrefs().muted); }, []);
 
@@ -100,6 +116,19 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         saveTimerRef.current = setTimeout(() => { void flushSaveRef.current(); }, 800);
         break;
       }
+      case 'GAME_REVEAL': {
+        // Hidden-information games ask the server for each card face (SCR-013); the frame never sees the seed.
+        const p = msg.payload as PayloadMap['GAME_REVEAL'];
+        const s = sessionRef.current;
+        if (!s?.reveal) break;
+        try {
+          const r = await api<{ faces: { index: number; face: number }[] }>(`/game-sessions/${s.sessionId}/reveal`, { method: 'POST', body: { variant: p.variant, action: p.action, index: p.index } });
+          if (sessionRef.current === s) bridgeRef.current?.send('HOST_REVEAL', { requestId: p.requestId, ok: true, faces: r.faces });
+        } catch (e) {
+          if (sessionRef.current === s) bridgeRef.current?.send('HOST_REVEAL', { requestId: p.requestId, ok: false, faces: [], error: (e as Error).message.slice(0, 200) });
+        }
+        break;
+      }
       case 'GAME_SCORE_UPDATE': setLiveScore((msg.payload as PayloadMap['GAME_SCORE_UPDATE']).score); break;
       case 'GAME_ERROR': {
         const p = msg.payload as PayloadMap['GAME_ERROR'];
@@ -145,19 +174,24 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     return () => clearTimeout(t);
   }, [phase]);
 
-  // Warn before leaving mid-run.
+  // Warn before leaving mid-run, including the browser Back button (PLY-029).
   useEffect(() => {
     if (phase !== 'playing') return;
     const h = (e: BeforeUnloadEvent) => { e.preventDefault(); };
     window.addEventListener('beforeunload', h);
-    return () => window.removeEventListener('beforeunload', h);
+    // One guard entry on top of the page: Back pops it and we ask instead of leaving.
+    const guard = () => { if (!(history.state as { h5Guard?: boolean } | null)?.h5Guard) history.pushState({ h5Guard: true }, ''); };
+    guard();
+    const back = () => { setLeaveAsk(true); guard(); };
+    window.addEventListener('popstate', back);
+    return () => { window.removeEventListener('beforeunload', h); window.removeEventListener('popstate', back); };
   }, [phase]);
 
   function sendInit(s: Session) {
     const prefs = readPrefs();
-    const reducedMotion = prefs.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reducedMotion = prefs.reducedMotion || prefs.lite || lowMemory || matchMedia('(prefers-reduced-motion: reduce)').matches;
     initSentRef.current = true;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', ...(usesSave ? { save: saveRef.current.data } : {}) });
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {
@@ -165,7 +199,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     setPhase(loadedRef.current ? 'starting' : 'loading');
     try {
       const s = await startSession(m);
-      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed }); setPhase('ready'); }
+      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, reveal: !!s.reveal, ...(s.variant ? { variant: s.variant } : {}) }); setPhase('ready'); }
       else if (loadedRef.current) sendInit(s); // the frame finished loading before the session was ready
       // otherwise HOST_INIT is sent from the iframe onLoad handler
     } catch (e) {
@@ -223,7 +257,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   const canChallenge = verdict?.status === 'finished' && !verdict.assisted && (verdict.integrity === 'verified' || verdict.integrity === 'plausible');
 
   return (
-    <div>
+    <div className={theatre ? 'theatre-wrap' : undefined} role={theatre ? 'region' : undefined} aria-label={theatre ? `${title} in theatre mode` : undefined}>
       <div ref={wrapRef} className={`player ${orientation === 'portrait' ? 'portrait' : ''}`}>
         {phase !== 'idle' && (
           <iframe
@@ -266,7 +300,8 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
                   <div className="score">{verdict.score}</div>
                   <p style={{ margin: 0 }}>
                     {verdict.challenge ? (verdict.challenge.beaten ? `You beat the challenge score of ${verdict.challenge.target}!` : `Challenge score to beat: ${verdict.challenge.target}.`)
-                      : session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.' : session?.mode === 'weekly' || session?.mode === 'monthly' ? `Counted for the ${session.mode} challenge board.` : 'Counted for the leaderboard.'}
+                      : session?.mode === 'practice' ? 'Practice run (not ranked).' : verdict.assisted ? 'Hint used: not ranked.'
+                      : verdict.hintPenalty ? `Hint penalty: −${verdict.hintPenalty}. Counted for the leaderboard.` : session?.mode === 'weekly' || session?.mode === 'monthly' ? `Counted for the ${session.mode} challenge board.` : 'Counted for the leaderboard.'}
                     {verdict.personalBest !== undefined && <> Personal best: <b>{verdict.personalBest}</b>.</>}
                   </p>
                   {verdict.xpAwarded > 0 && <p style={{ margin: 0 }}>+{verdict.xpAwarded} XP</p>}
@@ -276,7 +311,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
               ) : (
                 <>
                   <h2 style={{ margin: 0 }}>Result not counted</h2>
-                  <p style={{ maxWidth: 360 }}>{verdict.message ?? 'This score could not be confirmed, so it was not added to leaderboards.'} If you think this is wrong, use “Report a problem” below.</p>
+                  <p style={{ maxWidth: 360 }}>{verdict.message ?? 'This score could not be confirmed, so it was not added to leaderboards.'} If you think this is wrong, you can <a href="/profile#scores" style={{ color: '#fff' }}>ask for a review</a> from your profile.</p>
                 </>
               )}
               <div className="row" style={{ justifyContent: 'center' }}>
@@ -300,6 +335,8 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
 
       <div className="player-bar">
         <div className="row small">
+          {session?.variant && <span className="chip">{session.variant[0]!.toUpperCase() + session.variant.slice(1)}</span>}
+          {lowMemory && <span className="muted small">Low-memory device: effects reduced</span>}
           {session && <span className="chip">{session.mode === 'daily' ? `Daily · ${session.dailyDate}` : session.mode === 'ranked' ? 'Ranked' : session.mode === 'challenge' ? 'Friend challenge' : session.mode === 'weekly' ? 'Weekly challenge' : session.mode === 'monthly' ? 'Monthly challenge' : 'Practice'}</span>}
           {liveScore !== null && phase === 'playing' && <span className="chip" aria-live="off">Score {liveScore}</span>}
           {session?.note && <span className="muted">{session.note}</span>}
@@ -309,10 +346,24 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         <div className="row">
           <button className="icon-btn" onClick={toggleMute} aria-label={muted ? 'Unmute game' : 'Mute game'} aria-pressed={muted} disabled={phase === 'idle'}>{muted ? '🔇' : '🔊'}</button>
           {phase !== 'idle' && declared?.includes('pause') && <button className="icon-btn" aria-label="Pause game" onClick={() => bridgeRef.current?.send('HOST_PAUSE', {})}>⏸</button>}
+          {declared?.includes('keyboard') && <button className="icon-btn" aria-label="Controls" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>🎮</button>}
+          <button className="icon-btn" onClick={() => setTheatre(!theatre)} aria-label={theatre ? 'Leave theatre mode' : 'Theatre mode'} aria-pressed={theatre}>▭</button>
           <button className="icon-btn" onClick={fullscreen} aria-label="Fullscreen" disabled={phase === 'idle'}>⛶</button>
           {!challengeCode && phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; initSentRef.current = false; }}>Change mode</button>}
         </div>
       </div>
+
+      {showControls && <ControlsPanel onChange={(c) => bridgeRef.current?.send('HOST_SETTINGS', { controls: c })} />}
+
+      {leaveAsk && (
+        <div className="notice row" role="alertdialog" aria-label="Leave the game?" style={{ justifyContent: 'space-between' }}>
+          <span>Leave the game? This run has not been submitted and will be lost.</span>
+          <span className="row">
+            <button className="btn small" autoFocus onClick={() => { setLeaveAsk(false); frameRef.current?.focus(); }}>Keep playing</button>
+            <button className="btn secondary small" onClick={() => { setLeaveAsk(false); setPhase('idle'); setTimeout(() => history.go(-2), 0); }}>Leave</button>
+          </span>
+        </div>
+      )}
 
       {saveState === 'conflict' && (
         <div className="notice row" role="alert" style={{ justifyContent: 'space-between' }}>

@@ -603,3 +603,66 @@ test('privacy choices, security reports and a nonce-based CSP', async ({ page, r
   expect(await txt.text()).toMatch(/^Contact: .*\/security$/m);
   expect(errors).toEqual([]);
 });
+
+test('Pair Bloom cards come from the server; sizes have their own boards; theatre mode and the Back button guard', async ({ page }) => {
+  const frame = await startGame(page, 'pair-bloom', 'Ranked');
+  await frame.getByRole('button', { name: 'Sprout · 12' }).click();
+  const reveal = page.waitForResponse((r) => r.url().includes('/reveal') && r.request().method() === 'POST');
+  await page.keyboard.press('Enter');
+  expect((await reveal).status()).toBe(200);
+  await expect(frame.getByRole('button', { name: /Card 1: \d-petal/ })).toBeVisible();
+  await page.getByRole('tab', { name: 'This week' }).click();
+  await expect(page.getByRole('group', { name: 'Variant' }).getByRole('button', { name: 'Garden' })).toBeVisible();
+  await page.getByRole('button', { name: 'Theatre mode' }).click();
+  await expect(page.getByRole('region', { name: 'Pair Bloom in theatre mode' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('region', { name: 'Pair Bloom in theatre mode' })).toHaveCount(0);
+  await page.goBack();
+  await expect(page.getByRole('alertdialog', { name: 'Leave the game?' })).toBeVisible();
+  await page.getByRole('button', { name: 'Keep playing' }).click();
+  await expect(page).toHaveURL(/\/game\/pair-bloom/);
+});
+
+test('controls: left-handed layout and key remapping reach the game', async ({ page }) => {
+  const frame = await startGame(page, 'prism-breaker', 'Practice');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await page.getByRole('button', { name: 'Controls' }).click();
+  await page.getByLabel(/Left-handed layout/).check();
+  await expect(frame.locator('html')).toHaveAttribute('data-hand', 'left');
+  await page.getByRole('button', { name: /^Remap Left/ }).click();
+  await page.keyboard.press('j');
+  await expect(page.getByRole('button', { name: 'Remap Left, currently J' })).toBeVisible();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('h5controls') ?? '{}').keys)).toEqual({ j: 'ArrowLeft' });
+});
+
+test('save slots: choose a slot and download a backup', async ({ page }) => {
+  await page.goto('/game/glowworm');
+  await page.getByRole('button', { name: 'Save slots and backups' }).click();
+  await page.getByRole('radio', { name: /Slot 2/ }).check();
+  await expect(page.getByText('Slot 2 will load the next time you start Glowworm.')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download my saves' }).click();
+  expect((await download).suggestedFilename()).toBe('joyloop-glowworm-saves.json');
+});
+
+test('admin score integrity: review queue, hint penalties and board reset are available to admins', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await expect(page.getByRole('heading', { name: 'Scores that did not count' })).toBeVisible();
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Score integrity' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Appeals \(\d+ open\)/ })).toBeVisible();
+  await page.getByLabel('When a hint is used').selectOption('penalty');
+  await page.getByLabel('Points per hint').fill('25');
+  await page.getByRole('button', { name: 'Save hint policy' }).click();
+  await expect(page.getByText('Write a reason first (at least 3 characters).')).toBeVisible();
+  await page.getByLabel(/^Reason \(shown in the audit log/).fill('e2e check');
+  await page.getByRole('button', { name: 'Save hint policy' }).click();
+  await expect(page.getByText('Hint policy: done.')).toBeVisible();
+  await page.getByLabel('When a hint is used').selectOption('unranked');
+  await page.getByRole('button', { name: 'Save hint policy' }).click();
+  await expect(page.getByText('Hint policy: done.')).toBeVisible();
+});

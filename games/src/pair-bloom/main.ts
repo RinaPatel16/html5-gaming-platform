@@ -47,7 +47,7 @@ info.className = 'pill';
 const right = document.createElement('div');
 right.style.cssText = 'display:flex;gap:6px';
 const muteBtn = iconButton('Mute sound', '🔊', () => setMuted(!sound.muted));
-const peekBtn = iconButton('Peek hint (marks this round as assisted)', '👁 Peek', () => peek());
+const peekBtn = iconButton('Peek hint (marks this round as assisted)', '👁 Peek', () => { void peek(); });
 right.append(peekBtn, muteBtn);
 hud.append(info, right);
 const board = document.createElement('div');
@@ -63,7 +63,7 @@ const overlay = new Overlay(app);
 let level: Level = 'sprout';
 let st = pairbloom.createPairBloom(1, level);
 let flips: number[] = [];
-let startedAt = 0, running = false, peeking = false, hideTimer = 0;
+let startedAt = 0, running = false, peeking = false, hideTimer = 0, busy = false;
 let buttons: HTMLButtonElement[] = [];
 let cols = 4;
 
@@ -75,6 +75,8 @@ function intro() {
   overlay.show(`${modeTag(sdk.mode)}<h1>Pair Bloom</h1>${progress.summaryHtml()}<p>Flip two cards at a time and match the blooms. Streaks earn bonus points; misses cost a little. No timer, take your time.</p><p><small>Using Peek marks the round as assisted (it won't rank).</small></p>`,
     // The level played last time comes first (it gets focus); the choice is saved with the player's progress.
     ([['sprout', 'Sprout · 12'], ['bloom', 'Bloom · 20'], ['garden', 'Garden · 30']] as [Level, string][])
+      // Daily, event and challenge runs are played on one fixed size so everyone shares a board.
+      .filter(([l]) => !sdk.fixedVariant || l === sdk.fixedVariant)
       .sort((a, b) => Number(b[0] === progress.data.prefs.level) - Number(a[0] === progress.data.prefs.level))
       .map(([l, label], i) => ({ label, onClick: () => begin(l), secondary: i > 0 })));
 }
@@ -83,7 +85,10 @@ function begin(l: Level) {
   level = l;
   if (progress.data.prefs.level !== l) progress.setPref('level', l);
   st = pairbloom.createPairBloom(sdk.seed, level);
+  // Server-revealed runs (SCR-013): the layout is unknown until each card is flipped.
+  if (sdk.serverReveal) st.deck = st.deck.map(() => -1);
   flips = [];
+  busy = false;
   running = true;
   startedAt = performance.now();
   const n = st.deck.length;
@@ -94,7 +99,7 @@ function begin(l: Level) {
     const b = document.createElement('button');
     b.className = 'card';
     b.dataset.i = String(i);
-    b.addEventListener('click', () => onFlip(i));
+    b.addEventListener('click', () => { void onFlip(i); });
     b.addEventListener('keydown', (e) => nav(e, i));
     board.appendChild(b);
     return b;
@@ -117,9 +122,23 @@ function render() {
   });
 }
 
-function onFlip(i: number) {
-  if (!running || peeking) return;
+async function onFlip(i: number) {
+  if (!running || peeking || busy) return;
+  if (st.matched[i] || (st.open.length < 2 && st.open.includes(i))) return;
   clearTimeout(hideTimer);
+  if (sdk.serverReveal) {
+    busy = true;
+    try {
+      const faces = await sdk.reveal(level, 'flip', i);
+      for (const f of faces) st.deck[f.index] = f.face;
+    } catch {
+      busy = false;
+      revealFailed();
+      return;
+    }
+    busy = false;
+    if (!running) return;
+  }
   const r = pairbloom.flip(st, i);
   if (r === 'invalid') return;
   flips.push(i);
@@ -131,8 +150,26 @@ function onFlip(i: number) {
   if (st.done) finish();
 }
 
-function peek() {
-  if (!running || peeking) return;
+function revealFailed() {
+  running = false;
+  sdk.error('reveal_failed', 'Could not reach the server to reveal a card');
+  overlay.show('<h1>Connection lost</h1><p>Cards are revealed by the server, and we could not reach it. Check your connection and start again.</p>', [{ label: 'Start again', onClick: () => intro() }]);
+}
+
+async function peek() {
+  if (!running || peeking || busy) return;
+  if (sdk.serverReveal) {
+    busy = true;
+    try {
+      const faces = await sdk.reveal(level, 'peek');
+      for (const f of faces) st.deck[f.index] = f.face;
+    } catch {
+      busy = false;
+      revealFailed();
+      return;
+    }
+    busy = false;
+  }
   st.peeks++;
   peeking = true;
   render();
@@ -155,10 +192,10 @@ function nav(e: KeyboardEvent, i: number) {
     e.preventDefault();
     const j = Math.min(buttons.length - 1, Math.max(0, i + d[e.key]!));
     buttons[j]?.focus();
-  } else if (e.key === 'h' || e.key === 'H') peek();
+  } else if (e.key === 'h' || e.key === 'H') void peek();
 }
 
 onHidden(() => { /* No timer in Pair Bloom: nothing to pause. */ });
-sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'server-reveal']); intro(); })
   .on('restart', () => intro())
   .on('settings', (p) => { if (p.muted !== undefined) setMuted(p.muted); });

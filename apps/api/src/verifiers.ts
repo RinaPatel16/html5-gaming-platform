@@ -16,6 +16,10 @@ export interface Verdict {
   reason?: string;
   /** Facts derived by the server (used for achievements); never taken from client stats. */
   facts: Record<string, number>;
+  /** Which separately-ranked variant this run belongs to (PLY-021). */
+  variant?: string;
+  /** How many hints were used (PLY-020 penalties). */
+  hints?: number;
 }
 
 type Verifier = (seed: number, s: Submission, elapsedMs: number) => Verdict;
@@ -41,14 +45,14 @@ const verifiers: Record<string, Verifier> = {
     if (r.score !== s.score) return reject('score does not match replay');
     if (elapsed + SKEW_MS < (r.minDurationMs ?? 0)) return reject('finished faster than humanly plausible');
     const level = (s.replay as pairbloom.PairBloomReplay).level;
-    return { ok: true, integrity: 'verified', score: r.score, assisted: r.assisted, facts: { done: r.done ? 1 : 0, misses: r.misses, moves: r.moves, garden: level === 'garden' ? 1 : 0 } };
+    return { ok: true, integrity: 'verified', score: r.score, assisted: r.assisted, variant: level, hints: (s.replay as pairbloom.PairBloomReplay).peeks, facts: { done: r.done ? 1 : 0, misses: r.misses, moves: r.moves, garden: level === 'garden' ? 1 : 0 } };
   },
   'sprint-sums'(seed, s, elapsed) {
     const r = sprintsums.scoreSprint(seed, s.replay as sprintsums.SprintReplay);
     if (!r.valid) return reject(`replay invalid: ${r.reason}`);
     if (r.score !== s.score) return reject('score does not match replay');
     if (elapsed + SKEW_MS < (r.lastT ?? 0)) return reject('answers timestamped after the session ended');
-    return { ok: true, integrity: 'verified', score: r.score, assisted: r.assisted, facts: { correct: r.correct, wrong: r.wrong, bestStreak: r.bestStreak } };
+    return { ok: true, integrity: 'verified', score: r.score, assisted: r.assisted, hints: (s.replay as sprintsums.SprintReplay).hints, facts: { correct: r.correct, wrong: r.wrong, bestStreak: r.bestStreak } };
   },
   'reflex-lab'(_seed, s, elapsed) {
     const times = (s.replay as { times?: number[] } | undefined)?.times;

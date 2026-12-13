@@ -3,7 +3,7 @@
  * validated protocol messages to the parent portal and receives host commands.
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
-import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode } from './protocol';
+import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings } from './protocol';
 
 type Handlers = {
   init: (p: HostPayloadMap['HOST_INIT']) => void;
@@ -12,6 +12,8 @@ type Handlers = {
   settings: (p: HostPayloadMap['HOST_SETTINGS']) => void;
   restart: (p: HostPayloadMap['HOST_RESTART']) => void;
 };
+
+type RevealFaces = { index: number; face: number }[];
 
 export interface SdkOptions { parentOrigin?: string; standaloneSeed?: number; win?: Window }
 
@@ -26,6 +28,13 @@ export class H5Game {
   seed = 1;
   muted = false;
   reducedMotion = false;
+  /** True when card faces come from the server (SCR-013). */
+  serverReveal = false;
+  /** The variant this mode requires (daily, events and challenges), if any. */
+  fixedVariant: string | undefined;
+  controls: ControlSettings = {};
+  private revealSeq = 0;
+  private pendingReveals = new Map<number, { resolve: (f: RevealFaces) => void; reject: (e: Error) => void }>();
 
   constructor(opts: SdkOptions = {}) {
     this.win = opts.win ?? window;
@@ -52,11 +61,14 @@ export class H5Game {
       case 'HOST_INIT': {
         const p = msg.payload as HostPayloadMap['HOST_INIT'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed; this.muted = p.muted; this.reducedMotion = p.reducedMotion;
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.applyControls(p.controls ?? {});
         this.handlers.init?.(p); break;
       }
       case 'HOST_RESTART': {
         const p = msg.payload as HostPayloadMap['HOST_RESTART'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed;
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant;
+        this.failPendingReveals();
         this.handlers.restart?.(p); break;
       }
       case 'HOST_PAUSE': this.handlers.pause?.(); break;
@@ -65,7 +77,16 @@ export class H5Game {
         const p = msg.payload as HostPayloadMap['HOST_SETTINGS'];
         if (p.muted !== undefined) this.muted = p.muted;
         if (p.reducedMotion !== undefined) this.reducedMotion = p.reducedMotion;
+        if (p.controls) this.applyControls(p.controls);
         this.handlers.settings?.(p); break;
+      }
+      case 'HOST_REVEAL': {
+        const p = msg.payload as HostPayloadMap['HOST_REVEAL'];
+        const pending = this.pendingReveals.get(p.requestId);
+        if (!pending) break;
+        this.pendingReveals.delete(p.requestId);
+        if (p.ok) pending.resolve(p.faces); else pending.reject(new Error(p.error ?? 'reveal failed'));
+        break;
       }
     }
   }
@@ -87,4 +108,49 @@ export class H5Game {
   error(code: string, message: string, fatal = false) { this.emit('GAME_ERROR', { code, message, fatal }); }
   paused() { this.emit('GAME_PAUSE', {}); }
   resumed() { this.emit('GAME_RESUME', {}); }
+
+  /** Ask the host (and so the server) to reveal a card face, or all unmatched faces for a peek hint. */
+  reveal(variant: string, action: 'flip' | 'peek', index?: number): Promise<RevealFaces> {
+    const requestId = ++this.revealSeq;
+    return new Promise((resolve, reject) => {
+      this.pendingReveals.set(requestId, { resolve, reject });
+      this.emit('GAME_REVEAL', { requestId, variant, action, ...(index !== undefined ? { index } : {}) });
+      setTimeout(() => { if (this.pendingReveals.delete(requestId)) reject(new Error('reveal timed out')); }, 10_000);
+    });
+  }
+
+  /**
+   * Player control preferences (PLY-011), applied the same way for every game:
+   * remapped keys are translated before the game sees them, and left-handed mode mirrors on-screen controls.
+   */
+  private remapInstalled = false;
+  private applyControls(c: ControlSettings) {
+    const keys: Record<string, string> = {};
+    for (const [from, to] of Object.entries(c.keys ?? {})) if (typeof to === 'string' && from.length <= 20 && to.length <= 20 && from !== to) keys[from] = to;
+    const sensitivity = typeof c.sensitivity === 'number' && Number.isFinite(c.sensitivity) ? Math.min(2, Math.max(0.5, c.sensitivity)) : 1;
+    this.controls = { leftHanded: !!c.leftHanded, sensitivity, keys };
+    const root = this.win.document?.documentElement;
+    if (root) { if (c.leftHanded) root.dataset.hand = 'left'; else delete root.dataset.hand; }
+    if (this.remapInstalled) return;
+    this.remapInstalled = true;
+    const translate = (e: KeyboardEvent) => {
+      const to = this.controls.keys?.[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+      if (!to || (e as KeyboardEvent & { h5Remapped?: boolean }).h5Remapped) return;
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      const ev = new KeyboardEvent(e.type, { key: to, code: to, bubbles: true, cancelable: true, repeat: e.repeat });
+      (ev as KeyboardEvent & { h5Remapped?: boolean }).h5Remapped = true;
+      (e.target ?? this.win).dispatchEvent(ev);
+    };
+    this.win.addEventListener('keydown', translate, true);
+    this.win.addEventListener('keyup', translate, true);
+  }
+
+  /** Multiplier for keyboard/gamepad movement speed (0.5 to 2). */
+  get sensitivity(): number { return this.controls.sensitivity ?? 1; }
+
+  private failPendingReveals() {
+    for (const p of this.pendingReveals.values()) p.reject(new Error('session restarted'));
+    this.pendingReveals.clear();
+  }
 }

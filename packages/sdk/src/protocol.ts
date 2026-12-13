@@ -12,15 +12,15 @@ export const MAX_REPLAY_BYTES = 48 * 1024;
 export const GAME_EVENTS = [
   'GAME_LOADING', 'GAME_READY', 'GAME_START', 'GAME_PAUSE', 'GAME_RESUME', 'GAME_SCORE_UPDATE',
   'GAME_LEVEL_COMPLETE', 'GAME_OVER', 'GAME_SAVE', 'GAME_ERROR', 'ACHIEVEMENT_UNLOCKED',
-  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED',
+  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED', 'GAME_REVEAL',
 ] as const;
 export type GameEventType = (typeof GAME_EVENTS)[number];
 
-export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART'] as const;
+export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL'] as const;
 export type HostCommandType = (typeof HOST_COMMANDS)[number];
 
 /** Capabilities a game may declare in GAME_READY. The portal shows features only for declared capabilities. */
-export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion'] as const;
+export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion', 'server-reveal'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 export type PlayMode = 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly';
@@ -40,14 +40,21 @@ export interface PayloadMap {
   AD_STARTED: { placement: string };
   AD_COMPLETED: { placement: string };
   AD_FAILED: { placement: string; reason?: string };
+  /** Hidden-information games (SCR-013): ask the server for a card face ('flip') or all unmatched faces ('peek'). */
+  GAME_REVEAL: { requestId: number; variant: string; action: 'flip' | 'peek'; index?: number };
 }
 
+/** Player control preferences (PLY-011), applied by games that support them. */
+export interface ControlSettings { leftHanded?: boolean; sensitivity?: number; keys?: Record<string, string> }
+
 export interface HostPayloadMap {
-  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown };
+  /** reveal: card faces come from the server (seed is 0); variant: set when this mode fixes the variant (daily, events, challenges). */
+  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings };
   HOST_PAUSE: Record<string, never>;
   HOST_RESUME: Record<string, never>;
-  HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean };
-  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string };
+  HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean; controls?: ControlSettings };
+  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string; reveal?: boolean; variant?: string };
+  HOST_REVEAL: { requestId: number; ok: boolean; faces: { index: number; face: number }[]; error?: string };
 }
 
 export interface GameMessage<T extends GameEventType = GameEventType> {
@@ -85,6 +92,10 @@ function validatePayload(type: GameEventType, p: unknown): string | null {
     case 'GAME_ERROR': return isShortString(p.code, 64) && typeof p.message === 'string' && p.message.length <= 500 ? null : 'invalid error payload';
     case 'ACHIEVEMENT_UNLOCKED': return isShortString(p.id, 64) ? null : 'invalid achievement id';
     case 'AD_STARTED': case 'AD_COMPLETED': case 'AD_FAILED': return isShortString(p.placement, 64) ? null : 'invalid placement';
+    case 'GAME_REVEAL':
+      if (!isNonNegInt(p.requestId, 1e9) || !isShortString(p.variant, 32)) return 'invalid reveal request';
+      if (p.action === 'flip') return isNonNegInt(p.index, 1000) ? null : 'invalid card index';
+      return p.action === 'peek' ? null : 'invalid reveal action';
   }
 }
 
@@ -107,6 +118,10 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
   const p = raw.payload;
   if (raw.type === 'HOST_INIT' || raw.type === 'HOST_RESTART') {
     if (!isShortString(p.sessionNonce, 128) || !MODES.includes(p.mode as PlayMode) || !Number.isInteger(p.seed)) return { ok: false, error: 'invalid init' };
+  }
+  if (raw.type === 'HOST_REVEAL') {
+    if (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || !Array.isArray(p.faces) || p.faces.length > 1000
+      || !p.faces.every((f) => isObj(f) && isNonNegInt(f.index, 1000) && isNonNegInt(f.face, 1000))) return { ok: false, error: 'invalid reveal' };
   }
   return { ok: true, value: raw as unknown as HostMessage };
 }

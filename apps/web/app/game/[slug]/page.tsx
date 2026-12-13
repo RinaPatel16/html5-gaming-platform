@@ -9,6 +9,7 @@ import { Player } from '@/components/Player';
 import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
 import { ResetGameProgress } from '@/components/ResetGameProgress';
+import { SaveSlots } from '@/components/SaveSlots';
 import { FavButton } from '@/components/FavButton';
 import { Rail } from '@/components/GameCard';
 import { SITE_URL } from '@/lib/config';
@@ -86,9 +87,10 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           )}
           <ReportForm slug={g.slug} />
           <div><ResetGameProgress slug={g.slug} title={g.title} /></div>
+          {g.capabilities.includes('save') && <SaveSlots slug={g.slug} title={g.title} />}
         </div>
         <aside className="stack">
-          <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} />
+          <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} variants={g.variants ?? ['standard']} defaultVariant={g.defaultVariant ?? 'standard'} />
           <section className="card">
             <h2>Game info</h2>
             <dl className="kv">

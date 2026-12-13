@@ -11,6 +11,7 @@ export interface GameDetail extends GameCard {
   achievements: { id: string; name: string; description: string; xp: number }[]; related: GameCard[];
   screenshots?: { url: string; alt: string }[]; trailer?: { url: string; alt: string } | null;
   updates?: { version: string; notes: string; publishedAt: string }[]; seriesInfo?: { slug: string; title: string } | null;
+  variants?: string[]; defaultVariant?: string; hintPolicy?: { mode: 'unranked' | 'penalty'; penalty: number }; version?: string | null;
 }
 export interface Collection { slug: string; title: string; description: string; kind: string; games: GameCard[] }
 export interface Category { slug: string; name: string; description: string; gameCount: number }

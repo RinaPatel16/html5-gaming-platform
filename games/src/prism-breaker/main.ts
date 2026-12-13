@@ -40,7 +40,7 @@ function loop(now: number) {
   if (!running || paused) return;
   acc += Math.min(100, now - last);
   last = now;
-  if (keyDir) target = Math.max(0, Math.min(pb.PB_W, s.paddleX + keyDir * 9));
+  if (keyDir) target = Math.max(0, Math.min(pb.PB_W, s.paddleX + keyDir * 9 * sdk.sensitivity)); // PLY-011 sensitivity
   while (acc >= pb.PB_DT * 1000) {
     acc -= pb.PB_DT * 1000;
     const before = { score: s.score, lives: s.lives, alive: s.bricks.filter((b) => b.hp > 0).length };

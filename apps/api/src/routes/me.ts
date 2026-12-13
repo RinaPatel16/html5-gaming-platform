@@ -74,31 +74,105 @@ export function meRoutes(db: pg.Pool) {
     res.json({ items: out.rows });
   });
 
-  /** Cloud saves, versioned with optimistic concurrency (expectedVersion) to detect conflicts. */
+  /** Which save slot (1-3) a game loads for this player (PLY-026). Slot 1 unless they picked another. */
+  async function activeSlot(userId: string, gid: string): Promise<number> {
+    const a = await db.query<{ slot: number }>('SELECT slot FROM save_active_slot WHERE user_id=$1 AND game_id=$2', [userId, gid]);
+    return a.rows[0]?.slot ?? 1;
+  }
+  const slotQuery = z.object({ slot: z.coerce.number().int().min(1).max(3).optional() });
+  async function saveGame(slug: string) {
+    const g = await db.query<{ id: string; capabilities: string[]; title: string }>("SELECT id, capabilities, title FROM games WHERE slug=$1 AND status='published'", [parse(slugParam, slug)]);
+    if (!g.rows[0]) throw notFound('Game');
+    if (!g.rows[0].capabilities.includes('save')) throw badRequest('This game does not use cloud saves');
+    return g.rows[0];
+  }
+
+  /** Cloud saves, versioned with optimistic concurrency (expectedVersion) to detect conflicts. Uses the active slot unless ?slot= is given. */
   r.get('/me/saves/:slug', async (req, res) => {
     const u = requireUser(req);
-    const out = await db.query('SELECT data, version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, await gameId(req.params.slug as string)]);
-    res.json(out.rows[0] ?? { data: null, version: 0 });
+    const gid = await gameId(req.params.slug as string);
+    const slot = parse(slotQuery, req.query).slot ?? await activeSlot(u.id, gid);
+    const out = await db.query('SELECT data, version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2 AND slot=$3', [u.id, gid, slot]);
+    res.json({ ...(out.rows[0] ?? { data: null, version: 0 }), slot });
   });
 
   r.put('/me/saves/:slug', rateLimit('save', 30, 60_000), async (req, res) => {
     const u = requireUser(req);
-    const body = parse(z.object({ data: z.unknown(), expectedVersion: z.number().int().min(0) }), req.body);
+    const body = parse(z.object({ data: z.unknown(), expectedVersion: z.number().int().min(0), slot: z.number().int().min(1).max(3).optional() }), req.body);
     if (JSON.stringify(body.data ?? null).length > 16 * 1024) throw badRequest('Save too large (16 KB max)');
-    const g = await db.query<{ id: string; capabilities: string[] }>("SELECT id, capabilities FROM games WHERE slug=$1 AND status='published'", [parse(slugParam, req.params.slug)]);
-    if (!g.rows[0]) throw notFound('Game');
-    if (!g.rows[0].capabilities.includes('save')) throw badRequest('This game does not use cloud saves');
-    const gid = g.rows[0].id;
+    const gid = (await saveGame(req.params.slug as string)).id;
+    const slot = body.slot ?? await activeSlot(u.id, gid);
     const data = JSON.stringify(body.data ?? null);
     const out = body.expectedVersion === 0
-      ? await db.query('INSERT INTO saves(user_id,game_id,data,version) VALUES ($1,$2,$3,1) ON CONFLICT DO NOTHING RETURNING version', [u.id, gid, data])
-      : await db.query('UPDATE saves SET data=$3, version=version+1, updated_at=now() WHERE user_id=$1 AND game_id=$2 AND version=$4 RETURNING version', [u.id, gid, data, body.expectedVersion]);
+      ? await db.query('INSERT INTO saves(user_id,game_id,slot,data,version) VALUES ($1,$2,$3,$4,1) ON CONFLICT DO NOTHING RETURNING version', [u.id, gid, slot, data])
+      : await db.query('UPDATE saves SET data=$4, version=version+1, updated_at=now() WHERE user_id=$1 AND game_id=$2 AND slot=$3 AND version=$5 RETURNING version', [u.id, gid, slot, data, body.expectedVersion]);
     if (!out.rowCount) {
-      const cur = await db.query('SELECT version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
+      const cur = await db.query('SELECT version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2 AND slot=$3', [u.id, gid, slot]);
       res.status(409).json({ error: { code: 'save_conflict', message: 'A newer save exists on another device', current: cur.rows[0] ?? null } });
       return;
     }
-    res.json({ version: out.rows[0].version });
+    res.json({ version: out.rows[0].version, slot });
+  });
+
+  /** Save slots overview (PLY-026). */
+  r.get('/me/saves/:slug/slots', async (req, res) => {
+    const u = requireUser(req);
+    const gid = (await saveGame(req.params.slug as string)).id;
+    const rows = await db.query<{ slot: number; label: string | null; version: number; updated_at: string }>('SELECT slot, label, version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
+    const active = await activeSlot(u.id, gid);
+    res.json({ active, slots: [1, 2, 3].map((n) => {
+      const s = rows.rows.find((x) => x.slot === n);
+      return { slot: n, label: s?.label ?? null, used: !!s, updatedAt: s?.updated_at ?? null, version: s?.version ?? 0 };
+    }) });
+  });
+
+  r.put('/me/saves/:slug/active', async (req, res) => {
+    const u = requireUser(req);
+    const body = parse(z.object({ slot: z.number().int().min(1).max(3) }), req.body);
+    const gid = (await saveGame(req.params.slug as string)).id;
+    await db.query('INSERT INTO save_active_slot(user_id,game_id,slot) VALUES ($1,$2,$3) ON CONFLICT (user_id,game_id) DO UPDATE SET slot=$3', [u.id, gid, body.slot]);
+    res.json({ active: body.slot });
+  });
+
+  r.patch('/me/saves/:slug/slots/:slot', async (req, res) => {
+    const u = requireUser(req);
+    const slot = parse(z.coerce.number().int().min(1).max(3), req.params.slot);
+    const body = parse(z.object({ label: z.string().trim().max(40).nullable() }), req.body);
+    const gid = (await saveGame(req.params.slug as string)).id;
+    const out = await db.query('UPDATE saves SET label=$4 WHERE user_id=$1 AND game_id=$2 AND slot=$3', [u.id, gid, slot, body.label || null]);
+    if (!out.rowCount) throw notFound('Save');
+    res.json({ ok: true });
+  });
+
+  /** Download every slot of a game's save as a JSON file. */
+  r.get('/me/saves/:slug/export', async (req, res) => {
+    const u = requireUser(req);
+    const slug = req.params.slug as string;
+    const gid = (await saveGame(slug)).id;
+    const rows = await db.query('SELECT slot, label, data, version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2 ORDER BY slot', [u.id, gid]);
+    res.setHeader('Content-Disposition', `attachment; filename="joyloop-${slug}-saves.json"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ format: 'joyloop-save', v: 1, game: slug, exportedAt: new Date().toISOString(), slots: rows.rows.map((s) => ({ slot: s.slot, label: s.label, data: s.data, updatedAt: s.updated_at })) });
+  });
+
+  /** Restore one slot from an exported file. Overwrites that slot (the player confirms first in the UI). */
+  r.post('/me/saves/:slug/import', rateLimit('save-import', 10, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const slug = req.params.slug as string;
+    const body = parse(z.object({
+      slot: z.number().int().min(1).max(3),
+      file: z.object({ format: z.literal('joyloop-save'), v: z.literal(1), game: z.string(), slots: z.array(z.object({ slot: z.number().int().min(1).max(3), label: z.string().max(40).nullable().optional(), data: z.unknown() })).min(1).max(3) }),
+      fromSlot: z.number().int().min(1).max(3).optional(),
+    }), req.body);
+    if (body.file.game !== slug) throw badRequest('This file is a save for a different game');
+    const src = body.file.slots.find((s) => s.slot === (body.fromSlot ?? body.file.slots[0]!.slot));
+    if (!src) throw badRequest('That slot is not in the file');
+    const data = JSON.stringify(src.data ?? null);
+    if (data.length > 16 * 1024) throw badRequest('Save too large (16 KB max)');
+    const gid = (await saveGame(slug)).id;
+    const out = await db.query(`INSERT INTO saves(user_id,game_id,slot,data,version,label) VALUES ($1,$2,$3,$4,1,$5)
+      ON CONFLICT (user_id,game_id,slot) DO UPDATE SET data=$4, version=saves.version+1, label=COALESCE($5, saves.label), updated_at=now() RETURNING version`, [u.id, gid, body.slot, data, src.label ?? null]);
+    res.json({ slot: body.slot, version: out.rows[0].version });
   });
 
   /** Guests can explicitly wipe their progress (GAP-P06). */
@@ -106,7 +180,7 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     if (u.kind !== 'guest') throw badRequest('Only guest progress can be reset here');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_ratings', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_ratings', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
     });
     res.status(204).end();
@@ -123,6 +197,7 @@ export function meRoutes(db: pg.Pool) {
     const gid = await gameId(slug);
     await withTx(db, async (tx) => {
       await tx.query('DELETE FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
+      await tx.query('DELETE FROM save_active_slot WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
       await tx.query('DELETE FROM recent_plays WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
       await tx.query('INSERT INTO game_resets(user_id,game_id,reset_at) VALUES ($1,$2,now()) ON CONFLICT (user_id,game_id) DO UPDATE SET reset_at=now()', [u.id, gid]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'progress.reset',$2,$3)", [u.id, `user:${u.id}`, { game: slug }]);
@@ -142,7 +217,7 @@ export function meRoutes(db: pg.Pool) {
       sessions: await q('SELECT g.slug, s.mode, s.status, s.score, s.integrity, s.assisted, s.started_at, s.finished_at FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
       achievements: await q('SELECT achievement_id, unlocked_at FROM user_achievements WHERE user_id=$1'),
       rewards: await q('SELECT kind, amount, reason, created_at FROM reward_ledger WHERE user_id=$1'),
-      saves: await q('SELECT g.slug, s.data, s.version, s.updated_at FROM saves s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
+      saves: await q('SELECT g.slug, s.slot, s.label, s.data, s.version, s.updated_at FROM saves s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1'),
       quests: await q('SELECT quest_id, period_key, xp, claimed_at FROM quest_claims WHERE user_id=$1'),
       notifications: await q('SELECT kind, title, body, link, created_at, read_at FROM notifications WHERE user_id=$1'),
       notificationPrefs: (await q('SELECT prefs FROM notification_prefs WHERE user_id=$1'))[0]?.prefs ?? null,
@@ -161,7 +236,7 @@ export function meRoutes(db: pg.Pool) {
     const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);

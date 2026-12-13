@@ -62,3 +62,63 @@ export function PrefsMenu() {
     </div>
   );
 }
+
+/** Control preferences (PLY-011): left-handed layout, movement sensitivity and key remapping. Saved on this device. */
+export interface Controls { leftHanded: boolean; sensitivity: number; keys: Record<string, string> }
+const CONTROL_DEFAULTS: Controls = { leftHanded: false, sensitivity: 1, keys: {} };
+export function readControls(): Controls {
+  try { return { ...CONTROL_DEFAULTS, ...JSON.parse(localStorage.getItem('h5controls') ?? '{}') }; } catch { return CONTROL_DEFAULTS; }
+}
+
+const REMAPPABLE: [key: string, label: string][] = [
+  ['ArrowUp', 'Up'], ['ArrowDown', 'Down'], ['ArrowLeft', 'Left'], ['ArrowRight', 'Right'], [' ', 'Action (Space)'], ['Enter', 'Confirm (Enter)'],
+];
+const keyName = (k: string) => (k === ' ' ? 'Space' : k.length === 1 ? k.toUpperCase() : k);
+
+export function ControlsPanel({ onChange }: { onChange: (c: Controls) => void }) {
+  const [c, setC] = useState<Controls>(CONTROL_DEFAULTS);
+  const [listening, setListening] = useState<string | null>(null);
+  useEffect(() => { setC(readControls()); }, []);
+  const save = (n: Controls) => { setC(n); localStorage.setItem('h5controls', JSON.stringify(n)); onChange(n); };
+  /** keys maps the key you press to the key the game expects. */
+  const pressedFor = (target: string) => Object.entries(c.keys).find(([, to]) => to === target)?.[0];
+  useEffect(() => {
+    if (!listening) return;
+    const h = (e: KeyboardEvent) => {
+      e.preventDefault();
+      if (e.key === 'Escape') { setListening(null); return; }
+      const from = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const keys = Object.fromEntries(Object.entries(c.keys).filter(([f, to]) => to !== listening && f !== from));
+      if (from !== listening) keys[from] = listening;
+      save({ ...c, keys });
+      setListening(null);
+    };
+    window.addEventListener('keydown', h, { once: true });
+    return () => window.removeEventListener('keydown', h);
+  }, [listening]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <section className="card" aria-label="Controls" style={{ padding: 16, marginTop: 8 }}>
+      <h3 style={{ marginTop: 0 }}>Controls</h3>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 600 }}>
+        <input type="checkbox" checked={c.leftHanded} onChange={(e) => save({ ...c, leftHanded: e.target.checked })} style={{ width: 20, height: 20 }} />
+        Left-handed layout <span className="small muted" style={{ fontWeight: 400 }}>(on-screen buttons move to the left)</span>
+      </label>
+      <label style={{ display: 'block', marginTop: 10, fontWeight: 600 }}>
+        Movement sensitivity: {c.sensitivity.toFixed(1)}×
+        <input type="range" min={0.5} max={2} step={0.1} value={c.sensitivity} onChange={(e) => save({ ...c, sensitivity: Number(e.target.value) })} style={{ display: 'block', width: '100%', maxWidth: 280 }} aria-label="Movement sensitivity" />
+      </label>
+      <p className="small muted" style={{ marginBottom: 6 }}>Key remapping: choose a key, then press the key you want to use instead. Press Escape to cancel.</p>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        {REMAPPABLE.map(([k, label]) => {
+          const from = pressedFor(k);
+          return (
+            <button key={k} className={`chip ${listening === k ? 'active' : ''}`} onClick={() => setListening(k)} aria-label={`Remap ${label}${from ? `, currently ${keyName(from)}` : ''}`}>
+              {label}: {listening === k ? 'press a key…' : from ? keyName(from) : 'default'}
+            </button>
+          );
+        })}
+        <button className="btn ghost small" onClick={() => save({ ...c, keys: {} })}>Reset keys</button>
+      </div>
+    </section>
+  );
+}

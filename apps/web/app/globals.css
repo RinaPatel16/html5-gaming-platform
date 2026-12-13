@@ -136,6 +136,11 @@ label { font-weight: 600; }
 .player.portrait { aspect-ratio: 3 / 4; max-width: min(100%, 560px); margin-inline: auto; }
 .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .player:fullscreen { aspect-ratio: auto; max-height: none; border-radius: 0; }
+body.theatre { overflow: hidden; }
+.theatre-wrap { position: fixed; inset: 0; z-index: 100; background: #05030f; padding: 12px; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.theatre-wrap .player { max-height: calc(100vh - 96px); max-width: calc((100vh - 96px) * 4 / 3); margin-inline: auto; }
+.theatre-wrap .player.portrait { max-width: calc((100vh - 96px) * 3 / 4); }
+.theatre-wrap .player-bar { color: #fff; }
 .player-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #fff; text-align: center; padding: 24px; background: #0b0820e6; z-index: 2; }
 .player-bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; justify-content: space-between; margin: var(--space-3) 0; }
 .progress { width: 220px; height: 8px; border-radius: 99px; background: #ffffff22; overflow: hidden; }

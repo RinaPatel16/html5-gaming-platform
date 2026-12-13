@@ -29,7 +29,7 @@ export function adminRoutes(db: pg.Pool) {
     staff(req);
     const q = parse(pagination.extend({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), q: z.string().max(80).optional() }), req.query);
     const out = await db.query(
-      `SELECT id, slug, title, status, source, featured, verification, updated_at, count(*) OVER()::int AS total FROM games
+      `SELECT id, slug, title, status, source, featured, verification, variants, hint_policy, updated_at, count(*) OVER()::int AS total FROM games
        WHERE ($1::text IS NULL OR status=$1) AND ($2::text IS NULL OR title ILIKE '%'||$2||'%') ORDER BY title LIMIT $3 OFFSET $4`,
       [q.status ?? null, q.q ?? null, q.limit, q.offset]);
     res.json({ items: out.rows, total: out.rows[0]?.total ?? 0 });

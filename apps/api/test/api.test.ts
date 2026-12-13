@@ -246,10 +246,14 @@ describe('play sessions, score integrity and rewards', () => {
   it('Pair Bloom: perfect clear unlocks Perfect Garden', async () => {
     const g = await guest(app);
     const start = await request(app).post('/api/v1/game-sessions').set('x-h5-client', 'web').set(auth(g.token)).send({ gameSlug: 'pair-bloom' }).expect(201);
-    const st = pairbloom.createPairBloom(start.body.seed, 'sprout');
+    expect(start.body).toMatchObject({ seed: 0, reveal: true });
+    // The test plays as an all-knowing player by reading the server-side seed; every flip still goes through the reveal API.
+    const seed = Number((await pool.query('SELECT seed FROM game_sessions WHERE id=$1', [start.body.sessionId])).rows[0].seed);
+    const st = pairbloom.createPairBloom(seed, 'sprout');
     const flips: number[] = [];
     const used = new Set<number>();
     st.deck.forEach((gl, i) => { if (used.has(i)) return; const j = st.deck.findIndex((h, k) => k !== i && h === gl); used.add(i); used.add(j); flips.push(i, j); pairbloom.flip(st, i); pairbloom.flip(st, j); });
+    for (const f of flips) await request(app).post(`/api/v1/game-sessions/${start.body.sessionId}/reveal`).set('x-h5-client', 'web').set(auth(g.token)).send({ variant: 'sprout', action: 'flip', index: f }).expect(200);
     await age(pool, start.body.sessionId, 10_000);
     const fin = await request(app).post(`/api/v1/game-sessions/${start.body.sessionId}/finish`).set('x-h5-client', 'web').set(auth(g.token))
       .send({ score: st.score, durationMs: 9000, replay: { level: 'sprout', flips, peeks: 0 } }).expect(200);
@@ -1267,5 +1271,206 @@ describe('phase 3 accounts and safety', () => {
     const adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
     const list = await request(app).get('/api/v1/admin/security-reports').set(auth(adminToken)).expect(200);
     expect(list.body.items[0]).toMatchObject({ summary: 'XSS in search', status: 'new' });
+  });
+});
+
+describe('phase 3 play integrity', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken = '';
+  beforeAll(async () => {
+    adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+  });
+  const serverSeed = async (id: string) => Number((await pool.query('SELECT seed FROM game_sessions WHERE id=$1', [id])).rows[0].seed);
+  const reveal = (token: string, id: string, body: object) => request(app).post(`/api/v1/game-sessions/${id}/reveal`).set(H).set(auth(token)).send(body);
+
+  /** Plays a perfect Pair Bloom run through the reveal API and finishes it. */
+  async function perfectPairBloom(token: string, variant: 'sprout' | 'bloom' | 'garden', opts: { mode?: string; peeks?: number } = {}) {
+    const start = await request(app).post('/api/v1/game-sessions').set(H).set(auth(token)).send({ gameSlug: 'pair-bloom', mode: opts.mode ?? 'ranked' }).expect(201);
+    const st = pairbloom.createPairBloom(await serverSeed(start.body.sessionId), variant);
+    for (let p = 0; p < (opts.peeks ?? 0); p++) await reveal(token, start.body.sessionId, { variant, action: 'peek' }).expect(200);
+    const flips: number[] = [];
+    const used = new Set<number>();
+    st.deck.forEach((gl, i) => { if (used.has(i)) return; const j = st.deck.findIndex((h, k) => k !== i && h === gl); used.add(i); used.add(j); flips.push(i, j); pairbloom.flip(st, i); pairbloom.flip(st, j); });
+    for (const f of flips) await reveal(token, start.body.sessionId, { variant, action: 'flip', index: f }).expect(200);
+    await age(pool, start.body.sessionId, 30_000);
+    const fin = await request(app).post(`/api/v1/game-sessions/${start.body.sessionId}/finish`).set(H).set(auth(token))
+      .send({ score: st.score, durationMs: 29_000, replay: { level: variant, flips, peeks: opts.peeks ?? 0 }, assisted: (opts.peeks ?? 0) > 0 }).expect(200);
+    return { start: start.body, fin: fin.body, score: st.score };
+  }
+
+  it('SCR-013: the client never gets the seed; faces come one flip at a time and the replay must match the reveals', async () => {
+    const g = await guest(app);
+    const s = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'pair-bloom' }).expect(201);
+    expect(s.body).toMatchObject({ seed: 0, reveal: true, variants: ['sprout', 'bloom', 'garden'], gameVersion: '1.2' });
+    const deck = pairbloom.createDeck(await serverSeed(s.body.sessionId), 'sprout');
+    const r1 = await reveal(g.token, s.body.sessionId, { variant: 'sprout', action: 'flip', index: 3 }).expect(200);
+    expect(r1.body.faces).toEqual([{ index: 3, face: deck[3] }]);
+    await reveal(g.token, s.body.sessionId, { variant: 'sprout', action: 'flip', index: 3 }).expect(400); // same card twice
+    await reveal(g.token, s.body.sessionId, { variant: 'garden', action: 'flip', index: 4 }).expect(400); // cannot switch size mid-run
+    await reveal(g.token, s.body.sessionId, { variant: 'sprout', action: 'flip', index: 99 }).expect(400);
+    const other = await guest(app);
+    await reveal(other.token, s.body.sessionId, { variant: 'sprout', action: 'flip', index: 4 }).expect(404);
+    const peek = await reveal(g.token, s.body.sessionId, { variant: 'sprout', action: 'peek' }).expect(200);
+    expect(peek.body.faces).toHaveLength(12);
+    // A replay that adds flips the server never revealed is rejected.
+    await age(pool, s.body.sessionId, 20_000);
+    const fin = await request(app).post(`/api/v1/game-sessions/${s.body.sessionId}/finish`).set(H).set(auth(g.token))
+      .send({ score: 0, durationMs: 19_000, replay: { level: 'sprout', flips: [3, 4], peeks: 1 } }).expect(200);
+    expect(fin.body.status).toBe('rejected');
+    // Games without the capability refuse reveals.
+    const gw = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'glowworm' }).expect(201);
+    expect(gw.body.reveal).toBe(false);
+    await reveal(g.token, gw.body.sessionId, { variant: 'standard', action: 'peek' }).expect(400);
+  });
+
+  it('PLY-021 / SCR-010: each variant has its own board and personal best; sessions record the game version', async () => {
+    const g = await guest(app);
+    const small = await perfectPairBloom(g.token, 'sprout');
+    expect(small.fin).toMatchObject({ status: 'finished', variant: 'sprout', ranked: true, personalBest: small.score });
+    const big = await perfectPairBloom(g.token, 'garden');
+    expect(big.fin).toMatchObject({ variant: 'garden', personalBest: big.score });
+    const row = await pool.query('SELECT variant, game_version FROM game_sessions WHERE id=$1', [small.start.sessionId]);
+    expect(row.rows[0]).toEqual({ variant: 'sprout', game_version: '1.2' });
+    const sprout = await request(app).get('/api/v1/leaderboards/pair-bloom?period=all&variant=sprout').set(auth(g.token)).expect(200);
+    expect(sprout.body.me).toMatchObject({ score: small.score });
+    expect(sprout.body.variants).toEqual(['sprout', 'bloom', 'garden']);
+    const garden = await request(app).get('/api/v1/leaderboards/pair-bloom?period=all&variant=garden').set(auth(g.token)).expect(200);
+    expect(garden.body.me).toMatchObject({ score: big.score });
+    const def = await request(app).get('/api/v1/leaderboards/pair-bloom?period=all').set(auth(g.token)).expect(200);
+    expect(def.body.variant).toBe('bloom');
+    expect(def.body.me).toBeNull();
+    await request(app).get('/api/v1/leaderboards/pair-bloom?variant=huge').expect(400);
+  });
+
+  it('PLY-021: daily runs are fixed to the default variant; challenges keep the creator\'s variant', async () => {
+    const g = await guest(app);
+    const d = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'pair-bloom', mode: 'daily' }).expect(201);
+    expect(d.body.variant).toBe('bloom');
+    await reveal(g.token, d.body.sessionId, { variant: 'sprout', action: 'flip', index: 0 }).expect(400);
+    await reveal(g.token, d.body.sessionId, { variant: 'bloom', action: 'flip', index: 0 }).expect(200);
+    const run = await perfectPairBloom(g.token, 'sprout');
+    const ch = await request(app).post('/api/v1/challenges').set(H).set(auth(g.token)).send({ sessionId: run.start.sessionId }).expect(201);
+    expect(ch.body.variant).toBe('sprout');
+    const friend = await guest(app);
+    const fs = await request(app).post('/api/v1/game-sessions').set(H).set(auth(friend.token)).send({ gameSlug: 'pair-bloom', challengeCode: ch.body.code }).expect(201);
+    expect(fs.body).toMatchObject({ mode: 'challenge', variant: 'sprout', seed: 0 });
+    await reveal(friend.token, fs.body.sessionId, { variant: 'garden', action: 'flip', index: 0 }).expect(400);
+  });
+
+  it('PLY-020: hint policy is admin-configurable; penalty mode keeps hinted runs ranked minus points', async () => {
+    const g = await guest(app);
+    const hinted = await perfectPairBloom(g.token, 'sprout', { peeks: 1 });
+    expect(hinted.fin).toMatchObject({ assisted: true, ranked: false, hints: 1 });
+    await request(app).put('/api/v1/admin/games/pair-bloom/hint-policy').set(H).set(auth(g.token)).send({ mode: 'penalty', penalty: 40, reason: 'trial' }).expect(401);
+    await request(app).put('/api/v1/admin/games/pair-bloom/hint-policy').set(H).set(auth(adminToken)).send({ mode: 'penalty', penalty: 40 }).expect(400);
+    await request(app).put('/api/v1/admin/games/reflex-lab/hint-policy').set(H).set(auth(adminToken)).send({ mode: 'penalty', penalty: 40, reason: 'trial' }).expect(400);
+    await request(app).put('/api/v1/admin/games/pair-bloom/hint-policy').set(H).set(auth(adminToken)).send({ mode: 'penalty', penalty: 40, reason: 'trial week' }).expect(200);
+    try {
+      const pen = await perfectPairBloom(g.token, 'sprout', { peeks: 2 });
+      expect(pen.fin).toMatchObject({ assisted: false, ranked: true, hints: 2, hintPenalty: 80, score: pen.score - 80 });
+      expect(pen.fin.achievements.map((a: { id: string }) => a.id)).not.toContain('pairbloom-perfect');
+      const raw = await pool.query('SELECT score, raw_score FROM game_sessions WHERE id=$1', [pen.start.sessionId]);
+      expect(raw.rows[0]).toEqual({ score: pen.score - 80, raw_score: pen.score });
+      const audit = await pool.query("SELECT details FROM audit_logs WHERE action='game.hint_policy' ORDER BY created_at DESC LIMIT 1");
+      expect(audit.rows[0].details).toMatchObject({ reason: 'trial week', after: { mode: 'penalty', penalty: 40 } });
+      expect((await request(app).get('/api/v1/games/pair-bloom').expect(200)).body.hintPolicy).toEqual({ mode: 'penalty', penalty: 40 });
+    } finally {
+      await request(app).put('/api/v1/admin/games/pair-bloom/hint-policy').set(H).set(auth(adminToken)).send({ mode: 'unranked', reason: 'trial over' }).expect(200);
+    }
+  });
+
+  it('SCR-012: replay-verified boards accept only verified runs; plausibility games say so', async () => {
+    const g = await guest(app);
+    const s = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'glowworm' }).expect(201);
+    await pool.query("UPDATE game_sessions SET status='finished', finished_at=now(), score=999999, integrity='plausible' WHERE id=$1", [s.body.sessionId]);
+    const board = await request(app).get('/api/v1/leaderboards/glowworm?period=all&limit=100').set(auth(g.token)).expect(200);
+    expect(board.body.me).toBeNull();
+    expect(board.body.entries.some((e: { score: number }) => e.score === 999999)).toBe(false);
+    const reflex = await request(app).get('/api/v1/leaderboards/reflex-lab?period=all').expect(200);
+    expect(reflex.body.rules).toMatch(/plausibility/);
+  });
+
+  it('SCR-009: staff can remove a score; the player appeals; a reinstated score returns as reviewed', async () => {
+    const g = await guest(app);
+    const reg = await request(app).post('/api/v1/auth/register').set(H).set(auth(g.token)).send({ birthYear: 1990, email: 'appeal@example.com', password: 'correct horse battery', username: 'appealer' }).expect(201);
+    const token = reg.body.token as string;
+    const { start, run } = await playVerifiedGlowworm(token);
+    const lb = () => request(app).get('/api/v1/leaderboards/glowworm?period=all&limit=100').set(auth(token)).expect(200);
+    expect((await lb()).body.me).toMatchObject({ score: run.score });
+    await request(app).post(`/api/v1/admin/scores/${start.sessionId}/remove`).set(H).set(auth(token)).send({ reason: 'nope' }).expect(403);
+    await request(app).post(`/api/v1/admin/scores/${start.sessionId}/remove`).set(H).set(auth(adminToken)).send({ reason: 'impossible route' }).expect(200);
+    await request(app).post(`/api/v1/admin/scores/${start.sessionId}/remove`).set(H).set(auth(adminToken)).send({ reason: 'again' }).expect(400);
+    expect((await lb()).body.me).toBeNull();
+    const notes = await request(app).get('/api/v1/me/notifications').set(auth(token)).expect(200);
+    expect(notes.body.items[0].body).toContain('impossible route');
+    const unc = await request(app).get('/api/v1/me/scores/uncounted').set(auth(token)).expect(200);
+    expect(unc.body.scores[0]).toMatchObject({ id: start.sessionId, status: 'removed', reason: 'impossible route', canAppeal: true });
+    await request(app).post(`/api/v1/me/scores/${start.sessionId}/appeal`).set(H).set(auth(token)).send({ message: 'short' }).expect(400);
+    await request(app).post(`/api/v1/me/scores/${start.sessionId}/appeal`).set(H).set(auth(g.token)).send({ message: 'I really did play this run myself.' }).expect(401);
+    await request(app).post(`/api/v1/me/scores/${start.sessionId}/appeal`).set(H).set(auth(token)).send({ message: 'I really did play this run myself.' }).expect(201);
+    await request(app).post(`/api/v1/me/scores/${start.sessionId}/appeal`).set(H).set(auth(token)).send({ message: 'I really did play this run myself.' }).expect(409);
+    const appeals = await request(app).get('/api/v1/admin/appeals').set(auth(adminToken)).expect(200);
+    expect(appeals.body.appeals.find((a: { sessionId: string }) => a.sessionId === start.sessionId)).toMatchObject({ why: 'impossible route', message: 'I really did play this run myself.' });
+    await request(app).post(`/api/v1/admin/appeals/${start.sessionId}/resolve`).set(H).set(auth(adminToken)).send({ decision: 'reinstated', resolution: 'Route checked, it is possible.' }).expect(200);
+    await request(app).post(`/api/v1/admin/appeals/${start.sessionId}/resolve`).set(H).set(auth(adminToken)).send({ decision: 'upheld', resolution: 'changed my mind' }).expect(400);
+    expect((await lb()).body.me).toMatchObject({ score: run.score, integrity: 'reviewed' });
+    const audit = await pool.query("SELECT action FROM audit_logs WHERE target=$1 ORDER BY created_at", [`session:${start.sessionId}`]);
+    expect(audit.rows.map((r) => r.action)).toEqual(['score.remove', 'appeal.resolve']);
+    // Rejected runs can be appealed too.
+    const s = await request(app).post('/api/v1/game-sessions').set(H).set(auth(token)).send({ gameSlug: 'glowworm' }).expect(201);
+    const rej = await request(app).post(`/api/v1/game-sessions/${s.body.sessionId}/finish`).set(H).set(auth(token)).send({ score: 5000, durationMs: 1000, replay: { moves: [] } }).expect(200);
+    expect(rej.body.status).toBe('rejected');
+    await request(app).post(`/api/v1/me/scores/${s.body.sessionId}/appeal`).set(H).set(auth(token)).send({ message: 'My connection dropped near the end.' }).expect(201);
+    await request(app).post(`/api/v1/admin/appeals/${s.body.sessionId}/resolve`).set(H).set(auth(adminToken)).send({ decision: 'upheld', resolution: 'The replay did not match the score.' }).expect(200);
+    const after = await request(app).get('/api/v1/me/scores/uncounted').set(auth(token)).expect(200);
+    expect(after.body.scores.find((x: { id: string }) => x.id === s.body.sessionId)).toMatchObject({ appeal: { status: 'upheld' }, canAppeal: false });
+  });
+
+  it('SCR-009: a board reset keeps the old standings as a past board; weekly boards are snapshotted', async () => {
+    const g = await guest(app);
+    const { run } = await playVerifiedGlowworm(g.token);
+    const before = await request(app).get('/api/v1/leaderboards/glowworm?period=all&limit=100').set(auth(g.token)).expect(200);
+    expect(before.body.me).toMatchObject({ score: run.score });
+    await request(app).post('/api/v1/admin/leaderboards/glowworm/reset').set(H).set(auth(adminToken)).send({}).expect(400);
+    const r = await request(app).post('/api/v1/admin/leaderboards/glowworm/reset').set(H).set(auth(adminToken)).send({ reason: 'season start' }).expect(200);
+    expect(r.body.variant).toBe('standard');
+    const after = await request(app).get('/api/v1/leaderboards/glowworm?period=all&limit=100').set(auth(g.token)).expect(200);
+    expect(after.body.entries).toEqual([]);
+    expect(after.body.resetAt).toBeTruthy();
+    const hist = await request(app).get('/api/v1/leaderboards/glowworm/history').expect(200);
+    expect(hist.body.snapshots[0].key).toBe(r.body.snapshot);
+    expect(hist.body.snapshots[0].entries.length).toBe(before.body.totalPlayers > 20 ? 20 : before.body.totalPlayers);
+    // A run from last week appears in last week's snapshot the first time this week's board is opened.
+    const sp = await request(app).post('/api/v1/game-sessions').set(H).set(auth(g.token)).send({ gameSlug: 'sprint-sums' }).expect(201);
+    await pool.query("UPDATE game_sessions SET status='finished', score=77, integrity='verified', started_at=date_trunc('week', now()) - interval '2 days', finished_at=date_trunc('week', now()) - interval '2 days' WHERE id=$1", [sp.body.sessionId]);
+    await request(app).get('/api/v1/leaderboards/sprint-sums?period=weekly').expect(200);
+    const sh = await request(app).get('/api/v1/leaderboards/sprint-sums/history').expect(200);
+    const week = sh.body.snapshots.find((x: { key: string }) => x.key.startsWith('week-'));
+    expect(week.entries.some((e: { score: number }) => e.score === 77)).toBe(true);
+  });
+
+  it('PLY-026: three save slots, an active slot, labels, export and import', async () => {
+    const g = await guest(app);
+    const put = (body: object) => request(app).put('/api/v1/me/saves/glowworm').set(H).set(auth(g.token)).send(body);
+    await put({ data: { best: 1 }, expectedVersion: 0 }).expect(200);
+    await put({ data: { best: 2 }, expectedVersion: 0, slot: 2 }).expect(200);
+    expect((await request(app).get('/api/v1/me/saves/glowworm').set(auth(g.token)).expect(200)).body).toMatchObject({ data: { best: 1 }, slot: 1 });
+    await request(app).put('/api/v1/me/saves/glowworm/active').set(H).set(auth(g.token)).send({ slot: 2 }).expect(200);
+    expect((await request(app).get('/api/v1/me/saves/glowworm').set(auth(g.token)).expect(200)).body).toMatchObject({ data: { best: 2 }, slot: 2 });
+    await request(app).patch('/api/v1/me/saves/glowworm/slots/2').set(H).set(auth(g.token)).send({ label: 'Speed run' }).expect(200);
+    await request(app).patch('/api/v1/me/saves/glowworm/slots/3').set(H).set(auth(g.token)).send({ label: 'Empty' }).expect(404);
+    const slots = await request(app).get('/api/v1/me/saves/glowworm/slots').set(auth(g.token)).expect(200);
+    expect(slots.body.active).toBe(2);
+    expect(slots.body.slots.map((s: { used: boolean; label: string | null }) => [s.used, s.label])).toEqual([[true, null], [true, 'Speed run'], [false, null]]);
+    const ex = await request(app).get('/api/v1/me/saves/glowworm/export').set(auth(g.token)).expect(200);
+    expect(ex.headers['content-disposition']).toContain('joyloop-glowworm-saves.json');
+    expect(ex.body).toMatchObject({ format: 'joyloop-save', v: 1, game: 'glowworm' });
+    expect(ex.body.slots).toHaveLength(2);
+    await request(app).post('/api/v1/me/saves/sprint-sums/import').set(H).set(auth(g.token)).send({ slot: 1, file: ex.body }).expect(400); // wrong game
+    await request(app).post('/api/v1/me/saves/glowworm/import').set(H).set(auth(g.token)).send({ slot: 3, file: { ...ex.body, format: 'other' } }).expect(400);
+    await request(app).post('/api/v1/me/saves/glowworm/import').set(H).set(auth(g.token)).send({ slot: 3, file: ex.body, fromSlot: 2 }).expect(200);
+    expect((await request(app).get('/api/v1/me/saves/glowworm?slot=3').set(auth(g.token)).expect(200)).body).toMatchObject({ data: { best: 2 }, slot: 3 });
+    const all = await request(app).get('/api/v1/me/export').set(auth(g.token)).expect(200);
+    expect(all.body.saves.filter((s: { slug: string }) => s.slug === 'glowworm')).toHaveLength(3);
   });
 });

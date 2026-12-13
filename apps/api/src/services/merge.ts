@@ -15,8 +15,8 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
     `INSERT INTO recent_plays(user_id,game_id,last_played_at,plays) SELECT $2, game_id, last_played_at, plays FROM recent_plays WHERE user_id=$1
      ON CONFLICT (user_id,game_id) DO UPDATE SET last_played_at=GREATEST(recent_plays.last_played_at, EXCLUDED.last_played_at), plays=recent_plays.plays+EXCLUDED.plays`, [guestId, playerId]);
   await tx.query(
-    `INSERT INTO saves(user_id,game_id,data,version,updated_at) SELECT $2, game_id, data, version, updated_at FROM saves WHERE user_id=$1
-     ON CONFLICT (user_id,game_id) DO UPDATE SET data=EXCLUDED.data, version=saves.version+1, updated_at=EXCLUDED.updated_at
+    `INSERT INTO saves(user_id,game_id,slot,label,data,version,updated_at) SELECT $2, game_id, slot, label, data, version, updated_at FROM saves WHERE user_id=$1
+     ON CONFLICT (user_id,game_id,slot) DO UPDATE SET data=EXCLUDED.data, version=saves.version+1, updated_at=EXCLUDED.updated_at
      WHERE EXCLUDED.updated_at > saves.updated_at`, [guestId, playerId]);
   // Reward ledger clean-up BEFORE anything moves (independent review findings H2):
   //  - achievement XP the account already earned must not be counted twice;
@@ -55,6 +55,7 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
   await tx.query('DELETE FROM favourites WHERE user_id=$1', [guestId]);
   await tx.query('DELETE FROM recent_plays WHERE user_id=$1', [guestId]);
   await tx.query('DELETE FROM saves WHERE user_id=$1', [guestId]);
+  await tx.query('DELETE FROM save_active_slot WHERE user_id=$1', [guestId]);
   await tx.query('DELETE FROM user_achievements WHERE user_id=$1', [guestId]);
   await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [guestId]);
   await tx.query('UPDATE users SET deleted_at=now(), xp=0 WHERE id=$1', [guestId]);

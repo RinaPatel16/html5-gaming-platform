@@ -51,6 +51,8 @@ export interface SeedGame {
   minDurationMs: number; featured: boolean; releaseDate: string;
   players?: 'single' | 'local-multi' | 'online-multi'; series?: string;
   updates?: [version: string, date: string, notes: string][];
+  /** Separately-ranked variants (PLY-021). The first listed is used for daily and event boards unless defaultVariant says otherwise. */
+  variants?: string[]; defaultVariant?: string;
 }
 
 /** Series (DIS-038): our own groupings of related originals. */
@@ -82,8 +84,11 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['puzzle', 'brain', 'casual', 'family', 'educational'], tags: ['memory', 'matching', 'cards', 'relaxing', 'daily'],
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 3, difficulty: 'easy',
     moods: ['relax', 'brain', 'family'], accessibility: ['keyboard-only', 'no-time-pressure', 'reduced-motion', 'colour-friendly', 'one-hand'],
-    capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
-    verification: 'replay', minDurationMs: 2000, featured: true, releaseDate: '2026-12-11', series: 'brain-gym', updates: [FIRST_RELEASE, ['1.1', '2026-12-12', 'Progress now saves to your profile, and the game remembers the garden size you played last.']],
+    capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'server-reveal'],
+    verification: 'replay', minDurationMs: 2000, featured: true, releaseDate: '2026-12-11', series: 'brain-gym',
+    updates: [FIRST_RELEASE, ['1.1', '2026-12-12', 'Progress now saves to your profile, and the game remembers the garden size you played last.'],
+      ['1.2', '2026-12-13', 'Each garden size now has its own leaderboard. Cards are revealed by the server one at a time, so nobody can peek at the layout.']],
+    variants: ['sprout', 'bloom', 'garden'], defaultVariant: 'bloom',
   },
   {
     slug: 'sprint-sums', title: 'Sprint Sums', short: 'Solve as many sums as you can in 60 seconds.',
