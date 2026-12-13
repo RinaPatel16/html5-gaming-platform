@@ -1,13 +1,15 @@
 import type { MetadataRoute } from 'next';
 import { SITE_URL } from '@/lib/config';
 import { getJson } from '@/lib/server-api';
+import { GUIDES } from '@/lib/guides';
 import type { Category, GameCard } from '@/lib/types';
 
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const statics = ['', '/games', '/categories', '/a-z', '/daily', '/quests', '/collections', '/leaderboards', '/about', '/help', '/support', '/accessibility', '/parents', '/developers', '/roadmap', '/security', '/privacy-choices'];
+  const statics = ['', '/games', '/categories', '/a-z', '/daily', '/quests', '/collections', '/leaderboards', '/about', '/help', '/support', '/guides', '/newsletter', '/accessibility', '/parents', '/developers', '/roadmap', '/security', '/privacy-choices'];
   const out: MetadataRoute.Sitemap = statics.map((p) => ({ url: `${SITE_URL}${p}`, changeFrequency: 'daily', priority: p === '' ? 1 : 0.6 }));
+  GUIDES.forEach((g) => out.push({ url: `${SITE_URL}/guides/${g.slug}`, lastModified: g.updated, changeFrequency: 'monthly', priority: 0.5 }));
   try {
     const [games, cats, dir] = await Promise.all([
       getJson<{ items: GameCard[] }>('/games?limit=100&sort=title', 3600),

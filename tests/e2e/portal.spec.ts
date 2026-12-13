@@ -128,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -861,4 +861,27 @@ test('admin users: suspend a player from the console; they see why at sign-in; l
   await pp.getByRole('button', { name: 'Sign in' }).click();
   await expect(pp).toHaveURL(/\/profile/);
   await player.close();
+});
+
+test('guides and newsletter: a game links to its guide; signup needs consent and age; bad unsubscribe links are explained', async ({ page }) => {
+  await page.goto('/game/stack-four');
+  await page.getByRole('link', { name: /How to play Stack Four/ }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Stack Four: beating the computer' })).toBeVisible();
+  const ld = JSON.parse(await page.locator('script[type="application/ld+json"]').first().textContent() ?? '{}');
+  expect(ld).toMatchObject({ '@type': 'Article', headline: 'Stack Four: beating the computer' });
+  await page.getByRole('link', { name: 'Game guides' }).first().click();
+  await expect(page.getByRole('link', { name: /Mine Meadow: deduction guide/ })).toBeVisible();
+
+  await page.goto('/newsletter');
+  await page.getByLabel('Email').fill(`e2e-news-${Date.now().toString(36)}@example.test`);
+  const subscribe = page.getByRole('button', { name: 'Subscribe' });
+  await expect(subscribe).toBeDisabled();
+  await page.getByLabel(/Send me the Joyloop newsletter/).check();
+  await expect(subscribe).toBeDisabled();
+  await page.getByLabel('I am 16 or older.').check();
+  await subscribe.click();
+  await expect(page.getByRole('status')).toHaveText('Check your inbox for a confirmation link.');
+  await page.goto(`/newsletter?unsubscribe=${'a'.repeat(43)}`);
+  await page.getByRole('button', { name: 'Unsubscribe' }).click();
+  await expect(page.locator('p[role=alert]')).toHaveText('This unsubscribe link is not valid.');
 });

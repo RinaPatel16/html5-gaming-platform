@@ -56,6 +56,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/about">About</Link>
                 <Link href="/help">Help &amp; FAQ</Link>
                 <Link href="/support">Support</Link>
+                <Link href="/guides">Game guides</Link>
+                <Link href="/newsletter">Newsletter</Link>
                 <Link href="/accessibility">Accessibility</Link>
                 <Link href="/parents">For parents</Link>
                 <Link href="/guidelines">Community guidelines</Link>

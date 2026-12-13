@@ -14,6 +14,7 @@ import { integrityRoutes } from './routes/integrity';
 import { analyticsRoutes } from './routes/analytics';
 import { supportRoutes } from './routes/support';
 import { adminToolRoutes } from './routes/adminTools';
+import { newsletterRoutes } from './routes/newsletter';
 import { startSettingsRefresh } from './services/settings';
 import { openApiSpec } from './openapi';
 
@@ -78,6 +79,7 @@ export function createApp(db: pg.Pool) {
   v1.use(analyticsRoutes(db));
   v1.use(supportRoutes(db));
   v1.use(adminToolRoutes(db));
+  v1.use(newsletterRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

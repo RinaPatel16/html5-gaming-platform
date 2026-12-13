@@ -214,6 +214,7 @@ export function meRoutes(db: pg.Pool) {
       user: (await q('SELECT id, kind, email, email_verified_at, username, display_name, avatar, xp, locale, country, age_band, show_on_leaderboards, (mfa_enabled_at IS NOT NULL) AS mfa_enabled, created_at FROM users WHERE id=$1'))[0],
       consent: await q('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
       analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
+      newsletter: await q(`SELECT status, consent_text, created_at, confirmed_at, unsubscribed_at FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)`),
       supportRequests: await q(`SELECT t.category, t.subject, t.status, t.bug, t.created_at, (SELECT json_agg(json_build_object('staff', m.staff, 'body', m.body, 'at', m.created_at) ORDER BY m.id) FROM support_messages m WHERE m.ticket_id=t.id) AS messages FROM support_tickets t WHERE t.user_id=$1 ORDER BY t.created_at`),
       experiments: await q('SELECT experiment_key, variant, assigned_at FROM experiment_assignments WHERE user_id=$1'),
       favourites: await q('SELECT g.slug, f.created_at FROM favourites f JOIN games g ON g.id=f.game_id WHERE f.user_id=$1'),
@@ -241,6 +242,7 @@ export function meRoutes(db: pg.Pool) {
     await withTx(db, async (tx) => {
       for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records', 'analytics_events', 'experiment_assignments', 'support_tickets']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
+      await tx.query('DELETE FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)', [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);

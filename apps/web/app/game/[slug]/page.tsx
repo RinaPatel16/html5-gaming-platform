@@ -8,6 +8,7 @@ import type { GameDetail } from '@/lib/types';
 import { Player } from '@/components/Player';
 import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
+import { guideFor } from '@/lib/guides';
 import { ResetGameProgress } from '@/components/ResetGameProgress';
 import { SaveSlots } from '@/components/SaveSlots';
 import { SaveOffline } from '@/components/OfflineVault';
@@ -86,6 +87,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
               <ul style={{ margin: 0, paddingLeft: 18 }}>{g.achievements.map((a) => <li key={a.id}><b>{a.name}</b>: {a.description} <span className="muted small">(+{a.xp} XP)</span></li>)}</ul>
             </section>
           )}
+          {guideFor(g.slug) && <p><Link href={`/guides/${g.slug}`}>How to play {g.title}: rules, scoring and tips</Link></p>}
           <ReportForm slug={g.slug} />
           <div><ResetGameProgress slug={g.slug} title={g.title} /></div>
           {g.capabilities.includes('save') && <SaveSlots slug={g.slug} title={g.title} />}

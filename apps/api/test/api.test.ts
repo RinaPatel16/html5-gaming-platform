@@ -1887,10 +1887,43 @@ describe('admin users and health (ADM-008)', () => {
 
   it('ADM-008: the health view reports database, queues and play numbers from live data', async () => {
     const h = await request(app).get('/api/v1/admin/health').set(A()).expect(200);
-    expect(h.body.db).toMatchObject({ ok: true, migration: '013_user_admin.sql' });
+    expect(h.body.db).toMatchObject({ ok: true, migration: expect.stringMatching(/^\d{3}_.*\.sql$/) });
+    expect(h.body.db.migration >= '013_user_admin.sql').toBe(true);
     expect(h.body.queues).toEqual(expect.objectContaining({ openSupport: expect.any(Number), openAppeals: expect.any(Number), emailFailed: expect.any(Number) }));
     expect(h.body.play.finished24h).toBeGreaterThan(0);
     const g = await guest(app);
     await request(app).get('/api/v1/admin/health').set(auth(g.token)).expect(401);
+  });
+});
+
+describe('newsletter (SEO-005)', () => {
+  const H = { 'x-h5-client': 'web' };
+  const linkToken = async (email: string, kind: 'confirm' | 'unsubscribe') => {
+    const m = (await pool.query("SELECT body FROM email_outbox WHERE to_addr=$1 AND template='newsletter_confirm' ORDER BY id DESC LIMIT 1", [email])).rows[0];
+    return new RegExp(`${kind}=([A-Za-z0-9_-]{43})`).exec(m.body)![1]!;
+  };
+
+  it('SEO-005: double opt-in with recorded consent, neutral answers, and one-click unsubscribe', async () => {
+    const email = `news-${Date.now().toString(36)}@example.com`;
+    await request(app).post('/api/v1/newsletter').set(H).send({ email, consent: true }).expect(400);
+    await request(app).post('/api/v1/newsletter').set(H).send({ email, consent: false, olderThan16: true }).expect(400);
+    const r = await request(app).post('/api/v1/newsletter').set(H).send({ email: email.toUpperCase(), consent: true, olderThan16: true }).expect(202);
+    expect((await pool.query('SELECT status, consent_text FROM newsletter_subscriptions WHERE email=$1', [email])).rows[0]).toMatchObject({ status: 'pending', consent_text: expect.stringContaining('16 or older') });
+    const t = await linkToken(email, 'confirm');
+    expect(await linkToken(email, 'unsubscribe')).toBe(t);
+    await request(app).post('/api/v1/newsletter/confirm').set(H).send({ token: 'x'.repeat(43) }).expect(400);
+    await request(app).post('/api/v1/newsletter/confirm').set(H).send({ token: t }).expect(200);
+    await request(app).post('/api/v1/newsletter/confirm').set(H).send({ token: t }).expect(200); // idempotent
+    // Signing up again with a confirmed address sends nothing and answers exactly the same.
+    const before = (await pool.query('SELECT count(*)::int AS n FROM email_outbox WHERE to_addr=$1', [email])).rows[0].n;
+    const again = await request(app).post('/api/v1/newsletter').set(H).send({ email, consent: true, olderThan16: true }).expect(202);
+    expect(again.body).toEqual(r.body);
+    expect((await pool.query('SELECT count(*)::int AS n FROM email_outbox WHERE to_addr=$1', [email])).rows[0].n).toBe(before);
+    await request(app).post('/api/v1/newsletter/unsubscribe').set(H).send({ token: t }).expect(200);
+    expect((await pool.query('SELECT status FROM newsletter_subscriptions WHERE email=$1', [email])).rows[0].status).toBe('unsubscribed');
+    // Confirm links stop working once unsubscribed.
+    await request(app).post('/api/v1/newsletter/confirm').set(H).send({ token: t }).expect(400);
+    const g = await guest(app);
+    await request(app).get('/api/v1/admin/newsletter').set(auth(g.token)).expect(401);
   });
 });
