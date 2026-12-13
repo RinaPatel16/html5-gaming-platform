@@ -80,3 +80,8 @@ STU-007 lists ten further originals. Phase 3 ships three that exercise every int
 **Context.** ADM-008 lists 27 admin modules. Many manage features that do not exist yet (tournaments, subscriptions, ads, developer portal, tenants). Building empty screens for them would be simulated functionality, which the charter forbids.
 **Decision.** ADM-008 covers the modules whose features exist in Phase 3 (see `docs/admin/ADMIN_MODULES.md`). The rest move, unchanged in intent, to ADM-010 (Phase 4), ADM-011 (Phase 5), ADM-012 (Phase 6) and ADM-013 (Phase 7), each built with its feature.
 **Consequences.** Nothing is dropped; each later admin module is tested with the feature it manages.
+
+## ADR-018 Community links wait for a moderated space (2026-12-13)
+**Context.** CMP-005 asks for community links (for example Discord) and a code of conduct. Creating a public Discord server or social accounts is an external action that needs the owner, and an unmoderated space would contradict our safety-by-default position.
+**Decision.** The code of conduct ships now (CMP-005, `/guidelines`). The community space moves to new CMP-007 in Phase 4 (Multiplayer & Community), to open only with named moderators and owner approval.
+**Consequences.** No placeholder or dead community link appears on the site.

@@ -128,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -884,4 +884,17 @@ test('guides and newsletter: a game links to its guide; signup needs consent and
   await page.goto(`/newsletter?unsubscribe=${'a'.repeat(43)}`);
   await page.getByRole('button', { name: 'Unsubscribe' }).click();
   await expect(page.locator('p[role=alert]')).toHaveText('This unsubscribe link is not valid.');
+});
+
+test('press kit and code of conduct: only true facts, every original listed, conduct rules with appeals', async ({ page, request }) => {
+  await page.goto('/press');
+  await expect(page.getByRole('heading', { level: 1, name: 'Press kit' })).toBeVisible();
+  const api = await (await request.get('http://localhost:4000/api/v1/games?limit=100')).json();
+  const originals = api.items.filter((g: { source: string }) => g.source === 'original');
+  await expect(page.getByRole('heading', { name: `The games (${originals.length})` })).toBeVisible();
+  for (const g of originals) await expect(page.getByRole('link', { name: g.title, exact: true })).toBeVisible();
+  await expect(page.getByText(/working name while trademark checks/)).toBeVisible();
+  await expect(page.locator('main')).not.toContainText(/million|award|#1|best-rated/i);
+  await page.goto('/guidelines');
+  for (const h of ['Play fair', 'Be kind', 'Keep it safe', 'What happens if rules are broken', 'Appeals']) await expect(page.getByRole('heading', { name: h })).toBeVisible();
 });

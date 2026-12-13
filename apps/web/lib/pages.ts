@@ -27,10 +27,16 @@ export const PAGES: Record<string, InfoPage> = {
     ['Time and wellbeing', 'We avoid pressure tactics such as punishing streaks. Daily challenges are optional and missing a day costs nothing.'],
     ['Coming next', 'Family profiles with time settings and age-appropriate discovery are on our roadmap. This guidance will be reviewed by child-safety specialists before launch.'],
   ] },
-  guidelines: { title: 'Community guidelines', description: 'How we expect everyone to behave.', draft: true, sections: [
-    ['Be fair', 'Do not use cheats, bots, or modified games to post scores. Automated checks may exclude results that cannot be confirmed.'],
-    ['Be kind', 'Usernames must not be offensive or impersonate others. We may rename or remove accounts that break these rules.'],
-    ['Report problems', 'Use “Report a problem” on any game page. Every report is reviewed by a person.'],
+  guidelines: { title: 'Community guidelines and code of conduct', description: 'How we expect everyone to behave, and what happens if they don’t.', draft: true, sections: [
+    ['Who this is for', 'Everyone who plays, makes an account, contacts support or takes part in any Joyloop community space, including staff. These rules apply anywhere you represent yourself as part of Joyloop.'],
+    ['Play fair', 'Do not use cheats, bots, automation, modified games or other people’s accounts to post scores. Do not look for ways to break scoring and keep them to yourself: report them on the Security page instead. Automated checks may exclude results that cannot be confirmed; that is not an accusation, and you can ask for a review.'],
+    ['Be kind', 'Usernames and display names must not be hateful, sexual, threatening, or impersonate another person or Joyloop staff. No harassment, bullying, or discrimination based on who someone is.'],
+    ['Keep it safe', 'Never share your own or anyone else’s personal details (address, phone number, school, passwords). Joyloop has no chat with strangers by design. If you ever feel unsafe, contact support with the “Privacy or my data” category and we will treat it as a priority.'],
+    ['No spam or selling', 'Do not advertise, sell accounts or offer to trade anything for money. Joyloop has no real-money features, and XP and achievements have no cash value.'],
+    ['Community spaces', 'Official community links (for example a Discord server) will be listed here when they open. The same rules will apply there, and their moderators will enforce them.'],
+    ['What happens if rules are broken', 'Depending on what happened: a score may be removed, a name changed, or an account suspended for a set time or, for serious or repeated harm, with no end date. Suspended players see the reason when they sign in. Every staff action is recorded with its reason.'],
+    ['Appeals', 'If you think we got it wrong, ask for a review of a score from your profile, or contact support about anything else.'],
+    ['Report problems', 'Use “Report a problem” on any game page, or the Support page. Every report is reviewed by a person.'],
   ] },
   privacy: { title: 'Privacy notice', description: 'What data we collect and why.', draft: true, sections: [
     ['Draft notice', 'This is a working draft for the development preview and is awaiting review by the site owner and will be finalized before public launch (GDPR, India DPDP and COPPA considerations are tracked in our compliance register).'],

@@ -1669,6 +1669,25 @@ describe('documentation deliverables', () => {
     for (const g of ORIGINAL_GAMES) expect(gdd, g.title).toMatch(new RegExp(`^## ${g.title}`, 'm'));
     expect(gdd).toMatch(/^## IP roadmap/m);
   });
+
+  it('BUS-006: the experiments plan states hypotheses, metrics, sample sizes, guardrails and a results log, and claims no results', () => {
+    const d = doc('business/DEMAND_EXPERIMENTS.md');
+    const rows = d.split('\n').filter((l) => /^\| E\d+ \|/.test(l));
+    expect(rows.length).toBeGreaterThanOrEqual(8);
+    for (const r of rows) expect(r.split('|').filter((c) => c.trim()).length, r).toBe(7);
+    expect(d).toMatch(/Guardrail/);
+    expect(d).toMatch(/## Results log/);
+    expect(d).toMatch(/No experiments have run yet/);
+  });
+
+  it('OPS-008: the launch plan has stages with approval gates, channel plans with limits, and no spend without approval', () => {
+    const d = doc('marketing/LAUNCH_PLAN.md');
+    expect(d).toMatch(/## Launch stages/);
+    expect(d).toMatch(/## Channel plans/);
+    for (const ch of ['Search (SEO)', 'Newsletter', 'Communities', 'Press and creators']) expect(d).toContain(ch);
+    expect(d).toMatch(/What we never do/);
+    expect(d).toMatch(/Zero by default/);
+  });
 });
 
 describe('backups and restore (SEC-015)', () => {
