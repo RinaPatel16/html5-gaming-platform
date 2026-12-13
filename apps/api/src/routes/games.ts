@@ -195,7 +195,7 @@ export function gameRoutes(db: pg.Pool) {
         case 'category': rows = (await db.query(`${base} AND EXISTS (SELECT 1 FROM game_categories gc WHERE gc.game_id=g.id AND gc.category_slug=$1) ORDER BY g.title LIMIT 12`, [s.config.category])).rows; break;
         case 'collection': {
           const c = await db.query(`SELECT ${GAME_COLUMNS} FROM collections c JOIN collection_games cg ON cg.collection_id=c.id JOIN games g ON g.id=cg.game_id
-            WHERE c.slug=$1 AND c.visible AND g.status='published' ORDER BY cg.sort LIMIT 12`, [s.config.collection]);
+            WHERE c.slug=$1 AND c.visible AND c.deleted_at IS NULL AND g.status='published' ORDER BY cg.sort LIMIT 12`, [s.config.collection]);
           rows = c.rows; break;
         }
         case 'exclusives': rows = (await db.query(`${base} AND g.exclusive ORDER BY g.release_date DESC, g.title LIMIT 12`)).rows; break;

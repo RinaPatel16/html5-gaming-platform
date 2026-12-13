@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { requireRole } from '../auth';
 import { withTx } from '../db';
 import { ApiError, notFound, pagination, parse } from '../http';
+import { saveSetting } from './adminTools';
 import { badgeRules, badgeRulesSchema, loadSettings, rewardRules, rewardRulesSchema } from '../services/settings';
 
 /** Admin API (charter §26). Every write is audited; nothing is simulated. */
@@ -167,11 +168,7 @@ export function adminRoutes(db: pg.Pool) {
     const actor = admin(req);
     const body = parse(badgeRulesSchema.extend({ reason: z.string().trim().min(3).max(300) }), req.body);
     const { reason, ...rules } = body;
-    await withTx(db, async (tx) => {
-      const before = await tx.query("SELECT value FROM settings WHERE key='badges' FOR UPDATE");
-      await tx.query("INSERT INTO settings(key,value,updated_at) VALUES ('badges',$1,now()) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()", [rules]);
-      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'settings.update',$2,$3)", [actor.id, 'settings:badges', { before: before.rows[0]?.value ?? null, after: rules, reason }]);
-    });
+    await withTx(db, (tx) => saveSetting(tx, 'badges', rules, actor.id, reason));
     await loadSettings(db);
     res.json(badgeRules);
   });
@@ -186,11 +183,7 @@ export function adminRoutes(db: pg.Pool) {
     const actor = admin(req);
     const body = parse(rewardRulesSchema.extend({ reason: z.string().trim().min(3).max(300) }), req.body);
     const { reason, ...rules } = body;
-    await withTx(db, async (tx) => {
-      const before = await tx.query("SELECT value FROM settings WHERE key='rewards' FOR UPDATE");
-      await tx.query("INSERT INTO settings(key,value,updated_at) VALUES ('rewards',$1,now()) ON CONFLICT (key) DO UPDATE SET value=$1, updated_at=now()", [rules]);
-      await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'settings.update',$2,$3)", [actor.id, 'settings:rewards', { before: before.rows[0]?.value ?? null, after: rules, reason }]);
-    });
+    await withTx(db, (tx) => saveSetting(tx, 'rewards', rules, actor.id, reason));
     await loadSettings(db);
     res.json(rewardRules);
   });

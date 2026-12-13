@@ -13,7 +13,7 @@ const reason = z.string().trim().min(3).max(300);
 const localLink = z.string().regex(/^\/(?!\/)[A-Za-z0-9/_?=&.-]*$/, 'Links must be site paths like /games/puzzle').max(200); // no protocol-relative //host
 
 async function collectionView(db: pg.Pool, s: string, includeHidden = false) {
-  const c = await db.query('SELECT id, slug, title, description, kind, visible, sort FROM collections WHERE slug=$1', [s]);
+  const c = await db.query('SELECT id, slug, title, description, kind, visible, sort FROM collections WHERE slug=$1 AND deleted_at IS NULL', [s]);
   const row = c.rows[0];
   if (!row || (!row.visible && !includeHidden)) throw notFound('Collection');
   const games = await db.query(`SELECT ${GAME_COLUMNS}, cg.note FROM collection_games cg JOIN games g ON g.id=cg.game_id
@@ -31,7 +31,7 @@ export function discoveryRoutes(db: pg.Pool) {
   r.get('/collections', async (_req, res) => {
     const out = await db.query(`SELECT c.slug, c.title, c.description, c.kind, count(g.id)::int AS games FROM collections c
       LEFT JOIN collection_games cg ON cg.collection_id=c.id LEFT JOIN games g ON g.id=cg.game_id AND g.status='published'
-      WHERE c.visible GROUP BY c.id ORDER BY c.sort, c.title`);
+      WHERE c.visible AND c.deleted_at IS NULL GROUP BY c.id ORDER BY c.sort, c.title`);
     res.setHeader('Cache-Control', 'public, max-age=60');
     res.json({ items: out.rows });
   });
@@ -50,7 +50,7 @@ export function discoveryRoutes(db: pg.Pool) {
 
   /** Active promotional banners (DIS-011). Internal promotions only; never ads. */
   r.get('/banners', async (_req, res) => {
-    const out = await db.query('SELECT id, title, body, link FROM banners WHERE visible AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now()) ORDER BY sort, created_at DESC LIMIT 3');
+    const out = await db.query('SELECT id, title, body, link FROM banners WHERE deleted_at IS NULL AND visible AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now()) ORDER BY sort, created_at DESC LIMIT 3');
     res.json({ items: out.rows });
   });
 
@@ -108,7 +108,7 @@ export function discoveryRoutes(db: pg.Pool) {
   /* ---------- Admin: collections, banners, update notes, media (audited, reason required) ---------- */
   r.get('/admin/collections', async (req, res) => {
     staff(req);
-    const out = await db.query('SELECT slug FROM collections ORDER BY sort, title');
+    const out = await db.query('SELECT slug FROM collections WHERE deleted_at IS NULL ORDER BY sort, title');
     res.json({ items: await Promise.all(out.rows.map((c) => collectionView(db, c.slug, true))) });
   });
 
@@ -118,7 +118,7 @@ export function discoveryRoutes(db: pg.Pool) {
     const body = parse(collectionBody.extend({ slug, reason }), req.body);
     await withTx(db, async (tx) => {
       const ins = await tx.query('INSERT INTO collections(slug,title,description,kind,visible,sort) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (slug) DO NOTHING', [body.slug, body.title, body.description, body.kind, body.visible, body.sort]);
-      if (!ins.rowCount) throw new ApiError(409, 'exists', 'A collection with that address already exists');
+      if (!ins.rowCount) throw new ApiError(409, 'exists', 'A collection with that address already exists (check the trash if it was deleted)');
       await audit(tx, actor.id, 'collection.create', `collection:${body.slug}`, { reason: body.reason, title: body.title });
     });
     res.status(201).json(await collectionView(db, body.slug, true));
@@ -129,7 +129,7 @@ export function discoveryRoutes(db: pg.Pool) {
     const s = parse(slug, req.params.slug);
     const body = parse(collectionBody.partial().extend({ reason, games: z.array(z.object({ slug, note: z.string().trim().max(200).default('') })).max(48).optional() }), req.body);
     await withTx(db, async (tx) => {
-      const c = await tx.query<{ id: string }>('SELECT id FROM collections WHERE slug=$1 FOR UPDATE', [s]);
+      const c = await tx.query<{ id: string }>('SELECT id FROM collections WHERE slug=$1 AND deleted_at IS NULL FOR UPDATE', [s]);
       const id = c.rows[0]?.id;
       if (!id) throw notFound('Collection');
       const { reason: why, games, ...fields } = body;
@@ -152,7 +152,7 @@ export function discoveryRoutes(db: pg.Pool) {
     const s = parse(slug, req.params.slug);
     const body = parse(z.object({ reason }), req.body);
     await withTx(db, async (tx) => {
-      const del = await tx.query('DELETE FROM collections WHERE slug=$1 RETURNING title', [s]);
+      const del = await tx.query('UPDATE collections SET deleted_at=now(), deleted_by=$2 WHERE slug=$1 AND deleted_at IS NULL RETURNING title', [s, actor.id]);
       if (!del.rowCount) throw notFound('Collection');
       await audit(tx, actor.id, 'collection.delete', `collection:${s}`, { reason: body.reason, title: del.rows[0].title });
     });
@@ -162,7 +162,7 @@ export function discoveryRoutes(db: pg.Pool) {
   const bannerBody = z.object({ title: z.string().trim().min(2).max(80), body: z.string().trim().max(200).default(''), link: localLink.nullable().default(null), startsAt: z.iso.datetime().optional(), endsAt: z.iso.datetime().nullable().optional(), visible: z.boolean().default(true), sort: z.number().int().min(0).max(10000).default(100) });
   r.get('/admin/banners', async (req, res) => {
     staff(req);
-    res.json({ items: (await db.query('SELECT *, (visible AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())) AS live FROM banners ORDER BY sort, created_at DESC')).rows });
+    res.json({ items: (await db.query('SELECT *, (visible AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())) AS live FROM banners WHERE deleted_at IS NULL ORDER BY sort, created_at DESC')).rows });
   });
   r.post('/admin/banners', async (req, res) => {
     const actor = staff(req);
@@ -181,7 +181,7 @@ export function discoveryRoutes(db: pg.Pool) {
     const b = parse(bannerBody.partial().extend({ reason }), req.body);
     const map: Record<string, string> = { title: 'title', body: 'body', link: 'link', startsAt: 'starts_at', endsAt: 'ends_at', visible: 'visible', sort: 'sort' };
     const out = await withTx(db, async (tx) => {
-      const cur = await tx.query('SELECT * FROM banners WHERE id=$1 FOR UPDATE', [id]);
+      const cur = await tx.query('SELECT * FROM banners WHERE id=$1 AND deleted_at IS NULL FOR UPDATE', [id]);
       if (!cur.rows[0]) throw notFound('Banner');
       const { reason: why, ...fields } = b;
       for (const [k, v] of Object.entries(fields)) if (v !== undefined && map[k]) await tx.query(`UPDATE banners SET ${map[k]}=$2 WHERE id=$1`, [id, v]);
@@ -195,7 +195,7 @@ export function discoveryRoutes(db: pg.Pool) {
     const id = parse(z.string().uuid(), req.params.id);
     const body = parse(z.object({ reason }), req.body);
     await withTx(db, async (tx) => {
-      const del = await tx.query('DELETE FROM banners WHERE id=$1 RETURNING title', [id]);
+      const del = await tx.query('UPDATE banners SET deleted_at=now(), deleted_by=$2 WHERE id=$1 AND deleted_at IS NULL RETURNING title', [id, actor.id]);
       if (!del.rowCount) throw notFound('Banner');
       await audit(tx, actor.id, 'banner.delete', `banner:${id}`, { reason: body.reason, title: del.rows[0].title });
     });

@@ -13,6 +13,7 @@ import { discoveryRoutes } from './routes/discovery';
 import { integrityRoutes } from './routes/integrity';
 import { analyticsRoutes } from './routes/analytics';
 import { supportRoutes } from './routes/support';
+import { adminToolRoutes } from './routes/adminTools';
 import { startSettingsRefresh } from './services/settings';
 import { openApiSpec } from './openapi';
 
@@ -33,6 +34,7 @@ function cors(req: Request, res: Response, next: NextFunction) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition,Retry-After,X-Request-Id');
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE');
       res.setHeader('Access-Control-Allow-Headers', 'content-type,x-h5-client,x-request-id');
@@ -75,6 +77,7 @@ export function createApp(db: pg.Pool) {
   v1.use(integrityRoutes(db));
   v1.use(analyticsRoutes(db));
   v1.use(supportRoutes(db));
+  v1.use(adminToolRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

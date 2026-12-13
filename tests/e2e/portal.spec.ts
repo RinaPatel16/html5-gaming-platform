@@ -788,3 +788,36 @@ test('support: a guest files a structured bug report, staff reply from admin, an
   await expect(page.getByRole('list', { name: 'Conversation' })).toContainText('Thanks, we can reproduce this.');
   await expect(page.getByText(/We replied/)).toBeVisible();
 });
+
+test('admin tools: export a CSV, restore from the trash, and see settings history', async ({ page }) => {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  const slug = `e2e-trash-${Date.now().toString(36)}`;
+  const H = { 'x-h5-client': 'web', 'content-type': 'application/json' };
+  expect((await page.request.post('http://localhost:4000/api/v1/admin/collections', { headers: H, data: { slug, title: `Trash ${slug}`, reason: 'e2e trash' } })).status()).toBe(201);
+  expect((await page.request.delete(`http://localhost:4000/api/v1/admin/collections/${slug}`, { headers: H, data: { reason: 'e2e delete' } })).status()).toBe(204);
+
+  await page.goto('/admin');
+  await expect(page.getByRole('heading', { name: 'Bulk changes, exports and history' })).toBeVisible();
+  const dl = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export Games' }).click();
+  const file = await dl;
+  expect(file.suggestedFilename()).toMatch(/^joyloop-games-.*\.csv$/);
+  const text = (await (await file.createReadStream()).toArray()).join('');
+  expect(text).toContain('slug,title,status');
+
+  await page.getByRole('button', { name: `Restore Trash ${slug}` }).click();
+  await expect(page.getByText('Write a reason first')).toBeVisible();
+  await page.getByLabel('Reason (recorded in the audit log)').fill('restore in e2e');
+  await page.getByRole('button', { name: `Restore Trash ${slug}` }).click();
+  await expect(page.getByText(`Restored Trash ${slug}: done.`)).toBeVisible();
+  await expect(page.getByRole('button', { name: `Restore Trash ${slug}` })).toHaveCount(0);
+  expect((await page.request.get(`http://localhost:4000/api/v1/collections/${slug}`)).status()).toBe(200);
+
+  await expect(page.getByRole('cell', { name: /\(current\)/ })).toBeVisible();
+  await page.getByLabel('Setting', { exact: true }).selectOption('rewards');
+  await expect(page.getByRole('cell', { name: /sessionXp/ }).first()).toBeVisible();
+});

@@ -1752,3 +1752,86 @@ describe('support centre (OPS-005)', () => {
     expect((await pool.query('SELECT count(*)::int AS n FROM support_tickets WHERE user_id=$1', [g.id])).rows[0].n).toBe(0);
   });
 });
+
+describe('admin tools (ADM-009)', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken = '';
+  beforeAll(async () => { adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token; });
+  const A = () => auth(adminToken);
+
+  it('ADM-009: deleted collections and banners go to a trash and can be restored or purged', async () => {
+    await request(app).post('/api/v1/admin/collections').set(H).set(A()).send({ slug: 'trash-me', title: 'Trash me', reason: 'trash test' }).expect(201);
+    await request(app).get('/api/v1/collections/trash-me').expect(200);
+    await request(app).delete('/api/v1/admin/collections/trash-me').set(H).set(A()).send({ reason: 'no longer needed' }).expect(204);
+    await request(app).get('/api/v1/collections/trash-me').expect(404);
+    await request(app).post('/api/v1/admin/collections').set(H).set(A()).send({ slug: 'trash-me', title: 'Again', reason: 'recreate' }).expect(409);
+    const b = await request(app).post('/api/v1/admin/banners').set(H).set(A()).send({ title: 'Trash banner', reason: 'trash test' }).expect(201);
+    await request(app).delete(`/api/v1/admin/banners/${b.body.id}`).set(H).set(A()).send({ reason: 'ended' }).expect(204);
+    expect((await request(app).get('/api/v1/banners')).body.items.map((x: { title: string }) => x.title)).not.toContain('Trash banner');
+    const trash = await request(app).get('/api/v1/admin/trash').set(A()).expect(200);
+    expect(trash.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'collection', id: 'trash-me', title: 'Trash me', deletedBy: expect.any(String) }),
+      expect.objectContaining({ kind: 'banner', id: b.body.id, title: 'Trash banner' })]));
+    await request(app).post('/api/v1/admin/trash/collection/trash-me/restore').set(H).set(A()).send({}).expect(400);
+    await request(app).post('/api/v1/admin/trash/collection/trash-me/restore').set(H).set(A()).send({ reason: 'deleted by mistake' }).expect(200);
+    await request(app).get('/api/v1/collections/trash-me').expect(200);
+    await request(app).delete(`/api/v1/admin/trash/banner/${b.body.id}`).set(H).set(A()).send({ reason: 'purge' }).expect(204);
+    expect((await pool.query('SELECT count(*)::int AS n FROM banners WHERE id=$1', [b.body.id])).rows[0].n).toBe(0);
+    await request(app).post(`/api/v1/admin/trash/banner/${b.body.id}/restore`).set(H).set(A()).send({ reason: 'too late' }).expect(404);
+    const audit = (await pool.query("SELECT action FROM audit_logs WHERE target IN ('collection:trash-me', $1) ORDER BY id", [`banner:${b.body.id}`])).rows.map((x) => x.action);
+    expect(audit).toEqual(['collection.create', 'collection.delete', 'banner.create', 'banner.delete', 'collection.restore', 'banner.purge']);
+  });
+
+  it('ADM-009: settings keep a version history and roll back to an earlier version (validated and audited)', async () => {
+    const start = (await request(app).get('/api/v1/admin/settings/badges').set(A()).expect(200)).body;
+    await request(app).put('/api/v1/admin/settings/badges').set(H).set(A()).send({ ...start, newDays: 7, reason: 'shorter new badge' }).expect(200);
+    await request(app).put('/api/v1/admin/settings/badges').set(H).set(A()).send({ ...start, newDays: 3, reason: 'even shorter' }).expect(200);
+    const hist = (await request(app).get('/api/v1/admin/settings/badges/history').set(A()).expect(200)).body.items;
+    expect(hist[0]).toMatchObject({ current: true, value: { newDays: 3 }, reason: 'even shorter' });
+    const original = hist.find((h: { value: { newDays: number } }) => h.value.newDays === start.newDays);
+    expect(original).toBeTruthy();
+    await request(app).post('/api/v1/admin/settings/badges/rollback').set(H).set(A()).send({ version: original.version }).expect(400);
+    await request(app).post('/api/v1/admin/settings/badges/rollback').set(H).set(A()).send({ version: 999999, reason: 'nope' }).expect(404);
+    await request(app).post('/api/v1/admin/settings/badges/rollback').set(H).set(A()).send({ version: original.version, reason: 'undo experiment' }).expect(200);
+    expect((await request(app).get('/api/v1/admin/settings/badges').set(A())).body).toEqual(start);
+    const after = (await request(app).get('/api/v1/admin/settings/badges/history').set(A())).body.items;
+    expect(after[0]).toMatchObject({ current: true, rolledBackFrom: original.version, reason: 'undo experiment' });
+    expect((await pool.query("SELECT action FROM audit_logs WHERE target='settings:badges' ORDER BY id DESC LIMIT 1")).rows[0].action).toBe('settings.rollback');
+    // A stored version that no longer passes today's rules cannot be rolled back to.
+    const bad = await pool.query<{ id: string }>("INSERT INTO settings_history(key,value,reason) VALUES ('badges','{\"newDays\":-5}','corrupt') RETURNING id");
+    await request(app).post('/api/v1/admin/settings/badges/rollback').set(H).set(A()).send({ version: Number(bad.rows[0]!.id), reason: 'try bad' }).expect(400);
+    await pool.query('DELETE FROM settings_history WHERE id=$1', [bad.rows[0]!.id]);
+  });
+
+  it('ADM-009: bulk updates are all-or-nothing and audited per item; CSV exports are Excel-safe and audited', async () => {
+    const g = await guest(app);
+    await request(app).post('/api/v1/admin/games/bulk').set(H).set(auth(g.token)).send({ slugs: ['glowworm'], featured: true, reason: 'x x x' }).expect(401);
+    await request(app).post('/api/v1/admin/games/bulk').set(H).set(A()).send({ slugs: ['glowworm', 'no-such-game'], featured: true, reason: 'feature' }).expect(404);
+    const before = (await pool.query("SELECT slug, featured FROM games WHERE slug IN ('glowworm','reflex-lab') ORDER BY slug")).rows;
+    const bulk = await request(app).post('/api/v1/admin/games/bulk').set(H).set(A()).send({ slugs: ['glowworm', 'reflex-lab'], featured: false, reason: 'rotate featured' }).expect(200);
+    expect(bulk.body.updated).toBe(2);
+    const logs = await pool.query("SELECT target FROM audit_logs WHERE details->>'bulk'=$1 ORDER BY target", [bulk.body.batch]);
+    expect(logs.rows.map((x) => x.target)).toEqual(['game:glowworm', 'game:reflex-lab']);
+    for (const b of before) await pool.query('UPDATE games SET featured=$2 WHERE slug=$1', [b.slug, b.featured]);
+
+    await request(app).post('/api/v1/games/glowworm/reports').set(H).send({ kind: 'other', message: '=HYPERLINK("http://x","click")' }).expect(201);
+    await request(app).post('/api/v1/games/glowworm/reports').set(H).send({ kind: 'other', message: 'second, with "quotes"' }).expect(201);
+    const open = (await request(app).get('/api/v1/admin/reports?status=open').set(A())).body.items.slice(0, 2).map((x: { id: string }) => x.id);
+    await request(app).post('/api/v1/admin/reports/bulk').set(H).set(A()).send({ ids: [...open, crypto.randomUUID()], status: 'dismissed', reason: 'batch' }).expect(404);
+    expect((await request(app).get('/api/v1/admin/reports?status=open').set(A())).body.items.slice(0, 2).map((x: { id: string }) => x.id)).toEqual(open);
+
+    const csv = await request(app).get('/api/v1/admin/export/reports.csv').set(A()).expect(200);
+    expect(csv.headers['content-type']).toMatch(/text\/csv/);
+    expect(csv.headers['content-disposition']).toMatch(/attachment; filename="joyloop-reports-\d{4}-\d{2}-\d{2}\.csv"/);
+    expect(csv.text.charCodeAt(0)).toBe(0xfeff);
+    expect(csv.text).toContain(`"'=HYPERLINK(""http://x"",""click"")"`);
+    expect(csv.text).toContain('"second, with ""quotes"""');
+    await request(app).post('/api/v1/admin/reports/bulk').set(H).set(A()).send({ ids: open, status: 'dismissed', reason: 'batch close' }).expect(200);
+    const games = await request(app).get('/api/v1/admin/export/games.csv').set(A()).expect(200);
+    expect(games.text.split('\r\n')[0]).toBe('﻿slug,title,status,source,featured,verification,variants,plays_7d,updated_at');
+    expect(games.text).toMatch(/\r\nglowworm,Glowworm,published,/);
+    await request(app).get('/api/v1/admin/export/users.csv').set(A()).expect(404);
+    await request(app).get('/api/v1/admin/export/audit.csv').set(auth(g.token)).expect(401);
+    expect((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='export' AND target='export:reports'")).rows[0].n).toBeGreaterThanOrEqual(1);
+  });
+});
