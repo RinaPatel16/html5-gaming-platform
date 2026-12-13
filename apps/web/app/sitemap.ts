@@ -6,7 +6,7 @@ import type { Category, GameCard } from '@/lib/types';
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const statics = ['', '/games', '/categories', '/a-z', '/daily', '/quests', '/leaderboards', '/about', '/help', '/accessibility', '/parents', '/developers', '/roadmap'];
+  const statics = ['', '/games', '/categories', '/a-z', '/daily', '/quests', '/collections', '/leaderboards', '/about', '/help', '/accessibility', '/parents', '/developers', '/roadmap'];
   const out: MetadataRoute.Sitemap = statics.map((p) => ({ url: `${SITE_URL}${p}`, changeFrequency: 'daily', priority: p === '' ? 1 : 0.6 }));
   try {
     const [games, cats, dir] = await Promise.all([

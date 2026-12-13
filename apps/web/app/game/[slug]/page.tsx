@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { RateGame } from '@/components/RateGame';
 import { Fragment } from 'react';
 import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
@@ -62,6 +63,21 @@ export default async function GamePage({ params, searchParams }: { params: Promi
             <h3>Controls</h3>
             <dl className="kv">{Object.entries(g.controls).map(([k, v]) => <Fragment key={k}><dt>{k[0]!.toUpperCase() + k.slice(1)}</dt><dd>{v}</dd></Fragment>)}</dl>
           </section>
+          {((g.screenshots?.length ?? 0) > 0 || g.trailer) && (
+            <section className="card" aria-labelledby="media-h">
+              <h2 id="media-h">Screenshots</h2>
+              {g.trailer && <video controls preload="none" src={g.trailer.url} aria-label={g.trailer.alt} style={{ width: '100%', borderRadius: 8, marginBottom: 8 }} />}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <div className="shots">{(g.screenshots ?? []).map((m) => <img key={m.url} src={m.url} alt={m.alt} loading="lazy" decoding="async" />)}</div>
+            </section>
+          )}
+          <RateGame slug={g.slug} initial={g.rating ?? { likes: 0, dislikes: 0, total: 0, likedPercent: null }} />
+          {(g.updates?.length ?? 0) > 0 && (
+            <section className="card" aria-labelledby="updates-h" data-testid="updates">
+              <h2 id="updates-h">What&apos;s new</h2>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>{g.updates!.map((u) => <li key={u.version}><b>Version {u.version}</b> <span className="muted small">({u.publishedAt.slice(0, 10)})</span>: {u.notes}</li>)}</ul>
+            </section>
+          )}
           {g.achievements.length > 0 && (
             <section className="card">
               <h2>Achievements</h2>
@@ -86,6 +102,9 @@ export default async function GamePage({ params, searchParams }: { params: Promi
               <dt>Download</dt><dd>{g.sizeKb > 0 ? `${g.sizeKb} KB (measured)` : 'Not measured yet'}</dd>
               <dt>Scores</dt><dd>{g.verification === 'replay' ? 'Verified by replay' : g.verification === 'plausibility' ? 'Plausibility-checked' : 'Not verified'}</dd>
               <dt>Age</dt><dd>{g.ageRating === 'all' ? 'All ages' : g.ageRating}</dd>
+              <dt>Players</dt><dd>{g.players === 'single' || !g.players ? 'Single player' : g.players === 'local-multi' ? 'Multiplayer (same device)' : 'Online multiplayer'}</dd>
+              {g.seriesInfo && <><dt>Series</dt><dd><Link href={`/series/${g.seriesInfo.slug}`}>{g.seriesInfo.title}</Link></dd></>}
+              {g.exclusive && <><dt>Available</dt><dd>Only on this site</dd></>}
             </dl>
             {g.accessibility.length > 0 && <><h3 style={{ marginTop: 14 }}>Accessibility</h3><div className="chips">{g.accessibility.map((a) => <Link key={a} className="chip" href={`/games?accessibility=${a}`}>{ACCESS_LABEL[a] ?? a}</Link>)}</div></>}
             <h3 style={{ marginTop: 14 }}>Tags</h3>

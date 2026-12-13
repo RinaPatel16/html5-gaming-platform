@@ -8,6 +8,7 @@ const csp = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: ${GAMES}`,
+  `media-src 'self' ${GAMES}`, // trailers are self-hosted on the games origin
   `connect-src 'self' ${API}${isDev ? ' ws:' : ''}`,
   `frame-src ${GAMES}`,
   "object-src 'none'",

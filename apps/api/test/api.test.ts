@@ -967,3 +967,162 @@ describe('phase 3 engagement', () => {
     expect((await pool.query('SELECT count(*)::int AS n FROM notifications WHERE user_id=$1', [p.id])).rows[0].n).toBe(0);
   });
 });
+
+describe('phase 3 discovery', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken: string;
+  const home = async (q = '', token?: string) => {
+    const req = request(app).get(`/api/v1/home${q}`);
+    if (token) req.set(auth(token));
+    return (await req.expect(200)).body.sections as { key: string; games: { slug: string; reason?: string }[] }[];
+  };
+  async function finishedRun(userId: string, slug: string, at = new Date()) {
+    await pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,status,finished_at,score,duration_ms,integrity) SELECT $1, id, 'ranked', 1, 'finished', $3, 5, 60000, 'verified' FROM games WHERE slug=$2`, [userId, slug, at]);
+  }
+  beforeAll(async () => {
+    adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+  });
+
+  it('SRC-008: filters by age rating, player count and series', async () => {
+    await pool.query("UPDATE games SET age_rating='12+' WHERE slug='prism-breaker'");
+    const young = await request(app).get('/api/v1/games?ageMax=7&limit=50').expect(200);
+    expect(young.body.items.map((g: { slug: string }) => g.slug)).not.toContain('prism-breaker');
+    expect(young.body.total).toBe(4);
+    const teen = await request(app).get('/api/v1/games?ageMax=12&limit=50').expect(200);
+    expect(teen.body.total).toBe(5);
+    await pool.query("UPDATE games SET age_rating='all' WHERE slug='prism-breaker'");
+    expect((await request(app).get('/api/v1/games?players=multi').expect(200)).body.total).toBe(0);
+    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(5);
+    const s = await request(app).get('/api/v1/games?series=brain-gym').expect(200);
+    expect(s.body.items.map((g: { slug: string }) => g.slug).sort()).toEqual(['pair-bloom', 'reflex-lab', 'sprint-sums']);
+    await request(app).get('/api/v1/games?ageMax=5').expect(400);
+  });
+
+  it('GD-016/DIS-022: only players who finished a game can rate it; percentages need enough votes; top rated uses real votes', async () => {
+    const g = await guest(app);
+    await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(g.token)).send({ value: 1 }).expect(403);
+    await finishedRun(g.id, 'reflex-lab');
+    const r1 = await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(g.token)).send({ value: 1 }).expect(200);
+    expect(r1.body.rating).toMatchObject({ likes: 1, dislikes: 0, likedPercent: null });
+    await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(g.token)).send({ value: 5 }).expect(400);
+    const flip = await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(g.token)).send({ value: -1 }).expect(200);
+    expect(flip.body.rating).toMatchObject({ likes: 0, dislikes: 1 });
+    expect((await request(app).get('/api/v1/games/reflex-lab').set(auth(g.token)).expect(200)).body.myRating).toBe(-1);
+    expect((await home()).some((s) => s.key === 'top-rated')).toBe(false); // not enough votes anywhere yet
+    await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(g.token)).send({ value: 1 }).expect(200);
+    for (let i = 0; i < 5; i++) {
+      const v = await guest(app);
+      await finishedRun(v.id, 'reflex-lab');
+      await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(v.token)).send({ value: 1 }).expect(200);
+    }
+    const detail = await request(app).get('/api/v1/games/reflex-lab').expect(200);
+    expect(detail.body.rating).toMatchObject({ likes: 6, dislikes: 0, total: 6, likedPercent: 100 });
+    const top = (await home()).find((s) => s.key === 'top-rated');
+    expect(top?.games.map((x) => x.slug)).toEqual(['reflex-lab']);
+    // DIS-026: a well-liked game that few people play is a hidden gem (at or below the median weekly plays).
+    const plays = async (slug: string) => (await request(app).get(`/api/v1/games/${slug}`).expect(200)).body.plays7d as number;
+    const filler = await guest(app);
+    const target = await plays('reflex-lab');
+    for (const other of ['pair-bloom', 'prism-breaker', 'sprint-sums']) for (let n = await plays(other); n < target; n++) await finishedRun(filler.id, other);
+    const gems = (await home()).find((s) => s.key === 'hidden-gems');
+    expect(gems?.games.map((x) => x.slug)).toContain('reflex-lab');
+    await request(app).put('/api/v1/games/reflex-lab/rating').set(H).set(auth(g.token)).send({ value: 0 }).expect(200);
+    expect((await request(app).get('/api/v1/games/reflex-lab').expect(200)).body.rating.likes).toBe(5);
+    const sorted = await request(app).get('/api/v1/games?sort=rating').expect(200);
+    expect(sorted.body.items[0].slug).toBe('reflex-lab');
+  });
+
+  it('DIS-026: rising needs real growth in finished plays week over week', async () => {
+    const before = (await home()).find((s) => s.key === 'rising');
+    const g = await guest(app);
+    const old = new Date(Date.now() - 10 * 86400_000);
+    await finishedRun(g.id, 'pair-bloom', old);
+    const pb = (await request(app).get('/api/v1/games/pair-bloom').expect(200)).body.plays7d as number;
+    for (let i = 0; i < Math.max(0, 5 - pb); i++) await finishedRun(g.id, 'pair-bloom');
+    const rising = (await home()).find((s) => s.key === 'rising');
+    expect(rising?.games.map((x) => x.slug)).toContain('pair-bloom');
+    expect(before === undefined || !before.games.some((x) => x.slug === 'pair-bloom') || pb >= 5).toBe(true);
+  });
+
+  it('DIS-014: editors curate collections with a reason; homepage shows editor picks', async () => {
+    const list = await request(app).get('/api/v1/collections').expect(200);
+    expect(list.body.items.map((c: { slug: string }) => c.slug)).toEqual(expect.arrayContaining(['editors-picks', 'coffee-break']));
+    const picks = await request(app).get('/api/v1/collections/editors-picks').expect(200);
+    expect(picks.body.games[0]).toMatchObject({ slug: 'pair-bloom', note: expect.any(String) });
+    expect((await home()).find((s) => s.key === 'editor-picks')?.games.map((x) => x.slug)).toEqual(['pair-bloom', 'glowworm', 'sprint-sums']);
+    const g = await guest(app);
+    await request(app).post('/api/v1/admin/collections').set(H).set(auth(g.token)).send({ slug: 'x-x', title: 'X' }).expect(401);
+    await request(app).post('/api/v1/admin/collections').set(H).set(auth(adminToken)).send({ slug: 'quick-wins', title: 'Quick wins' }).expect(400);
+    await request(app).post('/api/v1/admin/collections').set(H).set(auth(adminToken)).send({ slug: 'quick-wins', title: 'Quick wins', reason: 'new playlist' }).expect(201);
+    await request(app).patch('/api/v1/admin/collections/quick-wins').set(H).set(auth(adminToken)).send({ games: [{ slug: 'nope-game' }], reason: 'add' }).expect(400);
+    const upd = await request(app).patch('/api/v1/admin/collections/quick-wins').set(H).set(auth(adminToken)).send({ games: [{ slug: 'reflex-lab', note: 'One minute.' }, { slug: 'sprint-sums' }], reason: 'add games' }).expect(200);
+    expect(upd.body.games.map((x: { slug: string }) => x.slug)).toEqual(['reflex-lab', 'sprint-sums']);
+    await request(app).patch('/api/v1/admin/collections/quick-wins').set(H).set(auth(adminToken)).send({ visible: false, reason: 'hide' }).expect(200);
+    await request(app).get('/api/v1/collections/quick-wins').expect(404);
+    await request(app).delete('/api/v1/admin/collections/quick-wins').set(H).set(auth(adminToken)).send({ reason: 'cleanup' }).expect(204);
+    const audit = await request(app).get('/api/v1/admin/audit').set(auth(adminToken)).expect(200);
+    expect(audit.body.items.slice(0, 4).map((a: { action: string }) => a.action)).toEqual(['collection.delete', 'collection.update', 'collection.update', 'collection.create']);
+  });
+
+  it('DIS-011: banners are scheduled, link only inside the site, and are audited', async () => {
+    await request(app).post('/api/v1/admin/banners').set(H).set(auth(adminToken)).send({ title: 'Evil', link: 'https://evil.example', reason: 'x x x' }).expect(400);
+    await request(app).post('/api/v1/admin/banners').set(H).set(auth(adminToken)).send({ title: 'Evil', link: '//evil.example', reason: 'x x x' }).expect(400);
+    const live = await request(app).post('/api/v1/admin/banners').set(H).set(auth(adminToken)).send({ title: 'Weekly challenge is live', body: 'Same course for everyone.', link: '/quests', reason: 'promote event' }).expect(201);
+    await request(app).post('/api/v1/admin/banners').set(H).set(auth(adminToken)).send({ title: 'Future', startsAt: new Date(Date.now() + 86400_000).toISOString(), reason: 'schedule' }).expect(201);
+    const pub = await request(app).get('/api/v1/banners').expect(200);
+    expect(pub.body.items.map((b: { title: string }) => b.title)).toEqual(['Weekly challenge is live']);
+    await request(app).patch(`/api/v1/admin/banners/${live.body.id}`).set(H).set(auth(adminToken)).send({ visible: false, reason: 'pause' }).expect(200);
+    expect((await request(app).get('/api/v1/banners').expect(200)).body.items).toHaveLength(0);
+    await request(app).delete(`/api/v1/admin/banners/${live.body.id}`).set(H).set(auth(adminToken)).send({ reason: 'done' }).expect(204);
+  });
+
+  it('GD-003/GD-017/DIS-038/DIS-021: screenshots, trailer, update notes, series and exclusives', async () => {
+    const d = await request(app).get('/api/v1/games/glowworm').expect(200);
+    expect(d.body.screenshots).toHaveLength(2);
+    expect(d.body.screenshots[0].url).toMatch(/\/glowworm\/media\/shot-1\.png$/);
+    expect(d.body.updates.map((u: { version: string }) => u.version)).toEqual(['1.1', '1.0']);
+    expect(d.body.seriesInfo).toMatchObject({ slug: 'light-arcade' });
+    expect(d.body.exclusive).toBe(true);
+    expect(d.body.trailer).toBeNull();
+    await request(app).put('/api/v1/admin/games/glowworm/trailer').set(H).set(auth(adminToken)).send({ url: 'javascript:alert(1)', reason: 'try' }).expect(400);
+    await request(app).put('/api/v1/admin/games/glowworm/trailer').set(H).set(auth(adminToken)).send({ url: 'https://cdn.example.com/glowworm.mp4', reason: 'trailer' }).expect(400); // external hosts are blocked by CSP anyway
+    await request(app).put('/api/v1/admin/games/glowworm/trailer').set(H).set(auth(adminToken)).send({ url: '/glowworm/media/trailer.webm', reason: 'trailer' }).expect(204);
+    expect((await request(app).get('/api/v1/games/glowworm').expect(200)).body.trailer.url).toMatch(/\/glowworm\/media\/trailer\.webm$/);
+    await request(app).put('/api/v1/admin/games/glowworm/trailer').set(H).set(auth(adminToken)).send({ url: null, reason: 'remove' }).expect(204);
+    await request(app).post('/api/v1/admin/games/glowworm/updates').set(H).set(auth(adminToken)).send({ version: '1.2', notes: 'Smoother turning on touch screens.', reason: 'release' }).expect(201);
+    await request(app).post('/api/v1/admin/games/glowworm/updates').set(H).set(auth(adminToken)).send({ version: '1.2', notes: 'dup', reason: 'release' }).expect(409);
+    const after = await request(app).get('/api/v1/games/glowworm').expect(200);
+    expect(after.body.updates[0]).toMatchObject({ version: '1.2' });
+    expect(after.body.badges).toContain('updated');
+    const series = await request(app).get('/api/v1/series/brain-gym').expect(200);
+    expect(series.body.games).toHaveLength(3);
+    await request(app).get('/api/v1/series/nope').expect(404);
+    expect((await home()).find((s) => s.key === 'exclusives')?.games).toHaveLength(5);
+  });
+
+  it('REC-001/REC-002/DIS-015/DIS-024: explainable recommendations, device-suitable picks, reset and opt-out', async () => {
+    const g = await guest(app);
+    const cold = await request(app).get('/api/v1/recommendations').set(auth(g.token)).expect(200);
+    expect(cold.body.personal).toBe(false);
+    expect((await home('', g.token)).some((s) => s.key === 'for-you')).toBe(false);
+    await playVerifiedGlowworm(g.token);
+    const recs = await request(app).get('/api/v1/recommendations').set(auth(g.token)).expect(200);
+    expect(recs.body.personal).toBe(true);
+    expect(recs.body.items.map((x: { slug: string }) => x.slug)).not.toContain('glowworm');
+    expect(recs.body.items[0].reason).toBe('Because you played Glowworm');
+    expect((await home('', g.token)).find((s) => s.key === 'for-you')?.games[0]?.reason).toBe('Because you played Glowworm');
+    const mobile = await request(app).get('/api/v1/recommendations?device=mobile').set(auth(g.token)).expect(200);
+    expect(mobile.body.items.every((x: { devices: string[] }) => x.devices.includes('mobile'))).toBe(true);
+    await request(app).post('/api/v1/me/personalisation/reset').set(H).set(auth(g.token)).expect(204);
+    expect((await request(app).get('/api/v1/recommendations').set(auth(g.token)).expect(200)).body.personal).toBe(false);
+    await playVerifiedGlowworm(g.token);
+    expect((await request(app).get('/api/v1/recommendations').set(auth(g.token)).expect(200)).body.personal).toBe(true);
+    await request(app).put('/api/v1/me/personalisation').set(H).set(auth(g.token)).send({ personalised: false }).expect(200);
+    expect((await request(app).get('/api/v1/recommendations').set(auth(g.token)).expect(200)).body.personal).toBe(false);
+    expect((await request(app).get('/api/v1/me/personalisation').set(auth(g.token)).expect(200)).body.personalised).toBe(false);
+    // Device section appears only when the device is known.
+    expect((await home()).some((s) => s.key === 'device')).toBe(false);
+    const dev = (await home('?device=mobile')).find((s) => s.key === 'device');
+    expect(dev?.games.length).toBeGreaterThan(0);
+  });
+});

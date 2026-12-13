@@ -127,7 +127,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/quests', '/notifications', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -440,4 +440,67 @@ test('admin can tune reward rules and read the reward ledger', async ({ page }) 
   await expect(page.getByRole('status').filter({ hasText: 'Reward rules: saved.' })).toBeVisible();
   await expect(page.getByTestId('ledger')).toBeVisible();
   await expect(page.getByTestId('ledger').getByRole('cell', { name: 'visit' }).first()).toBeVisible();
+});
+
+test('discovery: screenshots, update notes, rating after playing, picks for you, collections and filters', async ({ page }) => {
+  await page.goto('/game/reflex-lab');
+  await expect(page.getByRole('heading', { name: 'Screenshots' })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Reflex Lab screenshot 1 of 2/ })).toBeVisible();
+  await expect(page.getByTestId('updates')).toContainText('Version 1.0');
+  await expect(page.getByRole('link', { name: 'Joyloop Brain Gym' })).toBeVisible();
+  await page.getByRole('button', { name: '👍 Like' }).click();
+  await expect(page.getByTestId('rate').getByRole('status')).toContainText('Finish a game first');
+
+  const frame = await startGame(page, 'glowworm');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: '👍 Like' }).click();
+  await expect(page.getByTestId('rate').getByRole('status')).toHaveText('Thanks for rating.');
+  await expect(page.getByRole('button', { name: '👍 Like' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto('/');
+  const forYou = page.getByTestId('for-you');
+  await expect(forYou).toBeVisible();
+  await expect(forYou).toContainText('Because you played Glowworm');
+  await expect(page.getByTestId('device-rail')).toContainText('Great on this device (computer)');
+  await expect(page.getByRole('region', { name: "Editor's picks" })).toBeVisible();
+
+  await page.goto('/profile?tab=privacy');
+  await page.getByLabel('Suggest games based on what I play here').uncheck();
+  await expect(page.getByTestId('personalisation').getByRole('status')).toContainText('Personal picks are off');
+  await page.goto('/');
+  await page.waitForLoadState('networkidle');
+  await expect(page.getByTestId('for-you')).toHaveCount(0);
+
+  await page.goto('/collections');
+  await page.getByRole('link', { name: 'Coffee break' }).click();
+  await expect(page.getByRole('heading', { name: 'Coffee break' })).toBeVisible();
+  await expect(page.getByText('Five rounds, about a minute.')).toBeVisible();
+
+  await page.goto('/games?players=multi');
+  await expect(page.getByText(/No games match/)).toBeVisible();
+  await page.goto('/games?ageMax=7&series=brain-gym');
+  await expect(page.locator('.game-card')).toHaveCount(3);
+});
+
+test('admin banner appears on the home page and can be removed', async ({ page }) => {
+  await page.goto('/login');
+  await page.waitForLoadState('networkidle');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  await page.goto('/admin');
+  const title = `Weekend event ${Date.now() % 100000}`;
+  await page.getByLabel('Reason for discovery changes').fill('E2E banner');
+  await page.getByLabel('Banner title').fill(title);
+  await page.getByLabel('Link (site path)').fill('/quests');
+  await page.getByRole('button', { name: 'Add banner' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'New banner: saved.' })).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'Announcements' })).toContainText(title);
+  await page.goto('/admin');
+  await page.getByLabel('Reason for discovery changes').fill('E2E cleanup');
+  await page.getByRole('button', { name: `Delete banner ${title}` }).click();
+  await expect(page.getByRole('status').filter({ hasText: `Deleted ${title}: saved.` })).toBeVisible();
 });

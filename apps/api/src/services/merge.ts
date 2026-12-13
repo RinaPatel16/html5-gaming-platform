@@ -36,6 +36,8 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
   await tx.query('INSERT INTO quest_claims(user_id,quest_id,period_key,xp,claimed_at) SELECT $2, quest_id, period_key, xp, claimed_at FROM quest_claims WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
   await tx.query('DELETE FROM quest_claims WHERE user_id=$1', [guestId]);
   await tx.query('UPDATE notifications SET user_id=$2 WHERE user_id=$1', [guestId, playerId]);
+  await tx.query('INSERT INTO game_ratings(user_id,game_id,value,updated_at) SELECT $2, game_id, value, updated_at FROM game_ratings WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
+  await tx.query('DELETE FROM game_ratings WHERE user_id=$1', [guestId]);
   const playerToday = await rewardedSessionsToday(tx, playerId);
   await tx.query(`DELETE FROM reward_ledger WHERE id IN (
       SELECT id FROM reward_ledger WHERE user_id=$1 AND reason='session' AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'

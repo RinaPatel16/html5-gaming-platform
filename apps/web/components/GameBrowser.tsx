@@ -4,7 +4,7 @@ import type { GameCard } from '@/lib/types';
 import { GameGrid } from './GameCard';
 
 export type Search = Record<string, string | string[] | undefined>;
-const ALLOWED = ['q', 'category', 'letter', 'mood', 'maxMinutes', 'device', 'orientation', 'input', 'accessibility', 'difficulty', 'sort', 'offset', 'releasedAfter', 'releasedBefore'];
+const ALLOWED = ['q', 'category', 'letter', 'mood', 'maxMinutes', 'device', 'orientation', 'input', 'accessibility', 'difficulty', 'sort', 'offset', 'releasedAfter', 'releasedBefore', 'ageMax', 'players', 'series'];
 const PAGE = 24;
 
 const FILTERS: { key: string; label: string; options: [string, string][] }[] = [
@@ -15,7 +15,9 @@ const FILTERS: { key: string; label: string; options: [string, string][] }[] = [
   { key: 'input', label: 'Controls', options: [['', 'Any controls'], ['touch', 'Touch'], ['keyboard', 'Keyboard'], ['mouse', 'Mouse'], ['gamepad', 'Gamepad']] },
   { key: 'accessibility', label: 'Accessibility', options: [['', 'Any'], ['keyboard-only', 'Keyboard only'], ['one-hand', 'One hand'], ['no-time-pressure', 'No time pressure'], ['reduced-motion', 'Reduced motion'], ['colour-friendly', 'Colour friendly'], ['screen-reader-friendly', 'Screen-reader friendly']] },
   { key: 'difficulty', label: 'Difficulty', options: [['', 'Any difficulty'], ['easy', 'Easy'], ['medium', 'Medium'], ['hard', 'Hard']] },
-  { key: 'sort', label: 'Sort', options: [['relevance', 'Best match'], ['popular', 'Most played this week'], ['newest', 'Newest'], ['title', 'A–Z']] },
+  { key: 'ageMax', label: 'Age', options: [['', 'Any age'], ['7', 'Suitable for 7+'], ['12', 'Suitable for 12+'], ['16', 'Suitable for 16+']] },
+  { key: 'players', label: 'Players', options: [['', 'Any players'], ['single', 'Single player'], ['multi', 'Multiplayer']] },
+  { key: 'sort', label: 'Sort', options: [['relevance', 'Best match'], ['popular', 'Most played this week'], ['rating', 'Best rated'], ['newest', 'Newest'], ['title', 'A–Z']] },
 ];
 
 export function toQuery(sp: Search, fixed: Record<string, string> = {}): URLSearchParams {

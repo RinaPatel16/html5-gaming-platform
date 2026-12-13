@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { z } from 'zod';
 import { config } from '../config';
 import { notFound, pagination, parse } from '../http';
+import { recommendationsFor } from '../services/recommendations';
 
 const csv = z.string().max(200).transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean)).optional();
 
@@ -22,14 +23,31 @@ const listQuery = pagination.extend({
   source: z.enum(['original', 'provider', 'developer']).optional(),
   releasedAfter: z.string().date().optional(),
   releasedBefore: z.string().date().optional(),
-  sort: z.enum(['relevance', 'popular', 'newest', 'title']).default('relevance'),
+  ageMax: z.enum(['3', '7', '12', '16', '18']).optional(),   // SRC-008: games rated at or below this age
+  players: z.enum(['single', 'local-multi', 'online-multi', 'multi']).optional(),
+  series: z.string().regex(/^[a-z0-9-]{2,60}$/).optional(),
+  sort: z.enum(['relevance', 'popular', 'newest', 'title', 'rating']).default('relevance'),
 });
 
 export const GAME_COLUMNS = `g.id, g.slug, g.title, g.short_description, g.developer, g.release_date, g.updated_at, g.source, g.entry_path, g.thumbnail_path,
   g.orientation, g.devices, g.inputs, g.session_minutes, g.difficulty, g.age_rating, g.moods, g.accessibility, g.tags, g.capabilities,
-  g.verification, g.size_kb, g.series, g.featured,
+  g.verification, g.size_kb, g.series, g.featured, g.players, g.exclusive,
+  (SELECT m.path FROM game_media m WHERE m.game_id=g.id AND m.kind='screenshot' ORDER BY m.sort DESC LIMIT 1) AS preview_path,
+  (SELECT count(*) FILTER (WHERE value=1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS likes,
+  (SELECT count(*) FILTER (WHERE value=-1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS dislikes,
   COALESCE((SELECT array_agg(gc.category_slug ORDER BY gc.category_slug) FROM game_categories gc WHERE gc.game_id=g.id), '{}') AS categories,
   (SELECT count(*)::int FROM game_sessions s WHERE s.game_id=g.id AND s.status='finished' AND s.finished_at > now() - interval '7 days') AS plays_7d`;
+
+/** Ratings are shown only once enough players have voted, so a single vote can't look like a verdict. */
+export const MIN_RATINGS = 5;
+export const AGE_ORDER = ['all', '3+', '7+', '12+', '16+', '18+'];
+/** Wilson score lower bound (95%): ranks by "likely liked" without favouring tiny samples. */
+export const WILSON_SQL = `((likes + 1.9208) / NULLIF(likes + dislikes, 0) - 1.96 * sqrt((likes * dislikes) / NULLIF(likes + dislikes, 0) + 0.9604) / NULLIF(likes + dislikes, 0)) / (1 + 3.8416 / NULLIF(likes + dislikes, 0))`;
+
+export function ratingSummary(likes: number, dislikes: number) {
+  const total = likes + dislikes;
+  return { likes, dislikes, total, likedPercent: total >= MIN_RATINGS ? Math.round((likes / total) * 100) : null };
+}
 
 export function toCard(r: Record<string, any>) {
   const rules = badgeRules;
@@ -41,6 +59,7 @@ export function toCard(r: Record<string, any>) {
     thumbnailUrl: `${config.gamesOrigin}${r.thumbnail_path}`, orientation: r.orientation, devices: r.devices, inputs: r.inputs,
     sessionMinutes: r.session_minutes, difficulty: r.difficulty, ageRating: r.age_rating, moods: r.moods, accessibility: r.accessibility,
     capabilities: r.capabilities, verification: r.verification, sizeKb: r.size_kb, series: r.series, featured: r.featured,
+    players: r.players, exclusive: r.exclusive, previewUrl: r.preview_path ? `${config.gamesOrigin}${r.preview_path}` : null, rating: ratingSummary(r.likes ?? 0, r.dislikes ?? 0),
     // Real counts only (finished sessions in the last 7 days). Never seeded or inflated.
     plays7d: r.plays_7d,
     // Badges are derived from data with automatic expiry (GAP-P05); thresholds are admin-configurable (DIS-034).
@@ -77,11 +96,15 @@ export function gameRoutes(db: pg.Pool) {
     if (q.source) where.push(`g.source = ${p(q.source)}`);
     if (q.releasedAfter) where.push(`g.release_date >= ${p(q.releasedAfter)}`);
     if (q.releasedBefore) where.push(`g.release_date <= ${p(q.releasedBefore)}`);
+    if (q.ageMax) where.push(`g.age_rating = ANY(${p(AGE_ORDER.filter((a) => a === 'all' || Number(a.replace('+', '')) <= Number(q.ageMax)))}::text[])`);
+    if (q.players) where.push(q.players === 'multi' ? `g.players <> 'single'` : `g.players = ${p(q.players)}`);
+    if (q.series) where.push(`g.series = ${p(q.series)}`);
     const order = {
       relevance: q.q ? `${rank} DESC, g.title` : 'g.featured DESC, g.release_date DESC, g.title',
       popular: 'plays_7d DESC, g.title',
       newest: 'g.release_date DESC, g.title',
       title: 'g.title',
+      rating: `(SELECT CASE WHEN likes + dislikes >= ${MIN_RATINGS} THEN ${WILSON_SQL} END FROM (SELECT count(*) FILTER (WHERE value=1) AS likes, count(*) FILTER (WHERE value=-1) AS dislikes FROM game_ratings WHERE game_id=g.id) x) DESC NULLS LAST, g.title`,
     }[q.sort];
     const sql = `SELECT ${GAME_COLUMNS}, count(*) OVER()::int AS total FROM games g WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ${p(q.limit)} OFFSET ${p(q.offset)}`;
     const out = await db.query(sql, params);
@@ -125,17 +148,27 @@ export function gameRoutes(db: pg.Pool) {
     const out = await db.query(`SELECT ${GAME_COLUMNS}, g.description, g.how_to_play, g.controls FROM games g WHERE g.slug=$1 AND g.status='published'`, [req.params.slug]);
     const g = out.rows[0];
     if (!g) throw notFound('Game');
-    const [ach, related] = await Promise.all([
+    const [ach, related, media, updates, series, myRating] = await Promise.all([
       db.query('SELECT id, name, description, xp FROM achievements WHERE game_id=$1 ORDER BY xp', [g.id]),
       db.query(
         `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published' AND g.id<>$1 ORDER BY
          (SELECT count(*) FROM game_categories a JOIN game_categories b ON a.category_slug=b.category_slug WHERE a.game_id=g.id AND b.game_id=$1) DESC, g.title LIMIT 6`, [g.id]),
+      db.query('SELECT kind, path, alt FROM game_media WHERE game_id=$1 ORDER BY kind, sort', [g.id]),
+      db.query('SELECT version, notes, published_at FROM game_updates WHERE game_id=$1 ORDER BY published_at DESC, id DESC LIMIT 10', [g.id]),
+      g.series ? db.query('SELECT slug, title FROM series WHERE slug=$1', [g.series]) : Promise.resolve({ rows: [] as { slug: string; title: string }[] }),
+      req.user ? db.query<{ value: number }>('SELECT value FROM game_ratings WHERE user_id=$1 AND game_id=$2', [req.user.id, g.id]) : Promise.resolve({ rows: [] as { value: number }[] }),
     ]);
-    res.setHeader('Cache-Control', 'public, max-age=60');
+    const mediaUrl = (m: { path: string }) => `${config.gamesOrigin}${m.path}`;
+    res.setHeader('Cache-Control', req.user ? 'private, no-store' : 'public, max-age=60');
     res.json({
       ...toCard(g), description: g.description, howToPlay: g.how_to_play, controls: g.controls,
       entryUrl: `${config.gamesOrigin}${g.entry_path}`, gamesOrigin: config.gamesOrigin,
       achievements: ach.rows, related: related.rows.map(toCard),
+      screenshots: media.rows.filter((m) => m.kind === 'screenshot').map((m) => ({ url: mediaUrl(m), alt: m.alt })),
+      trailer: media.rows.filter((m) => m.kind === 'trailer').map((m) => ({ url: mediaUrl(m), alt: m.alt }))[0] ?? null,
+      updates: updates.rows.map((u) => ({ version: u.version, notes: u.notes, publishedAt: u.published_at })),
+      seriesInfo: series.rows[0] ?? null,
+      myRating: myRating.rows[0]?.value ?? 0,
     });
   });
 
@@ -143,6 +176,8 @@ export function gameRoutes(db: pg.Pool) {
   r.get('/home', async (req, res) => {
     const sections = await db.query('SELECT key, title, kind, config FROM homepage_sections WHERE visible ORDER BY sort');
     const userId = req.user?.id;
+    const device = parse(z.object({ device: z.enum(['desktop', 'mobile', 'tablet']).optional() }), req.query).device;
+    const rated = `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published'`;
     const out = [];
     for (const s of sections.rows) {
       let rows: Record<string, any>[] = [];
@@ -156,6 +191,35 @@ export function gameRoutes(db: pg.Pool) {
         case 'time': rows = (await db.query(`${base} AND g.session_minutes <= $1 ORDER BY g.session_minutes, g.title LIMIT 12`, [s.config.maxMinutes ?? 5])).rows; break;
         case 'mood': rows = (await db.query(`${base} AND $1 = ANY(g.moods) ORDER BY g.title LIMIT 12`, [s.config.mood])).rows; break;
         case 'category': rows = (await db.query(`${base} AND EXISTS (SELECT 1 FROM game_categories gc WHERE gc.game_id=g.id AND gc.category_slug=$1) ORDER BY g.title LIMIT 12`, [s.config.category])).rows; break;
+        case 'collection': {
+          const c = await db.query(`SELECT ${GAME_COLUMNS} FROM collections c JOIN collection_games cg ON cg.collection_id=c.id JOIN games g ON g.id=cg.game_id
+            WHERE c.slug=$1 AND c.visible AND g.status='published' ORDER BY cg.sort LIMIT 12`, [s.config.collection]);
+          rows = c.rows; break;
+        }
+        case 'exclusives': rows = (await db.query(`${base} AND g.exclusive ORDER BY g.release_date DESC, g.title LIMIT 12`)).rows; break;
+        case 'device':
+          // Smart Compatibility (DIS-024): only shown when the device is known.
+          if (device) rows = (await db.query(`${base} AND $1 = ANY(g.devices) AND ($1 = 'desktop' OR 'touch' = ANY(g.inputs)) ORDER BY g.featured DESC, g.title LIMIT 12`, [device])).rows;
+          break;
+        case 'for-you':
+          if (userId) {
+            const recs = await recommendationsFor(db, userId, device, 12);
+            if (recs.personal) { out.push({ key: s.key, title: s.title, kind: s.kind, games: recs.items }); continue; }
+          }
+          break;
+        case 'top-rated':
+          // Only real votes from players who finished the game; needs a minimum number of votes (DIS-022).
+          rows = (await db.query(`SELECT * FROM (${rated}) x WHERE likes + dislikes >= ${MIN_RATINGS} ORDER BY ${WILSON_SQL} DESC, title LIMIT 12`)).rows; break;
+        case 'rising':
+          // Real finished plays this week vs the week before (DIS-026).
+          rows = (await db.query(`SELECT * FROM (${rated}) x, LATERAL (SELECT count(*)::int AS prev FROM game_sessions s WHERE s.game_id=x.id AND s.status='finished'
+              AND s.finished_at > now() - interval '14 days' AND s.finished_at <= now() - interval '7 days') p
+            WHERE plays_7d >= 5 AND plays_7d >= 2 * GREATEST(p.prev, 1) ORDER BY plays_7d::float / GREATEST(p.prev, 1) DESC LIMIT 12`)).rows; break;
+        case 'hidden-gems':
+          // Well liked but rarely played (DIS-026).
+          rows = (await db.query(`SELECT * FROM (${rated}) x WHERE likes + dislikes >= ${MIN_RATINGS} AND ${WILSON_SQL} >= 0.6
+            AND plays_7d <= (SELECT COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY n), 0) FROM (SELECT count(*) AS n FROM game_sessions s JOIN games g2 ON g2.id=s.game_id WHERE g2.status='published' AND s.status='finished' AND s.finished_at > now() - interval '7 days' GROUP BY s.game_id) m)
+            ORDER BY ${WILSON_SQL} DESC LIMIT 12`)).rows; break;
         case 'continue':
           if (userId) rows = (await db.query(`SELECT ${GAME_COLUMNS} FROM recent_plays rp JOIN games g ON g.id=rp.game_id WHERE rp.user_id=$1 AND g.status='published' ORDER BY rp.last_played_at DESC LIMIT 12`, [userId])).rows;
           break;

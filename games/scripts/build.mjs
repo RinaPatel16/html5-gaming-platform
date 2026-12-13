@@ -1,7 +1,7 @@
 // Builds each original game into dist/<slug>/{index.html, game.js, thumb.svg}.
 // Output is fully self-contained (no CDNs, no third-party assets) for the isolated games origin.
 import { build } from 'esbuild';
-import { mkdirSync, readFileSync, writeFileSync, copyFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, copyFileSync, statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -27,6 +27,11 @@ for (const [slug, title, bg] of GAMES) {
 <style>${css}body{background:${bg}}</style>
 </head><body><main id="app" aria-label="${title} game"></main><script src="game.js"></script></body></html>`);
   copyFileSync(join(root, 'src', slug, 'thumb.svg'), join(out, 'thumb.svg'));
+  const media = join(root, 'media', slug);
+  if (existsSync(media)) {
+    mkdirSync(join(out, 'media'), { recursive: true });
+    for (const f of readdirSync(media)) copyFileSync(join(media, f), join(out, 'media', f));
+  }
   const kb = (statSync(join(out, 'game.js')).size + statSync(join(out, 'index.html')).size) / 1024;
   report.push(`${slug}: ${kb.toFixed(1)} KB`);
 }

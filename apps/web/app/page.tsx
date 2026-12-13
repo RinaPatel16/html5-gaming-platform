@@ -3,6 +3,8 @@ import { getJson } from '@/lib/server-api';
 import type { HomeSection } from '@/lib/types';
 import { Rail } from '@/components/GameCard';
 import { ContinuePlaying } from '@/components/ContinuePlaying';
+import { PersonalRails } from '@/components/PersonalRails';
+import { Banners } from '@/components/Banners';
 import { BRAND } from '@/lib/config';
 
 export const revalidate = 30;
@@ -17,6 +19,7 @@ export default async function Home() {
   const featured = sections.find((s) => s.key === 'featured')?.games[0];
   return (
     <>
+      <Banners />
       <section className="hero">
         <div>
           <h1>Play something great in seconds.</h1>
@@ -46,10 +49,11 @@ export default async function Home() {
       </section>
 
       <ContinuePlaying />
+      <PersonalRails />
 
       {failed && <div className="notice warn" role="alert">We couldn&apos;t load games right now. Please refresh in a moment.</div>}
       {sections.filter((s) => s.kind !== 'continue').map((s) => (
-        <Rail key={s.key} title={s.title} games={s.games} href={s.kind === 'daily' ? '/daily' : '/games'} />
+        <Rail key={s.key} title={s.title} games={s.games} href={s.kind === 'daily' ? '/daily' : s.kind === 'collection' ? '/collections' : s.kind === 'top-rated' ? '/games?sort=rating' : '/games'} />
       ))}
     </>
   );

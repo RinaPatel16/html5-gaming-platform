@@ -10,7 +10,12 @@ export function GameCard({ game, priority = false }: { game: Game; priority?: bo
     <article className="game-card">
       <Link href={`/game/${game.slug}`} style={{ textDecoration: 'none' }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img className="thumb" src={game.thumbnailUrl} alt="" width={400} height={300} loading={priority ? 'eager' : 'lazy'} decoding="async" />
+        <span className="thumb-wrap">
+          <img className="thumb" src={game.thumbnailUrl} alt="" width={400} height={300} loading={priority ? 'eager' : 'lazy'} decoding="async" />
+          {/* Hover/focus preview (DIS-031): a real screenshot of the game, loaded lazily. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {game.previewUrl && <img className="thumb preview" src={game.previewUrl} alt="" width={400} height={300} loading="lazy" decoding="async" />}
+        </span>
         <div className="body">
           <span className="title">{game.title}<span className="sr-only">. {game.shortDescription}</span></span>
           <span className="meta">
@@ -18,7 +23,9 @@ export function GameCard({ game, priority = false }: { game: Game; priority?: bo
             <span aria-label={`Works on ${game.devices.join(', ')}`}>{game.devices.map((d) => DEVICE_ICON[d]).join(' ')}</span>
             {game.orientation !== 'any' && <span>{game.orientation === 'portrait' ? '▯ portrait' : '▭ landscape'}</span>}
             {game.verification === 'replay' && <span title="Scores are verified by replay">✓ fair scores</span>}
+            {game.rating?.likedPercent != null && <span title={`${game.rating.total} player ratings`}>👍 {game.rating.likedPercent}%</span>}
           </span>
+          {(game.reason || game.note) && <span className="small muted reason">{game.reason ?? game.note}</span>}
         </div>
       </Link>
       {game.badges.length > 0 && (

@@ -102,7 +102,7 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     if (u.kind !== 'guest') throw badRequest('Only guest progress can be reset here');
     await withTx(db, async (tx) => {
-      for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['favourites', 'recent_plays', 'saves', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_ratings', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
     });
     res.status(204).end();
@@ -142,6 +142,8 @@ export function meRoutes(db: pg.Pool) {
       notifications: await q('SELECT kind, title, body, link, created_at, read_at FROM notifications WHERE user_id=$1'),
       notificationPrefs: (await q('SELECT prefs FROM notification_prefs WHERE user_id=$1'))[0]?.prefs ?? null,
       referrals: await q('SELECT created_at, rewarded_at FROM referrals WHERE referrer_id=$1'),
+      ratings: await q('SELECT g.slug, r.value, r.updated_at FROM game_ratings r JOIN games g ON g.id=r.game_id WHERE r.user_id=$1'),
+      personalisation: (await q('SELECT personalised, personalisation_reset_at FROM users WHERE id=$1'))[0],
     };
     res.setHeader('Content-Disposition', 'attachment; filename="my-data.json"');
     res.json(data);

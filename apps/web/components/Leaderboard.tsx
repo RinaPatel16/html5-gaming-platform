@@ -37,7 +37,7 @@ export function Leaderboard({ slug, hasDaily }: { slug: string; hasDaily: boolea
                 <td style={{ textAlign: 'right' }}>{e.score} {e.integrity === 'verified' && <span title="Verified by replay" aria-label="verified">✓</span>}</td>
               </tr>
             ))}
-            {board.me && !board.entries.some((e) => e.isMe) && <tr className="me"><td>{board.me.rank}</td><td>You</td><td style={{ textAlign: 'right' }}>{board.me.score}</td></tr>}
+            {board.me && !board.entries.some((e) => e.isMe) && <tr className="me"><td>{board.me.rank}</td><td>{board.me.name} (you)</td><td style={{ textAlign: 'right' }}>{board.me.score}</td></tr>}
           </tbody>
         </table>
       )}

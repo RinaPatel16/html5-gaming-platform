@@ -7,6 +7,7 @@ const MAIN = [
   ['/games', '🎮', 'All games'],
   ['/daily', '📅', 'Daily challenges'],
   ['/quests', '🎯', 'Quests & events'],
+  ['/collections', '📚', 'Collections'],
   ['/leaderboards', '🏆', 'Leaderboards'],
   ['/a-z', '🔤', 'A–Z'],
   ['/profile', '⭐', 'My profile'],

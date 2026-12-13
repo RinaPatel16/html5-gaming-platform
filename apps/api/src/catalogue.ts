@@ -49,7 +49,18 @@ export interface SeedGame {
   devices: string[]; inputs: string[]; sessionMinutes: number; difficulty: 'easy' | 'medium' | 'hard';
   moods: string[]; accessibility: string[]; capabilities: string[]; verification: 'replay' | 'plausibility' | 'none';
   minDurationMs: number; featured: boolean; releaseDate: string;
+  players?: 'single' | 'local-multi' | 'online-multi'; series?: string;
+  updates?: [version: string, date: string, notes: string][];
 }
+
+/** Series (DIS-038): our own groupings of related originals. */
+export const SERIES: [slug: string, title: string, description: string][] = [
+  ['brain-gym', 'Joyloop Brain Gym', 'Short workouts for memory, maths and reactions. Every game takes a minute or three.'],
+  ['light-arcade', 'Light Arcade', 'Glowing arcade games about light, speed and quick hands.'],
+];
+
+const FIRST_RELEASE: [string, string, string] = ['1.0', '2026-12-11', 'First release.'];
+const CLOUD_SAVES: [string, string, string] = ['1.1', '2026-12-12', 'Your best score, play count and settings now save to your profile and follow you across devices.'];
 
 export const ORIGINAL_GAMES: SeedGame[] = [
   {
@@ -61,7 +72,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'touch'], sessionMinutes: 3, difficulty: 'medium',
     moods: ['excitement', 'focus'], accessibility: ['keyboard-only', 'one-hand', 'reduced-motion', 'colour-friendly'],
     capabilities: ['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
-    verification: 'replay', minDurationMs: 1000, featured: true, releaseDate: '2026-12-11',
+    verification: 'replay', minDurationMs: 1000, featured: true, releaseDate: '2026-12-11', series: 'light-arcade', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
   {
     slug: 'pair-bloom', title: 'Pair Bloom', short: 'Flip petals and match bloom pairs in a calm memory garden.',
@@ -72,7 +83,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 3, difficulty: 'easy',
     moods: ['relax', 'brain', 'family'], accessibility: ['keyboard-only', 'no-time-pressure', 'reduced-motion', 'colour-friendly', 'one-hand'],
     capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
-    verification: 'replay', minDurationMs: 2000, featured: true, releaseDate: '2026-12-11',
+    verification: 'replay', minDurationMs: 2000, featured: true, releaseDate: '2026-12-11', series: 'brain-gym', updates: [FIRST_RELEASE, ['1.1', '2026-12-12', 'Progress now saves to your profile, and the game remembers the garden size you played last.']],
   },
   {
     slug: 'sprint-sums', title: 'Sprint Sums', short: 'Solve as many sums as you can in 60 seconds.',
@@ -83,7 +94,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     orientation: 'portrait', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'touch'], sessionMinutes: 1, difficulty: 'medium',
     moods: ['brain', 'focus', 'competition'], accessibility: ['keyboard-only', 'reduced-motion', 'colour-friendly', 'screen-reader-friendly'],
     capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
-    verification: 'replay', minDurationMs: 5000, featured: true, releaseDate: '2026-12-11',
+    verification: 'replay', minDurationMs: 5000, featured: true, releaseDate: '2026-12-11', series: 'brain-gym', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
   {
     slug: 'reflex-lab', title: 'Reflex Lab', short: 'Five rounds. Wait for the signal, then tap as fast as you can.',
@@ -94,7 +105,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 1, difficulty: 'easy',
     moods: ['excitement', 'competition'], accessibility: ['keyboard-only', 'one-hand', 'reduced-motion'],
     capabilities: ['save', 'mute', 'score', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
-    verification: 'plausibility', minDurationMs: 5000, featured: false, releaseDate: '2026-12-11',
+    verification: 'plausibility', minDurationMs: 5000, featured: false, releaseDate: '2026-12-11', series: 'brain-gym', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
   {
     slug: 'prism-breaker', title: 'Prism Breaker', short: 'Bounce light through brick walls and shatter the prisms.',
@@ -105,7 +116,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     orientation: 'portrait', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 5, difficulty: 'medium',
     moods: ['excitement', 'focus'], accessibility: ['keyboard-only', 'reduced-motion'],
     capabilities: ['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
-    verification: 'plausibility', minDurationMs: 3000, featured: true, releaseDate: '2026-12-11',
+    verification: 'plausibility', minDurationMs: 3000, featured: true, releaseDate: '2026-12-11', series: 'light-arcade', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
 ];
 
@@ -131,6 +142,27 @@ export const HOMEPAGE_SECTIONS: [key: string, title: string, kind: string, confi
   ['relax', 'Play to relax', 'mood', { mood: 'relax' }, 60],
   ['brain', 'Brain games', 'category', { category: 'brain' }, 70],
   ['new', 'New games', 'new', {}, 80],
+  ['for-you', 'Picked for you', 'for-you', {}, 15],
+  ['device', 'Great on this device', 'device', {}, 25],
+  ['editor-picks', "Editor's picks", 'collection', { collection: 'editors-picks' }, 35],
+  ['exclusives', 'Only on Joyloop', 'exclusives', {}, 45],
+  ['top-rated', 'Top rated by players', 'top-rated', {}, 85],
+  ['rising', 'Rising this week', 'rising', {}, 90],
+  ['hidden-gems', 'Hidden gems', 'hidden-gems', {}, 95],
+];
+
+/** Editorial collections (DIS-014). Notes are our own editorial words. */
+export const COLLECTIONS: [slug: string, title: string, description: string, kind: 'editor-picks' | 'playlist', games: [slug: string, note: string][]][] = [
+  ['editors-picks', "Editor's picks", 'Games our team keeps coming back to this month.', 'editor-picks', [
+    ['pair-bloom', 'The calmest three minutes on the site.'],
+    ['glowworm', 'Easy to learn, and the daily pattern makes it a ritual.'],
+    ['sprint-sums', 'A proper brain warm-up before work or school.'],
+  ]],
+  ['coffee-break', 'Coffee break', 'Done before your drink cools down.', 'playlist', [
+    ['reflex-lab', 'Five rounds, about a minute.'],
+    ['sprint-sums', 'Sixty seconds, flat.'],
+    ['pair-bloom', 'Pick the small garden for a two-minute round.'],
+  ]],
 ];
 
 export const FEATURE_FLAGS: [key: string, enabled: boolean, description: string][] = [

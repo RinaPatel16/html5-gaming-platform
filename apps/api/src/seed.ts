@@ -2,8 +2,8 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, FEATURE_FLAGS, HOMEPAGE_SECTIONS, ORIGINAL_GAMES } from './catalogue';
-import { statSync, existsSync } from 'node:fs';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, FEATURE_FLAGS, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, SERIES } from './catalogue';
+import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const gamesDist = join(dirname(fileURLToPath(import.meta.url)), '../../../games/dist');
@@ -17,11 +17,21 @@ function measuredSizeKb(slug: string): number {
   return Math.max(1, Math.round(total / 1024));
 }
 
+const gamesMedia = join(dirname(fileURLToPath(import.meta.url)), '../../../games/media');
+/** Real screenshots captured from the built games (scripts/capture-screenshots.mjs). */
+function screenshots(slug: string): string[] {
+  const dir = join(gamesMedia, slug);
+  return existsSync(dir) ? readdirSync(dir).filter((f) => /^shot-\d+\.png$/.test(f)).sort() : [];
+}
+
 /** Idempotent: upserts the taxonomy, original games, achievements and config. */
 export async function seedCatalogue(pool: pg.Pool): Promise<void> {
   await withTx(pool, async (tx) => {
     for (const [i, [slug, name, description]] of CATEGORIES.entries()) {
       await tx.query('INSERT INTO categories(slug,name,description,sort) VALUES ($1,$2,$3,$4) ON CONFLICT (slug) DO UPDATE SET name=$2, description=$3, sort=$4', [slug, name, description, i]);
+    }
+    for (const [slug, title, description] of SERIES) {
+      await tx.query('INSERT INTO series(slug,title,description) VALUES ($1,$2,$3) ON CONFLICT (slug) DO UPDATE SET title=$2, description=$3', [slug, title, description]);
     }
     for (const g of ORIGINAL_GAMES) {
       const lic = await tx.query<{ id: string }>(
@@ -49,6 +59,25 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
       const id = res.rows[0]!.id;
       await tx.query('DELETE FROM game_categories WHERE game_id=$1', [id]);
       for (const c of g.categories) await tx.query('INSERT INTO game_categories VALUES ($1,$2)', [id, c]);
+      // Originals are only on this site (DIS-021); series and player count drive series pages and filters.
+      await tx.query('UPDATE games SET series=$2, players=$3, exclusive=true WHERE id=$1', [id, g.series ?? null, g.players ?? 'single']);
+      for (const [version, date, notes] of g.updates ?? []) {
+        await tx.query('INSERT INTO game_updates(game_id,version,notes,published_at) VALUES ($1,$2,$3,$4) ON CONFLICT (game_id,version) DO UPDATE SET notes=$3', [id, version, notes, date]);
+      }
+      const shots = screenshots(g.slug);
+      await tx.query("DELETE FROM game_media WHERE game_id=$1 AND kind='screenshot'", [id]);
+      for (const [i, f] of shots.entries()) {
+        await tx.query("INSERT INTO game_media(game_id,kind,path,alt,sort) VALUES ($1,'screenshot',$2,$3,$4)", [id, `/${g.slug}/media/${f}`, `${g.title} screenshot ${i + 1} of ${shots.length}`, i]);
+      }
+    }
+    for (const [i, [slug, title, description, kind, games]] of COLLECTIONS.entries()) {
+      // Seeded once; after that editors own the collection (changes in admin survive restarts).
+      const c = await tx.query<{ id: string }>('INSERT INTO collections(slug,title,description,kind,sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING id', [slug, title, description, kind, i * 10]);
+      const cid = c.rows[0]?.id;
+      if (!cid) continue;
+      for (const [j, [gs, note]] of games.entries()) {
+        await tx.query('INSERT INTO collection_games(collection_id,game_id,sort,note) SELECT $1, id, $3, $4 FROM games WHERE slug=$2 ON CONFLICT DO NOTHING', [cid, gs, j, note]);
+      }
     }
     for (const [id, gameSlug, name, description, xp] of ACHIEVEMENTS) {
       await tx.query(
