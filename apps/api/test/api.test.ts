@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import type { Express } from 'express';
 import type pg from 'pg';
-import { sprintsums, pairbloom, dailySeed } from '@h5/games-core';
+import { sprintsums, pairbloom, dailySeed, minemeadow, orchard, stackfour } from '@h5/games-core';
 import { setup, guest, auth, age, playGlowworm } from './helpers';
 import { openApiSpec } from '../src/openapi';
 import { createGamesApp } from '../src/gamesServer';
@@ -13,6 +13,7 @@ import { syncProvider } from '../src/providers/sync';
 import { DevFixtureAdapter } from '../src/providers/devFixture';
 import { fingerprint } from '../src/providers/types';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { hashPassword } from '../src/security';
 import { redact } from '../src/services/mailer';
 import { activeQuests, featuredAchievement, grantAchievements, inQuietHours, periodBounds, DEFAULT_NOTIFICATION_PREFS } from '../src/services/engagement';
@@ -76,9 +77,9 @@ describe('platform basics', () => {
 });
 
 describe('catalogue and search', () => {
-  it('lists the five originals with real (zero) play counts and badges', async () => {
+  it('lists the eight originals with real (zero) play counts and badges', async () => {
     const res = await request(app).get('/api/v1/games?limit=50').expect(200);
-    expect(res.body.total).toBe(5);
+    expect(res.body.total).toBe(8);
     const g = res.body.items.find((x: any) => x.slug === 'glowworm');
     expect(g.plays7d).toBe(0);
     expect(g.badges).toContain('original');
@@ -95,7 +96,7 @@ describe('catalogue and search', () => {
     const landscape = await request(app).get('/api/v1/games?orientation=landscape&sort=title').expect(200);
     expect(landscape.body.items.map((g: any) => g.slug)).not.toContain('sprint-sums');
     const noPressure = await request(app).get('/api/v1/games?accessibility=no-time-pressure').expect(200);
-    expect(noPressure.body.items.map((g: any) => g.slug)).toEqual(['pair-bloom']);
+    expect(noPressure.body.items.map((g: any) => g.slug).sort()).toEqual(['orchard-merge', 'pair-bloom', 'stack-four']);
   });
 
   it('search is typo tolerant and finds tags', async () => {
@@ -125,7 +126,7 @@ describe('catalogue and search', () => {
     const res = await request(app).get('/api/v1/games/sprint-sums').expect(200);
     expect(res.body.entryUrl).toBe('http://localhost:4100/sprint-sums/index.html');
     expect(res.body.achievements.length).toBeGreaterThan(0);
-    expect(res.body.related.length).toBe(4);
+    expect(res.body.related.length).toBe(6); // capped at six
     await request(app).get('/api/v1/games/nope').expect(404);
   });
 
@@ -734,7 +735,7 @@ describe('admin', () => {
 
   it('hiding a game removes it from the catalogue and is audited', async () => {
     const ov = await request(app).get('/api/v1/admin/overview').set(auth(adminToken)).expect(200);
-    expect(ov.body.published_games).toBe(5);
+    expect(ov.body.published_games).toBe(8);
     await request(app).patch('/api/v1/admin/games/reflex-lab').set('x-h5-client', 'web').set(auth(adminToken)).send({ status: 'hidden' }).expect(400); // reason required
     await request(app).patch('/api/v1/admin/games/reflex-lab').set('x-h5-client', 'web').set(auth(adminToken)).send({ status: 'hidden', reason: 'QA test' }).expect(200);
     await request(app).get('/api/v1/games/reflex-lab').expect(404);
@@ -997,14 +998,14 @@ describe('phase 3 discovery', () => {
     await pool.query("UPDATE games SET age_rating='12+' WHERE slug='prism-breaker'");
     const young = await request(app).get('/api/v1/games?ageMax=7&limit=50').expect(200);
     expect(young.body.items.map((g: { slug: string }) => g.slug)).not.toContain('prism-breaker');
-    expect(young.body.total).toBe(4);
+    expect(young.body.total).toBe(7);
     const teen = await request(app).get('/api/v1/games?ageMax=12&limit=50').expect(200);
-    expect(teen.body.total).toBe(5);
+    expect(teen.body.total).toBe(8);
     await pool.query("UPDATE games SET age_rating='all' WHERE slug='prism-breaker'");
     expect((await request(app).get('/api/v1/games?players=multi').expect(200)).body.total).toBe(0);
-    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(5);
+    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(8);
     const s = await request(app).get('/api/v1/games?series=brain-gym').expect(200);
-    expect(s.body.items.map((g: { slug: string }) => g.slug).sort()).toEqual(['pair-bloom', 'reflex-lab', 'sprint-sums']);
+    expect(s.body.items.map((g: { slug: string }) => g.slug).sort()).toEqual(['mine-meadow', 'orchard-merge', 'pair-bloom', 'reflex-lab', 'sprint-sums']);
     await request(app).get('/api/v1/games?ageMax=5').expect(400);
   });
 
@@ -1105,9 +1106,9 @@ describe('phase 3 discovery', () => {
     expect(after.body.updates[0]).toMatchObject({ version: '1.2' });
     expect(after.body.badges).toContain('updated');
     const series = await request(app).get('/api/v1/series/brain-gym').expect(200);
-    expect(series.body.games).toHaveLength(3);
+    expect(series.body.games).toHaveLength(5);
     await request(app).get('/api/v1/series/nope').expect(404);
-    expect((await home()).find((s) => s.key === 'exclusives')?.games).toHaveLength(5);
+    expect((await home()).find((s) => s.key === 'exclusives')?.games).toHaveLength(8);
   });
 
   it('REC-001/REC-002/DIS-015/DIS-024: explainable recommendations, device-suitable picks, reset and opt-out', async () => {
@@ -1472,5 +1473,109 @@ describe('phase 3 play integrity', () => {
     expect((await request(app).get('/api/v1/me/saves/glowworm?slot=3').set(auth(g.token)).expect(200)).body).toMatchObject({ data: { best: 2 }, slot: 3 });
     const all = await request(app).get('/api/v1/me/export').set(auth(g.token)).expect(200);
     expect(all.body.saves.filter((s: { slug: string }) => s.slug === 'glowworm')).toHaveLength(3);
+  });
+});
+
+describe('phase 3 new originals (STU-007)', () => {
+  const H = { 'x-h5-client': 'web' };
+  const start = async (token: string, slug: string, mode = 'ranked') => (await request(app).post('/api/v1/game-sessions').set(H).set(auth(token)).send({ gameSlug: slug, mode }).expect(201)).body;
+  const seedOf = async (id: string) => Number((await pool.query('SELECT seed FROM game_sessions WHERE id=$1', [id])).rows[0].seed);
+  const finish = (token: string, id: string, body: object) => request(app).post(`/api/v1/game-sessions/${id}/finish`).set(H).set(auth(token)).send(body).expect(200);
+
+  it('Mine Meadow: patches come from the server, the server times and scores the run, the client\'s score is ignored', async () => {
+    const g = await guest(app);
+    const s = await start(g.token, 'mine-meadow');
+    expect(s).toMatchObject({ seed: 0, reveal: true, variants: ['small', 'large'] });
+    const seed = await seedOf(s.sessionId);
+    const r1 = await request(app).post(`/api/v1/game-sessions/${s.sessionId}/reveal`).set(H).set(auth(g.token)).send({ variant: 'small', action: 'flip', index: 40 }).expect(200);
+    const local = minemeadow.createMeadow('small');
+    const opened = minemeadow.openPatch(local, seed, 40)!;
+    expect(r1.body.faces.map((f: { index: number }) => f.index).sort()).toEqual(opened.slice().sort());
+    await request(app).post(`/api/v1/game-sessions/${s.sessionId}/reveal`).set(H).set(auth(g.token)).send({ variant: 'small', action: 'peek' }).expect(400);
+    const field = local.field!;
+    for (let i = 0; i < field.length; i++) {
+      if (field[i] === minemeadow.THISTLE || local.open[i]) continue;
+      minemeadow.openPatch(local, seed, i);
+      await request(app).post(`/api/v1/game-sessions/${s.sessionId}/reveal`).set(H).set(auth(g.token)).send({ variant: 'small', action: 'flip', index: i }).expect(200);
+    }
+    expect(local.won).toBe(true);
+    // Make the run take 100 server seconds so the time bonus is predictable.
+    await pool.query("UPDATE game_sessions SET reveal_log = jsonb_set(reveal_log, '{t0}', to_jsonb((reveal_log->>'t1')::bigint - 100000)) WHERE id=$1", [s.sessionId]);
+    const fin = await finish(g.token, s.sessionId, { score: 999999, durationMs: 1000, replay: { size: 'small', opens: [] } });
+    expect(fin.body).toMatchObject({ status: 'finished', integrity: 'verified', variant: 'small', score: minemeadow.meadowScore(local, 100) });
+    expect(fin.body.achievements.map((a: { id: string }) => a.id)).toContain('meadow-clear');
+    // Hitting a thistle scores only the opened patches.
+    const s2 = await start(g.token, 'mine-meadow');
+    const seed2 = await seedOf(s2.sessionId);
+    const f2 = minemeadow.createField(seed2, 'large', 0);
+    await request(app).post(`/api/v1/game-sessions/${s2.sessionId}/reveal`).set(H).set(auth(g.token)).send({ variant: 'large', action: 'flip', index: 0 }).expect(200);
+    const boom = await request(app).post(`/api/v1/game-sessions/${s2.sessionId}/reveal`).set(H).set(auth(g.token)).send({ variant: 'large', action: 'flip', index: f2.indexOf(minemeadow.THISTLE) }).expect(200);
+    expect(boom.body.faces.filter((f: { face: number }) => f.face === minemeadow.THISTLE)).toHaveLength(minemeadow.MEADOW.large.thistles);
+    const fin2 = await finish(g.token, s2.sessionId, { score: 5, durationMs: 1000 });
+    expect(fin2.body).toMatchObject({ status: 'finished', variant: 'large' });
+    expect(fin2.body.achievements.map((a: { id: string }) => a.id)).not.toContain('meadow-clear');
+    // Finishing without playing is not counted.
+    const s3 = await start(g.token, 'mine-meadow');
+    expect((await finish(g.token, s3.sessionId, { score: 5000, durationMs: 1000 })).body.status).toBe('rejected');
+  });
+
+  it('Orchard Merge: verified by replaying the moves; a forged score is rejected', async () => {
+    const g = await guest(app);
+    const s = await start(g.token, 'orchard-merge');
+    const st = orchard.createOrchard(s.seed);
+    const moves: orchard.Move[] = [];
+    for (let k = 0; k < 40; k++) {
+      const m = (['L', 'D', 'R', 'U'] as orchard.Move[]).find((x) => orchard.slide({ ...st, grid: st.grid.slice(), rng: () => 0 }, x));
+      if (!m || st.over) break;
+      orchard.slide(st, m); moves.push(m);
+    }
+    await age(pool, s.sessionId, 20_000);
+    const bad = await finish(g.token, s.sessionId, { score: st.score + 100, durationMs: 19_000, replay: { moves } });
+    expect(bad.body.status).toBe('rejected');
+    const s2 = await start(g.token, 'orchard-merge');
+    const st2 = orchard.createOrchard(s2.seed);
+    const m2: orchard.Move[] = [];
+    for (let k = 0; k < 40; k++) {
+      const m = (['L', 'D', 'R', 'U'] as orchard.Move[]).find((x) => orchard.slide({ ...st2, grid: st2.grid.slice(), rng: () => 0 }, x));
+      if (!m || st2.over) break;
+      orchard.slide(st2, m); m2.push(m);
+    }
+    await age(pool, s2.sessionId, 20_000);
+    const ok = await finish(g.token, s2.sessionId, { score: st2.score, durationMs: 19_000, replay: { moves: m2 } });
+    expect(ok.body).toMatchObject({ status: 'finished', integrity: 'verified', score: st2.score, ranked: true });
+  });
+
+  it('Stack Four: the server replays the computer; easy and hard rank separately', async () => {
+    const g = await guest(app);
+    const s = await start(g.token, 'stack-four');
+    const st = stackfour.createStack(s.seed, 'easy');
+    const cols: number[] = [];
+    while (!st.winner) {
+      const c = [3, 2, 4, 1, 5, 0, 6].find((x) => stackfour.dropRow(st.board, x) >= 0)!;
+      stackfour.drop(st, c); cols.push(c);
+      if (!st.winner) stackfour.drop(st, stackfour.computerMove(st));
+    }
+    await age(pool, s.sessionId, 30_000);
+    const fin = await finish(g.token, s.sessionId, { score: stackfour.stackScore(st), durationMs: 29_000, replay: { level: 'easy', cols } });
+    expect(fin.body).toMatchObject({ status: 'finished', integrity: 'verified', variant: 'easy', score: stackfour.stackScore(st) });
+    const s2 = await start(g.token, 'stack-four');
+    await age(pool, s2.sessionId, 30_000);
+    const forged = await finish(g.token, s2.sessionId, { score: 3000, durationMs: 29_000, replay: { level: 'hard', cols: [3, 3, 3, 3] } });
+    expect(forged.body.status).toBe('rejected');
+    const easy = await request(app).get('/api/v1/leaderboards/stack-four?period=all&variant=easy').set(auth(g.token)).expect(200);
+    const hard = await request(app).get('/api/v1/leaderboards/stack-four?period=all').set(auth(g.token)).expect(200);
+    expect(hard.body.variant).toBe('hard');
+    if (fin.body.score > 0) expect(easy.body.me).toMatchObject({ score: fin.body.score });
+    expect(hard.body.me).toBeNull();
+  });
+});
+
+describe('documentation deliverables', () => {
+  const doc = (p: string) => readFileSync(new URL(`../../../docs/${p}`, import.meta.url), 'utf8');
+  it('STU-012: every original has a design document section, and there is an IP roadmap', async () => {
+    const { ORIGINAL_GAMES } = await import('../src/catalogue');
+    const gdd = doc('games/GAME_DESIGN.md');
+    for (const g of ORIGINAL_GAMES) expect(gdd, g.title).toMatch(new RegExp(`^## ${g.title}`, 'm'));
+    expect(gdd).toMatch(/^## IP roadmap/m);
   });
 });

@@ -128,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -665,4 +665,27 @@ test('admin score integrity: review queue, hint penalties and board reset are av
   await page.getByLabel('When a hint is used').selectOption('unranked');
   await page.getByRole('button', { name: 'Save hint policy' }).click();
   await expect(page.getByText('Hint policy: done.')).toBeVisible();
+});
+
+test('new originals: Mine Meadow (server-revealed), Orchard Merge and Stack Four play in the portal', async ({ page }) => {
+  let frame = await startGame(page, 'mine-meadow', 'Practice');
+  await frame.getByRole('button', { name: 'Small · 9×9' }).click();
+  const reveal = page.waitForResponse((r) => r.url().includes('/reveal'));
+  await frame.getByRole('button', { name: 'Row 5, column 5: unopened' }).click();
+  expect((await reveal).status()).toBe(200);
+  await expect(frame.getByRole('button', { name: /Row 5, column 5: (clear|\d thistles? nearby)/ })).toBeVisible();
+  await frame.getByRole('button', { name: /: unopened/ }).first().press('f');
+  await expect(frame.getByRole('button', { name: /: marked/ })).toHaveCount(1);
+
+  frame = await startGame(page, 'orchard-merge', 'Practice');
+  await frame.getByRole('button', { name: 'Plant the orchard' }).click();
+  await expect(frame.getByRole('grid', { name: 'Orchard, 5 by 5' })).toBeVisible();
+  for (const k of ['ArrowLeft', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown']) await page.keyboard.press(k);
+  await expect(frame.getByText(/Score \d+ · Best:/)).toBeVisible();
+
+  frame = await startGame(page, 'stack-four', 'Practice');
+  await frame.getByRole('button', { name: 'Easy computer' }).click();
+  await frame.getByRole('button', { name: 'Column 4: 6 spaces left' }).click();
+  await expect(frame.getByRole('button', { name: 'Column 4: 5 spaces left' }).or(frame.getByRole('button', { name: 'Column 4: 4 spaces left' }))).toBeVisible();
+  await expect(frame.getByText('Easy · Your turn')).toBeVisible();
 });

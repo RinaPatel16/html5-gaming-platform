@@ -11,7 +11,7 @@ import { randomSeed } from '../security';
 import { verifySubmission } from '../verifiers';
 import { achievementsFor, awardXp, rewardedSessionsToday } from '../services/rewards';
 import { rewardRules } from '../services/settings';
-import { reveal, RevealError, replayMatchesLog, supportsReveal, type RevealLog } from '../services/reveal';
+import { logVerdict, reveal, RevealError, replayMatchesLog, supportsReveal, type RevealLog } from '../services/reveal';
 import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
 
 export const DAILY_ARCHIVE_START = '2026-12-01';
@@ -231,9 +231,11 @@ export function playRoutes(db: pg.Pool) {
       if (sess.status !== 'started') throw new ApiError(409, 'already_finished', 'This session has already been submitted');
       const elapsed = Math.round(Number(sess.elapsed));
       if (elapsed > 3 * 3600_000) throw new ApiError(410, 'expired', 'This session expired');
-      let v = verifySubmission(sess.slug, sess.verification, Number(sess.seed), body, elapsed, sess.min_duration_ms);
+      // Games played entirely through server reveals are scored from the server's own log; the client's numbers are ignored.
+      const fromLog = sess.reveal_log ? logVerdict(sess.slug, Number(sess.seed), sess.reveal_log as RevealLog) : null;
+      let v = fromLog ?? verifySubmission(sess.slug, sess.verification, Number(sess.seed), body, elapsed, sess.min_duration_ms);
       // Server-revealed runs must replay exactly the cards the server revealed (SCR-013).
-      if (v.ok && sess.reveal_log && !replayMatchesLog(sess.slug, sess.reveal_log as RevealLog, body.replay)) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'replay does not match the revealed cards' };
+      if (!fromLog && v.ok && sess.reveal_log && !replayMatchesLog(sess.slug, sess.reveal_log as RevealLog, body.replay)) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'replay does not match the revealed cards' };
       const variant = v.variant ?? sess.variant;
       if (v.ok && !(sess.variants as string[]).includes(variant)) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'unknown variant' };
       if (v.ok && sess.fixed_variant && variant !== sess.variant) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'wrong variant for this mode' };

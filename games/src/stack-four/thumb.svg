@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Stack Four">
+  <rect width="400" height="300" fill="#0f1a3a"/>
+  <rect x="60" y="40" width="280" height="230" rx="18" fill="#1d3a8a"/>
+  <defs><g id="r">
+    <circle cx="90" cy="0" r="14" fill="#0d1f4f"/><circle cx="127" cy="0" r="14" fill="#0d1f4f"/><circle cx="164" cy="0" r="14" fill="#0d1f4f"/><circle cx="201" cy="0" r="14" fill="#0d1f4f"/><circle cx="238" cy="0" r="14" fill="#0d1f4f"/><circle cx="275" cy="0" r="14" fill="#0d1f4f"/><circle cx="312" cy="0" r="14" fill="#0d1f4f"/>
+  </g></defs>
+  <use href="#r" y="66"/><use href="#r" y="103"/><use href="#r" y="140"/><use href="#r" y="177"/><use href="#r" y="214"/><use href="#r" y="251"/>
+  <g fill="#f2b52a"><circle cx="164" cy="251" r="14"/><circle cx="201" cy="214" r="14"/><circle cx="238" cy="177" r="14"/><circle cx="275" cy="140" r="14"/></g>
+  <g fill="#8f6ae6" stroke="#5a3db0" stroke-width="6"><circle cx="201" cy="251" r="11"/><circle cx="238" cy="251" r="11"/><circle cx="238" cy="214" r="11"/><circle cx="275" cy="251" r="11"/><circle cx="275" cy="214" r="11"/></g>
+  <g fill="#f2b52a"><circle cx="275" cy="177" r="14"/><circle cx="127" cy="251" r="14"/></g>
+  <path d="M150 265 289 126" stroke="#fff" stroke-width="5" stroke-linecap="round" opacity=".8"/>
+</svg>

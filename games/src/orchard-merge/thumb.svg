@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Orchard Merge">
+  <rect width="400" height="300" fill="#3b2818"/>
+  <rect x="95" y="25" width="210" height="250" rx="22" fill="#2e1f14"/>
+  <g fill="#4a3423"><rect x="110" y="40" width="85" height="105" rx="14"/><rect x="205" y="40" width="85" height="105" rx="14"/><rect x="110" y="155" width="85" height="105" rx="14"/><rect x="205" y="155" width="85" height="105" rx="14"/></g>
+  <circle cx="152" cy="94" r="22" fill="#8ed16f"/><path d="M152 72q8-12 18-6-6 10-18 6z" fill="#3f8f3a"/>
+  <circle cx="247" cy="94" r="30" fill="#e2483d"/><path d="M247 64q10-14 22-8-8 12-22 8z" fill="#3f8f3a"/><circle cx="237" cy="84" r="6" fill="#fff8"/>
+  <circle cx="152" cy="208" r="34" fill="#f2c230"/><path d="M152 174q10-14 22-8-8 12-22 8z" fill="#3f8f3a"/><circle cx="141" cy="197" r="7" fill="#fff8"/>
+  <circle cx="247" cy="208" r="16" fill="#c9b27a"/>
+</svg>

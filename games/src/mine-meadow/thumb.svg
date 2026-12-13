@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Mine Meadow">
+  <rect width="400" height="300" fill="#1f3d22"/>
+  <g transform="translate(80 40)">
+    <rect width="240" height="220" rx="14" fill="#2f6b36"/>
+    <g fill="#4f9b4a">
+      <rect x="10" y="10" width="44" height="44" rx="6"/><rect x="62" y="10" width="44" height="44" rx="6"/><rect x="186" y="10" width="44" height="44" rx="6"/>
+      <rect x="10" y="62" width="44" height="44" rx="6"/><rect x="186" y="62" width="44" height="44" rx="6"/>
+      <rect x="10" y="114" width="44" height="44" rx="6"/><rect x="62" y="166" width="44" height="44" rx="6"/><rect x="186" y="166" width="44" height="44" rx="6"/>
+    </g>
+    <g fill="#e9dfc4">
+      <rect x="114" y="10" width="44" height="44" rx="6"/><rect x="62" y="62" width="44" height="44" rx="6"/><rect x="114" y="62" width="44" height="44" rx="6"/>
+      <rect x="62" y="114" width="44" height="44" rx="6"/><rect x="114" y="114" width="44" height="44" rx="6"/><rect x="10" y="166" width="44" height="44" rx="6"/><rect x="114" y="166" width="44" height="44" rx="6"/>
+    </g>
+    <g font-family="system-ui,sans-serif" font-weight="800" font-size="28" text-anchor="middle">
+      <text x="84" y="94" fill="#2156b0">1</text><text x="136" y="146" fill="#2a7a2a">2</text><text x="84" y="146" fill="#2156b0">1</text><text x="136" y="198" fill="#b02121">3</text>
+    </g>
+    <rect x="186" y="114" width="44" height="44" rx="6" fill="#7a5ab8"/>
+    <g transform="translate(208 136)" fill="#f2d7ff"><circle r="6"/><path d="M0-16 3-6-3-6zM0 16 3 6-3 6zM-16 0-6 3-6-3zM16 0 6 3 6-3z"/></g>
+  </g>
+</svg>

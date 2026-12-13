@@ -123,6 +123,41 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     capabilities: ['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
     verification: 'plausibility', minDurationMs: 3000, featured: true, releaseDate: '2026-12-11', series: 'light-arcade', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
+  {
+    slug: 'mine-meadow', title: 'Mine Meadow', short: 'Open meadow patches and use the numbers to avoid hidden thistles.',
+    description: 'Mine Meadow is an original logic game. Thistles hide in the grass. Each patch you open shows how many thistles touch it, so you can work out where they are. Your first patch is always safe. The meadow is laid out by our server and revealed one patch at a time, so nobody can know it in advance.',
+    howToPlay: 'Open patches with Enter, a click or a tap. Mark a patch you think hides a thistle with F, a right-click or a long press. Open every safe patch to clear the meadow. Faster clears earn a time bonus.',
+    controls: { keyboard: 'Arrow keys to move, Enter or Space to open, F to mark', mouse: 'Click to open, right-click to mark', touch: 'Tap to open, long-press to mark' },
+    categories: ['puzzle', 'brain', 'strategy', 'casual'], tags: ['logic', 'grid', 'deduction', 'daily'],
+    orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 4, difficulty: 'medium',
+    moods: ['focus'], accessibility: ['keyboard-only', 'screen-reader-friendly', 'reduced-motion'],
+    capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'server-reveal'],
+    verification: 'replay', minDurationMs: 1000, featured: false, releaseDate: '2026-12-13', series: 'brain-gym', updates: [['1.0', '2026-12-13', 'First release.']],
+    variants: ['small', 'large'], defaultVariant: 'small',
+  },
+  {
+    slug: 'orchard-merge', title: 'Orchard Merge', short: 'Slide the orchard and merge matching fruit into ever bigger harvests.',
+    description: 'Orchard Merge is an original sliding puzzle. Every swipe moves all the fruit. Two of the same kind merge into the next kind, from seed to sprout to blossom and on to the golden melon. A new seed lands after every move. Bigger fruit score far more.',
+    howToPlay: 'Swipe or use the arrow keys to slide every fruit one way. Matching fruit that meet merge. The game ends when nothing can move.',
+    controls: { keyboard: 'Arrow keys or WASD to slide', touch: 'Swipe to slide' },
+    categories: ['puzzle', 'casual', 'brain'], tags: ['merge', 'sliding', 'numbers', 'daily'],
+    orientation: 'portrait', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'touch'], sessionMinutes: 6, difficulty: 'easy',
+    moods: ['focus'], accessibility: ['keyboard-only', 'one-hand', 'no-time-pressure', 'reduced-motion'],
+    capabilities: ['save', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    verification: 'replay', minDurationMs: 1000, featured: false, releaseDate: '2026-12-13', series: 'brain-gym', updates: [['1.0', '2026-12-13', 'First release.']],
+  },
+  {
+    slug: 'stack-four', title: 'Stack Four', short: 'Drop discs, line up four and outthink the computer.',
+    description: 'Stack Four is an original drop-and-connect strategy game against a computer opponent. Take turns dropping discs into the frame; the first to line up four in a row, column or diagonal wins. Easy and Hard opponents have separate leaderboards. Quicker wins score more.',
+    howToPlay: 'Choose a column with the arrow keys and press Enter, or tap a column. Block the computer when it has three in a line.',
+    controls: { keyboard: 'Left/Right to choose a column, Enter or Space to drop', mouse: 'Click a column', touch: 'Tap a column' },
+    categories: ['strategy', 'board', 'brain', 'family'], tags: ['connect', 'board-game', 'versus-computer', 'turn-based'],
+    orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 4, difficulty: 'medium',
+    moods: ['focus', 'competition'], accessibility: ['keyboard-only', 'no-time-pressure', 'screen-reader-friendly', 'colour-friendly'],
+    capabilities: ['save', 'mute', 'score', 'replay', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    verification: 'replay', minDurationMs: 1000, featured: false, releaseDate: '2026-12-13', updates: [['1.0', '2026-12-13', 'First release.']],
+    variants: ['easy', 'hard'], defaultVariant: 'hard',
+  },
 ];
 
 export const ACHIEVEMENTS: [id: string, gameSlug: string | null, name: string, description: string, xp: number][] = [
@@ -136,6 +171,12 @@ export const ACHIEVEMENTS: [id: string, gameSlug: string | null, name: string, d
   ['sprintsums-30', 'sprint-sums', 'Thirty Club', 'Answer 30 sums correctly in one sprint.', 60],
   ['reflex-sub250', 'reflex-lab', 'Quick Draw', 'Average under 250 ms over a full run.', 40],
   ['prism-level2', 'prism-breaker', 'Through the Prism', 'Clear the first Prism Breaker level.', 40],
+  ['meadow-clear', 'mine-meadow', 'Clear Meadow', 'Open every safe patch in a Mine Meadow.', 40],
+  ['meadow-swift', 'mine-meadow', 'Swift Scythe', 'Clear the large meadow in under five minutes.', 60],
+  ['orchard-apple', 'orchard-merge', 'First Apple', 'Grow an apple in Orchard Merge.', 30],
+  ['orchard-golden', 'orchard-merge', 'Golden Harvest', 'Grow a golden melon in Orchard Merge.', 80],
+  ['stack-win', 'stack-four', 'Four Up', 'Beat the computer in Stack Four.', 30],
+  ['stack-hard', 'stack-four', 'Deep Thinker', 'Beat the Hard computer in Stack Four.', 60],
 ];
 
 export const HOMEPAGE_SECTIONS: [key: string, title: string, kind: string, config: object, sort: number][] = [

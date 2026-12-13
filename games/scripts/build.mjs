@@ -12,6 +12,9 @@ const GAMES = [
   ['sprint-sums', 'Sprint Sums', '#1a1230'],
   ['reflex-lab', 'Reflex Lab', '#101a24'],
   ['prism-breaker', 'Prism Breaker', '#0d0b1e'],
+  ['mine-meadow', 'Mine Meadow', '#1a2e1c'],
+  ['orchard-merge', 'Orchard Merge', '#24170e'],
+  ['stack-four', 'Stack Four', '#0f1a3a'],
 ];
 const css = readFileSync(join(root, 'src/shared/shell.css'), 'utf8');
 const report = [];

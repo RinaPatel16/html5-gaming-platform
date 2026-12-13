@@ -56,6 +56,18 @@ export function achievementsFor(gameSlug: string, facts: Record<string, number>,
     case 'prism-breaker':
       if (f('levelsCleared') >= 1) out.push('prism-level2');
       break;
+    case 'mine-meadow':
+      if (f('won')) out.push('meadow-clear');
+      if (f('won') && f('large') && f('seconds') < 300) out.push('meadow-swift');
+      break;
+    case 'orchard-merge':
+      if (f('best') >= 7) out.push('orchard-apple');
+      if (f('best') >= 9) out.push('orchard-golden');
+      break;
+    case 'stack-four':
+      if (f('won')) out.push('stack-win');
+      if (f('won') && f('hard')) out.push('stack-hard');
+      break;
   }
   return out;
 }

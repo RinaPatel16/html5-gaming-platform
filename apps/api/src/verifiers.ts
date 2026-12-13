@@ -5,7 +5,7 @@
  *  - rejected     : the submission is inconsistent; it is stored with a reason, never ranked.
  * Rejections are internal signals, never public accusations.
  */
-import { glowworm, pairbloom, prismbreaker, reflex, sprintsums } from '@h5/games-core';
+import { glowworm, orchard, pairbloom, prismbreaker, reflex, sprintsums, stackfour } from '@h5/games-core';
 
 export interface Submission { score: number; durationMs: number; replay?: unknown; assisted?: boolean; stats?: Record<string, number> }
 export interface Verdict {
@@ -62,6 +62,21 @@ const verifiers: Record<string, Verifier> = {
     const sum = (times ?? []).reduce((a, b) => a + b, 0);
     if (elapsed + SKEW_MS < sum) return reject('session shorter than reaction times');
     return { ok: true, integrity: 'plausible', score: r.score, assisted: false, facts: { averageMs: r.averageMs } };
+  },
+  'orchard-merge'(seed, s, elapsed) {
+    const r = orchard.replayOrchard(seed, s.replay as orchard.OrchardReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('moves faster than humanly plausible');
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, facts: { best: r.best, moves: r.moves } };
+  },
+  'stack-four'(seed, s, elapsed) {
+    const r = stackfour.replayStack(seed, s.replay as stackfour.StackReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('moves faster than humanly plausible');
+    const level = (s.replay as stackfour.StackReplay).level;
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, variant: level, facts: { won: r.winner === 1 ? 1 : 0, hard: level === 'hard' ? 1 : 0, moves: r.playerMoves } };
   },
   'prism-breaker'(_seed, s, elapsed) {
     const levelsCleared = (s.replay as { levelsCleared?: number } | undefined)?.levelsCleared;
