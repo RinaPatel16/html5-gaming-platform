@@ -1702,3 +1702,53 @@ describe('backups and restore (SEC-015)', () => {
     }
   });
 });
+
+describe('support centre (OPS-005)', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminToken = '';
+  beforeAll(async () => { adminToken = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token; });
+
+  it('OPS-005: players open structured bug reports, staff triage and reply (audited, player notified), and data rights cover tickets', async () => {
+    const g = await guest(app);
+    const P = (path: string) => request(app).post(`/api/v1${path}`).set(H).set(auth(g.token));
+    // A bug needs the structured fields.
+    await P('/support/tickets').send({ category: 'bug', subject: 'Board froze', message: 'It stopped responding' }).expect(400);
+    await P('/support/tickets').send({ category: 'bug', subject: 'Board froze', message: 'It stopped', game: 'no-such-game', bug: { steps: 'open it', actual: 'froze' } }).expect(404);
+    const t = await P('/support/tickets').send({ category: 'bug', subject: 'Board froze', message: 'The board stopped responding after a merge.', game: 'glowworm',
+      bug: { steps: 'Open, play 2 minutes', expected: 'Keeps running', actual: 'Froze', device: { browser: 'Test/1.0', os: 'Linux', viewport: '1280x720', lite: false, online: true } } }).expect(201);
+    const privacy = await P('/support/tickets').send({ category: 'privacy', subject: 'Delete my data', message: 'Please explain what you keep.' }).expect(201);
+    const mine = await request(app).get('/api/v1/support/tickets').set(auth(g.token)).expect(200);
+    expect(mine.body.tickets).toHaveLength(2);
+    expect(mine.body.tickets.find((x: { id: string }) => x.id === privacy.body.id).priority).toBe('high');
+    // Another player cannot see it.
+    const other = await guest(app);
+    await request(app).get(`/api/v1/support/tickets/${t.body.id}`).set(auth(other.token)).expect(404);
+    await request(app).post(`/api/v1/support/tickets/${t.body.id}/messages`).set(H).set(auth(other.token)).send({ body: 'hi' }).expect(404);
+    // Staff only.
+    await request(app).get('/api/v1/admin/support').set(auth(g.token)).expect(401);
+    const q = await request(app).get('/api/v1/admin/support?status=open').set(auth(adminToken)).expect(200);
+    const row = q.body.tickets.find((x: { id: string }) => x.id === t.body.id);
+    expect(row).toMatchObject({ category: 'bug', game: 'glowworm', guest: true, messages: 1, bug: { device: { viewport: '1280x720' } } });
+    expect(q.body.tickets.findIndex((x: { id: string }) => x.id === privacy.body.id)).toBeLessThan(q.body.tickets.findIndex((x: { id: string }) => x.id === t.body.id));
+    await request(app).post(`/api/v1/admin/support/${t.body.id}/reply`).set(H).set(auth(adminToken)).send({ body: 'Thanks, we reproduced it. A fix is coming.' }).expect(200);
+    const view = await request(app).get(`/api/v1/support/tickets/${t.body.id}`).set(auth(g.token)).expect(200);
+    expect(view.body.ticket.status).toBe('waiting');
+    expect(view.body.messages.map((m: { staff: boolean; author: string }) => [m.staff, m.author])).toEqual([[false, expect.any(String)], [true, 'Joyloop support']]);
+    const notes = await request(app).get('/api/v1/me/notifications').set(auth(g.token)).expect(200);
+    expect(JSON.stringify(notes.body)).toContain('Support replied');
+    // A player reply reopens it.
+    await P(`/support/tickets/${t.body.id}/messages`).send({ body: 'Still happens on my phone.' }).expect(201);
+    expect((await request(app).get(`/api/v1/support/tickets/${t.body.id}`).set(auth(g.token))).body.ticket.status).toBe('open');
+    // Status / priority changes need a reason and are audited.
+    await request(app).patch(`/api/v1/admin/support/${t.body.id}`).set(H).set(auth(adminToken)).send({ status: 'resolved' }).expect(400);
+    await request(app).patch(`/api/v1/admin/support/${t.body.id}`).set(H).set(auth(adminToken)).send({ status: 'resolved', priority: 'low', reason: 'fixed in 1.2' }).expect(200);
+    const audits = await pool.query("SELECT action FROM audit_logs WHERE target=$1 ORDER BY id", [`ticket:${t.body.id}`]);
+    expect(audits.rows.map((a) => a.action)).toEqual(['support.reply', 'support.update']);
+    // Export includes tickets; a guest reset removes them.
+    const ex = await request(app).get('/api/v1/me/export').set(auth(g.token)).expect(200);
+    expect(ex.body.supportRequests).toHaveLength(2);
+    expect(ex.body.supportRequests[0].messages.length).toBeGreaterThanOrEqual(1);
+    await P('/me/reset').expect(204);
+    expect((await pool.query('SELECT count(*)::int AS n FROM support_tickets WHERE user_id=$1', [g.id])).rows[0].n).toBe(0);
+  });
+});

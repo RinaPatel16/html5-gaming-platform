@@ -128,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -750,4 +750,41 @@ test('analytics: nothing is sent without consent; after opting in, events and ga
   await page.getByRole('button', { name: 'Create experiment' }).click();
   await expect(page.getByText('New experiment: done.')).toBeVisible();
   await expect(page.getByRole('cell', { name: new RegExp(key) })).toBeVisible();
+});
+
+test('support: a guest files a structured bug report, staff reply from admin, and the guest sees the reply', async ({ page, browser }) => {
+  const subject = `E2E bug ${Date.now().toString(36)}`;
+  await page.goto('/game/glowworm');
+  await page.getByRole('button', { name: '⚑ Report a problem' }).click();
+  await page.getByRole('link', { name: 'Contact support' }).click();
+  await expect(page).toHaveURL(/\/support\?game=glowworm/);
+  await expect(page.getByLabel('Game (optional)')).toHaveValue('glowworm');
+  await page.getByLabel('Subject').fill(subject);
+  await page.getByLabel('What did you do? (steps)').fill('Played for a minute and paused');
+  await page.getByLabel('What happened instead?').fill('The pause menu stayed open');
+  await page.getByLabel('Anything else?').fill('Happens every time.');
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByRole('status')).toContainText('Your request is in');
+  await expect(page.getByRole('button', { name: subject })).toBeVisible();
+
+  const staff = await browser.newContext();
+  const admin = await staff.newPage();
+  await admin.goto('/login');
+  await admin.getByLabel('Email').fill('admin@example.test');
+  await admin.getByLabel('Password').fill('dev admin password');
+  await admin.getByRole('button', { name: 'Sign in' }).click();
+  await expect(admin).toHaveURL(/\/profile/);
+  await admin.goto('/admin');
+  await admin.getByRole('button', { name: subject }).click();
+  await expect(admin.getByRole('definition').filter({ hasText: 'The pause menu stayed open' })).toBeVisible();
+  await expect(admin.getByLabel('Bug report')).toContainText(/\d+x\d+/);
+  await admin.getByLabel('Reply to the player (they get a notification)').fill('Thanks, we can reproduce this.');
+  await admin.getByRole('button', { name: 'Send reply' }).click();
+  await expect(admin.getByText('Reply sent: done.')).toBeVisible();
+  await staff.close();
+
+  await page.reload();
+  await page.getByRole('button', { name: subject }).click();
+  await expect(page.getByRole('list', { name: 'Conversation' })).toContainText('Thanks, we can reproduce this.');
+  await expect(page.getByText(/We replied/)).toBeVisible();
 });

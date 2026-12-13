@@ -15,7 +15,7 @@ export function ReportForm({ slug }: { slug: string }) {
     catch (x) { setErr((x as Error).message); setState('error'); }
   }
   if (!open) return <button className="btn ghost small" onClick={() => setOpen(true)}>⚑ Report a problem</button>;
-  if (state === 'sent') return <p className="notice" role="status">Thanks. Our team reviews every report.</p>;
+  if (state === 'sent') return <p className="notice" role="status">Thanks. Our team reviews every report. If you want a reply, <a href={`/support?game=${slug}`}>contact support</a>.</p>;
   return (
     <form onSubmit={submit} className="card" style={{ padding: 16 }} aria-label="Report a problem">
       <div className="field">
@@ -36,6 +36,7 @@ export function ReportForm({ slug }: { slug: string }) {
       </div>
       {state === 'error' && <p className="error-text" role="alert">{err}</p>}
       <div className="row"><button className="btn small" disabled={state === 'sending'}>Send report</button><button type="button" className="btn ghost small" onClick={() => setOpen(false)}>Cancel</button></div>
+      <p className="small muted">Want a reply? <a href={`/support?game=${slug}`}>Contact support</a> instead.</p>
     </form>
   );
 }

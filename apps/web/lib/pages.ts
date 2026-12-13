@@ -9,11 +9,12 @@ export const PAGES: Record<string, InfoPage> = {
   ] },
   help: { title: 'Help & FAQ', description: 'Answers to common questions.', sections: [
     ['Do I need an account?', 'No. Press Play and you are playing. We keep your progress as a guest on this device. Create an account to keep it across devices; your guest progress comes with you.'],
-    ['Why was my score “not counted”?', 'Some games let us replay your moves on our server. If the replay does not match the reported score, or the run finished faster than the game allows, the score is kept in your history but not ranked. This is an automatic check, not an accusation. If you think it is wrong, use “Report a problem” on the game page.'],
+    ['Why was my score “not counted”?', 'Some games let us replay your moves on our server. If the replay does not match the reported score, or the run finished faster than the game allows, the score is kept in your history but not ranked. This is an automatic check, not an accusation. If you think it is wrong, open your profile, find it under “Scores that did not count” and choose “Ask for a review”. A person will look at it.'],
     ['What is a daily challenge?', 'Everyone gets the same puzzle each day (UTC). Your first run counts for the daily leaderboard. After that you can keep practising. You can replay past days as practice from the Daily page.'],
     ['What is practice mode?', 'Practice runs never affect leaderboards, so you can learn a game without pressure.'],
     ['Why is a hinted run unranked?', 'Hints help you learn. To keep rankings fair, runs that used hints are marked as assisted and do not rank.'],
     ['A game will not load', 'Try “Try again” on the player. Turning on Lite Mode in settings (⚙️) can help on slow connections. If it keeps failing, report it from the game page and we will look into it.'],
+    ['How do I contact support?', 'Open the Support page (linked at the bottom of every page). Choose what it is about and describe it. For a bug we ask for the steps and what happened, and your browser and screen size are added for you. You can follow the replies on the same page, and you will get a notification when we answer.'],
   ] },
   accessibility: { title: 'Accessibility', description: 'Our accessibility commitment and current status.', sections: [
     ['Our target', 'We aim for WCAG 2.2 AA across the website. Games are assessed separately and each game page lists verified accessibility features such as keyboard-only play, one-handed play, reduced motion and no time pressure.'],
@@ -35,8 +36,9 @@ export const PAGES: Record<string, InfoPage> = {
     ['Draft notice', 'This is a working draft for the development preview and is awaiting review by the site owner and will be finalized before public launch (GDPR, India DPDP and COPPA considerations are tracked in our compliance register).'],
     ['What we collect', 'Guests: an anonymous identifier, games played, scores, achievements and favourites. Accounts: additionally your email, username and a securely hashed password. We do not collect your name, birthday, location or contacts.'],
     ['Why', 'To run games, keep your progress, show fair leaderboards and keep the service secure. We do not sell personal data and do not run behavioural advertising.'],
+    ['Support requests', 'If you contact support, we keep your messages and, for bug reports, the browser, system and screen size your device reported, so we can help. They are included in your data download and deleted with your account.'],
     ['Your controls', 'Download your data, reset guest progress, sign out everywhere, or delete your account from your profile’s Privacy tab.'],
-    ['Cookies', 'We use one essential, httpOnly session cookie to keep you signed in (or to keep your guest progress). Display preferences are stored in your browser’s local storage. No analytics or advertising cookies are set at this stage.'],
+    ['Cookies', 'We use one essential, httpOnly session cookie to keep you signed in (or to keep your guest progress). Display preferences are stored in your browser’s local storage. Optional usage analytics are off unless you turn them on in Privacy choices; they use no cookies, and switching them off erases what was collected. No advertising cookies are set.'],
   ] },
   terms: { title: 'Terms of use', description: 'The rules for using the service.', draft: true, sections: [
     ['Draft terms', 'These draft terms apply to the development preview and will be replaced by reviewed terms before launch.'],
@@ -44,7 +46,7 @@ export const PAGES: Record<string, InfoPage> = {
     ['Fair play', 'You agree not to interfere with games, scores or other players. We may exclude scores or suspend accounts that break the rules, with a route to appeal.'],
   ] },
   cookies: { title: 'Cookies', description: 'Which cookies we use.', draft: true, sections: [
-    ['Essential only', 'h5_session: keeps your guest or account session. httpOnly, same-site, expires after 30 days (accounts) or 180 days (guests). No consent banner is needed for essential cookies; one will be added before any optional analytics or advertising is introduced.'],
+    ['Essential only', 'h5_session: keeps your guest or account session. httpOnly, same-site, expires after 30 days (accounts) or 180 days (guests). No consent banner is needed for essential cookies; Optional analytics, if you turn them on in Privacy choices, use no cookies. A consent banner will be added before any optional cookie is introduced.'],
   ] },
   copyright: { title: 'Copyright & reporting', description: 'Report content or rights concerns.', sections: [
     ['Our content', 'All games currently listed are original works of our studio, with code and procedurally drawn art written in-house. Provenance is recorded in our licence register.'],

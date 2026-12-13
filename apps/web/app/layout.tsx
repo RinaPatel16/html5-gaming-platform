@@ -55,6 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <nav aria-label="Footer">
                 <Link href="/about">About</Link>
                 <Link href="/help">Help &amp; FAQ</Link>
+                <Link href="/support">Support</Link>
                 <Link href="/accessibility">Accessibility</Link>
                 <Link href="/parents">For parents</Link>
                 <Link href="/guidelines">Community guidelines</Link>

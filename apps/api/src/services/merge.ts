@@ -60,6 +60,7 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
   // Analytics events follow the player only if the account has analytics consent; otherwise they are erased.
   await tx.query(`DELETE FROM analytics_events WHERE user_id=$1 AND NOT COALESCE((SELECT analytics FROM consent_records WHERE user_id=$2 ORDER BY id DESC LIMIT 1), false)`, [guestId, playerId]);
   await tx.query('UPDATE analytics_events SET user_id=$2 WHERE user_id=$1', [guestId, playerId]);
+  await tx.query('UPDATE support_tickets SET user_id=$2 WHERE user_id=$1', [guestId, playerId]);
   await tx.query('DELETE FROM user_achievements WHERE user_id=$1', [guestId]);
   await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [guestId]);
   await tx.query('UPDATE users SET deleted_at=now(), xp=0 WHERE id=$1', [guestId]);
