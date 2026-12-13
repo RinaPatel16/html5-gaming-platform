@@ -10,7 +10,10 @@
 
 ## Technical
 - Dockerfiles and compose untested (images unavailable in build environment).
-- E2E only on Chromium (desktop + mobile emulation).
+- Locally, E2E runs only on Chromium (desktop + mobile emulation); Firefox and WebKit run in CI.
+- Offline vault E2E: full offline visit tested on Chromium; on Firefox the test checks the caches instead (Playwright's offline mode also blocks service-worker responses there); skipped on WebKit (service workers on http://localhost); Web Vitals budget test is Chromium-only (LCP/CLS entries).
+- Suspended players' existing leaderboard entries stay visible; staff can remove individual scores.
+- Newsletter campaigns cannot be sent until an email provider is approved; signups and confirmations work locally through the outbox.
 - Dependabot npm updates failed on their first run (GitHub Actions updates work; 4 Dependabot PRs for action versions are open and not merged).
 - Next CSP allows 'unsafe-inline' scripts (needed for the prefs bootstrap); nonce-based CSP planned.
 - Rate limiting is in-memory (single instance); needs shared store before horizontal scale.

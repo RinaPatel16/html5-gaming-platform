@@ -698,6 +698,14 @@ test('offline: the portal shows an offline page and a vaulted game plays without
   await expect(page).toHaveURL(/\/game\/orchard-merge\?vault=saved/);
   await expect(page.getByText('Saved for offline play.')).toBeVisible();
   await page.goto('/offline');
+  if (browserName === 'firefox') {
+    // Playwright's offline emulation in Firefox also blocks service-worker cache responses, so it cannot simulate
+    // a real offline visit. Check instead that everything an offline visit needs is in the caches.
+    expect(await page.evaluate(async () => !!(await caches.match('/offline')))).toBe(true);
+    await page.goto('http://localhost:4100/orchard-merge/thumb.svg');
+    expect(await page.evaluate(async () => Promise.all(['index.html', 'game.js', 'thumb.svg'].map(async (f) => !!(await caches.match(`/orchard-merge/${f}`)))))).toEqual([true, true, true]);
+    return;
+  }
   await context.setOffline(true);
   try {
     await page.goto('/a-z/q').catch(() => undefined); // never visited, so the offline page is served
