@@ -2226,7 +2226,11 @@ describe('live ops (Phase 4 batch C)', () => {
     await A.post('/admin/events', { ...base, slug: 'test-goal', config: { metric: 'finishes', target: 3 } }).expect(400); // no reason
     await A.post('/admin/events', { ...base, slug: 'test-goal', config: { metric: 'hugs' }, reason: 'qa' }).expect(400);
     await A.post('/admin/events', { ...base, slug: 'test-goal', rewardItem: 'frame-gold', config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(400);
-    await A.post('/admin/events', { ...base, slug: 'test-goal', startsAt: new Date(Date.now() - 50).toISOString(), config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(201);
+    // Start the goal just after every run earlier tests made, using the database clock (the runner's clock can differ slightly).
+    const dbNow = (await pool.query<{ t: Date }>('SELECT clock_timestamp() AS t')).rows[0]!.t.getTime();
+    await A.post('/admin/events', { ...base, slug: 'test-goal', startsAt: new Date(dbNow + 300).toISOString(), config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(201);
+    await new Promise((r) => setTimeout(r, 400));
+    const at = () => new Date(dbNow + 1000);
     await A.post('/admin/events', { ...base, slug: 'test-goal', config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(409);
     const p = await guest(app); const q = await guest(app); const n = await guest(app);
     await request(app).post('/api/v1/admin/events').set(H).set(auth(p.token)).send({}).expect(401);
@@ -2234,8 +2238,8 @@ describe('live ops (Phase 4 batch C)', () => {
     expect(g0.goal).toMatchObject({ metric: 'finishes', target: 3, progress: 0, complete: false });
     const before = g0.goal.progress as number;
     await as(p.token).post('/live-events/test-goal/claim').expect(409);
-    await runAt(p.id, 'pair-bloom', 5, new Date()); await runAt(p.id, 'pair-bloom', 5, new Date()); await runAt(q.id, 'reflex-lab', 5, new Date());
-    await runAt(n.id, 'reflex-lab', 5, new Date(), 'practice'); // practice doesn't count
+    await runAt(p.id, 'pair-bloom', 5, at()); await runAt(p.id, 'pair-bloom', 5, at()); await runAt(q.id, 'reflex-lab', 5, at());
+    await runAt(n.id, 'reflex-lab', 5, at(), 'practice'); // practice doesn't count
     const g1 = (await as(p.token).get('/live-events/test-goal').expect(200)).body;
     expect(g1.goal.progress).toBe(before + 3);
     expect(g1.goal).toMatchObject({ complete: true, myContribution: 2 });
