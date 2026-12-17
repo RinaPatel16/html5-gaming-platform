@@ -1173,7 +1173,7 @@ test('community: forum thread and reply, a review after playing, a poll vote and
   await api.dispose();
 });
 
-test('groups and sharing: make a team, join by code, team board, follow a game, share a screenshot, wishlist a coming game', async ({ page, browser }) => {
+test('groups and sharing: make a team, join by code, team board, follow a game, share a screenshot, wishlist a coming game', async ({ page, browser, playwright }) => {
   const tag = Date.now().toString(36).slice(-5);
   await registerIn(page, 'ga');
   await page.goto('/groups');
@@ -1213,8 +1213,16 @@ test('groups and sharing: make a team, join by code, team board, follow a game, 
   await expect(page.locator('#media-share').getByText('Waiting for a moderator')).toBeVisible();
 
   // Coming soon and the wishlist (DIS-039).
+  // Every game announced earlier has shipped, so announce a test entry as an admin would.
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await adminLogin(api);
+  const soon = `soon-${tag}`;
+  const made = await api.post('/api/v1/admin/upcoming', { headers: { Authorization: `Bearer ${admin.token}` }, data: { slug: soon, title: `Soon Game ${tag}`, description: 'A game that is coming soon.', expected: 'Spring', reason: 'e2e announce' } });
+  expect(made.status()).toBe(201);
+  await api.dispose();
   await page.goto('/upcoming');
-  const card = page.locator('li', { hasText: 'Number Garden' });
+  const card = page.locator('li', { hasText: `Soon Game ${tag}` });
   await card.getByRole('button', { name: 'Add to wishlist' }).click();
   await expect(card.getByRole('button', { name: '✓ On your wishlist' })).toBeVisible();
 });
