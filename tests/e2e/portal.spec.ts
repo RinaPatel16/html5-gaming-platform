@@ -1155,9 +1155,10 @@ test('community: forum thread and reply, a review after playing, a poll vote and
   await frame.getByRole('button', { name: 'Play' }).click();
   await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
   await page.reload();
-  await page.getByLabel('Write a review').fill('Simple to learn and the daily pattern keeps me coming back.');
+  const reviewText = `Simple to learn and the daily pattern keeps me coming back. (${Date.now().toString(36)})`; // unique: browsers share one database
+  await page.getByLabel('Write a review').fill(reviewText);
   await page.getByRole('button', { name: 'Post review' }).click();
-  await expect(page.locator('#reviews').getByRole('paragraph').filter({ hasText: 'Simple to learn and the daily pattern keeps me coming back.' })).toBeVisible();
+  await expect(page.locator('#reviews').getByRole('paragraph').filter({ hasText: reviewText })).toBeVisible();
 
   // Polls and ideas (SOC-014).
   await page.goto('/community');
