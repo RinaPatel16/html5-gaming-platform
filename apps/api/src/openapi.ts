@@ -128,6 +128,17 @@ export const openApiSpec = {
     '/media': { post: { summary: 'Share a screenshot or clip (16+, consent required, metadata stripped, held for moderation)', responses: { 201: { description: 'Pending review' } } } },
     '/media/{id}/file': { get: { summary: 'The shared file (approved, or own, or staff)', parameters: [id], responses: ok('File') } },
     '/games/{slug}/media': { get: { summary: 'Approved screenshots and clips for a game', parameters: [slug], responses: ok('Media') } },
+    // Phase 4: family, shared devices and handoff
+    '/family': { get: { summary: 'Family hub: child profiles, time used, picks, PIN and devices (adult accounts)', responses: ok('Family') } },
+    '/family/profiles': { post: { summary: 'Add a child profile (no email or password; safe defaults; audited)', responses: { 201: { description: 'Created' } } } },
+    '/family/profiles/{id}': { patch: { summary: 'Change a child profile and its time settings', parameters: [id], responses: ok('Saved') }, delete: { summary: 'Remove a child profile and its progress', parameters: [id], responses: { 204: { description: 'Removed' } } } },
+    '/family/picks/{slug}': { put: { summary: 'Add or remove a family pick', parameters: [slug], responses: ok('Picked') } },
+    '/family/pin': { put: { summary: 'Set the parent PIN (needs the password)', responses: ok('Saved') } },
+    '/family/devices': { post: { summary: 'Make this browser a family device', responses: { 201: { description: 'Added' } } } },
+    '/family/device': { get: { summary: 'Who is playing? Profiles on this family device', responses: ok('Profiles') } },
+    '/family/switch': { post: { summary: 'Switch profile on a family device (parent needs the PIN)', responses: ok('Switched') } },
+    '/me/family-limits': { get: { summary: 'A child profile’s time left, bedtime and picks', responses: ok('Limits') } },
+    '/handoffs': { post: { summary: 'One-time 10-minute code to continue a game (and level) on another device', responses: { 201: { description: 'Code' } } } },
     '/admin/media': { get: { summary: 'Shared media waiting for review or reported (staff)', responses: ok('Queue') } },
   },
 } as const;

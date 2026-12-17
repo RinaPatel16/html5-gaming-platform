@@ -1,3 +1,4 @@
+import { assertFamilyGate, familyGate } from './family';
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -133,6 +134,7 @@ export function playRoutes(db: pg.Pool) {
     const g = await db.query('SELECT id, slug, capabilities, variants, default_variant FROM games WHERE slug=$1 AND status=\'published\'', [body.gameSlug]);
     const game = g.rows[0];
     if (!game) throw notFound('Game');
+    assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks
     const caps: string[] = game.capabilities;
     let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = body.mode;
     let seed = randomSeed();

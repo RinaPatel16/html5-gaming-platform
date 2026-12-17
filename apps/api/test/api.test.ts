@@ -2762,3 +2762,165 @@ describe('groups, follows, upcoming and media (Phase 4 batch D2)', () => {
     await request(app).get(`/api/v1/groups/${s2}`).expect(404);
   });
 });
+
+describe('family profiles, shared devices and handoff (Phase 4 batch E)', () => {
+  const H = { 'x-h5-client': 'web' };
+  const reg = async (tag: string, birthYear = 1985) => {
+    const id = `${tag}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear, email: `${id}@example.com`, password: 'a long password 123', username: id }).expect(201);
+    return { id: r.body.user.id as string, token: r.body.token as string, username: id };
+  };
+  const as = (t: string) => ({ get: (p: string) => request(app).get(`/api/v1${p}`).set(auth(t)), post: (p: string, b: object = {}) => request(app).post(`/api/v1${p}`).set(H).set(auth(t)).send(b), put: (p: string, b: object) => request(app).put(`/api/v1${p}`).set(H).set(auth(t)).send(b), patch: (p: string, b: object) => request(app).patch(`/api/v1${p}`).set(H).set(auth(t)).send(b), del: (p: string) => request(app).delete(`/api/v1${p}`).set(H).set(auth(t)) });
+  const cookieOf = (res: request.Response, name: string) => ((res.headers['set-cookie'] as unknown as string[]) ?? []).find((c) => c.startsWith(`${name}=`))!.split(';')[0]!;
+  const tokenOf = (res: request.Response) => decodeURIComponent(cookieOf(res, 'h5_session').split('=')[1]!);
+  /** Sets up a parent with a PIN, a family device cookie and one child profile with no bedtime. */
+  const family = async () => {
+    const p = await reg('fp');
+    await as(p.token).put('/family/pin', { pin: '2468', password: 'a long password 123' }).expect(200);
+    const kid = (await as(p.token).post('/family/profiles', { name: 'Robin', avatar: 'fox', birthYear: new Date().getUTCFullYear() - 8, bedtimeStart: null, bedtimeEnd: null, timezone: 'Europe/London' }).expect(201)).body.id as string;
+    const dev = await as(p.token).post('/family/devices', { label: 'Living room tablet' }).expect(201);
+    return { p, kid, device: cookieOf(dev, 'h5_family') };
+  };
+  const switchTo = (device: string, body: object, session?: string) => {
+    const r = request(app).post('/api/v1/family/switch').set(H).set('Cookie', [device, ...(session ? [session] : [])]).send(body);
+    return r;
+  };
+
+  it('UX-008: an adult creates child profiles with safe defaults; children can be under 13 only as managed profiles; time settings are validated and audited', async () => {
+    const teen = await reg('ft', new Date().getUTCFullYear() - 15);
+    await as(teen.token).get('/family').expect(403);
+    await as(teen.token).post('/family/profiles', { name: 'Sib', birthYear: 2018 }).expect(403);
+    const g = await guest(app);
+    await as(g.token).get('/family').expect(401);
+    const p = await reg('fa');
+    await as(p.token).post('/family/profiles', { name: 'Visit www.example.com', birthYear: 2018 }).expect(400);
+    await as(p.token).post('/family/profiles', { name: 'Old', birthYear: 1990 }).expect(400); // not a child
+    await as(p.token).post('/family/profiles', { name: 'Sam', birthYear: 2019, timezone: 'Mars/Base' }).expect(400);
+    const id = (await as(p.token).post('/family/profiles', { name: 'Sam', avatar: 'owl', birthYear: new Date().getUTCFullYear() - 7 }).expect(201)).body.id;
+    const row = (await pool.query('SELECT kind, email, password_hash, age_band, managed_by, show_on_leaderboards, presence, friend_requests, share_activity FROM users WHERE id=$1', [id])).rows[0];
+    expect(row).toMatchObject({ kind: 'guest', email: null, password_hash: null, age_band: 'under-13', managed_by: p.id, show_on_leaderboards: false, presence: 'nobody', friend_requests: 'nobody', share_activity: false });
+    await expect(pool.query("UPDATE users SET managed_by=NULL WHERE id=$1", [id])).rejects.toThrow(); // under-13 only as a managed profile
+    const fam = (await as(p.token).get('/family').expect(200)).body;
+    expect(fam.profiles[0]).toMatchObject({ id, name: 'Sam', ageBand: 'under-13', settings: { dailyMinutes: 60, bedtimeStart: 20, bedtimeEnd: 7, picksOnly: false } });
+    await as(p.token).patch(`/family/profiles/${id}`, { dailyMinutes: 30, bedtimeStart: null, picksOnly: true }).expect(200);
+    expect((await as(p.token).get('/family')).body.profiles[0].settings).toMatchObject({ dailyMinutes: 30, bedtimeStart: null, picksOnly: true });
+    const other = await reg('fo');
+    await as(other.token).patch(`/family/profiles/${id}`, { dailyMinutes: 600 }).expect(404);
+    expect((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE actor_id=$1 AND action LIKE 'family.%'", [p.id])).rows[0].n).toBe(2);
+    for (let i = 0; i < 5; i++) await as(p.token).post('/family/profiles', { name: `Kid${i}`, birthYear: 2016 }).expect(201);
+    await as(p.token).post('/family/profiles', { name: 'Seventh', birthYear: 2016 }).expect(409);
+  });
+
+  it('PLY-027: a family device switches to a child without a password and back to the parent only with the PIN; wrong PINs lock', async () => {
+    const { p, kid, device } = await family();
+    await request(app).get('/api/v1/family/device').expect(404); // not a family device
+    const who = (await request(app).get('/api/v1/family/device').set('Cookie', device).expect(200)).body;
+    expect(who.profiles.map((x: { name: string; parent: boolean }) => [x.name, x.parent])).toEqual([[p.username, true], ['Robin', false]]);
+    const toKid = await switchTo(device, { profileId: kid }).expect(200);
+    const kidTok = tokenOf(toKid);
+    const me = (await request(app).get('/api/v1/auth/me').set(auth(kidTok)).expect(200)).body.user;
+    expect(me).toMatchObject({ id: kid, kind: 'guest', managed: true, displayName: 'Robin' });
+    // A child can't use the parent tools, friends, forums, groups, media or quick match, and can't reset or merge.
+    await as(kidTok).get('/family').expect(401);
+    await as(kidTok).post('/friends/requests', { code: 'ABCDEFGH' }).expect(401);
+    await as(kidTok).post('/forums/general/threads', { title: 'Hello there', body: 'Hi' }).expect(401);
+    await as(kidTok).post('/rooms/quick', { game: 'stack-four' }).expect(403);
+    await as(kidTok).post('/me/reset').expect(400);
+    await as(kidTok).post('/handoffs', { game: 'glowworm' }).expect(403);
+    // Back to the parent: PIN needed; wrong PINs count and lock after five.
+    await switchTo(device, { profileId: p.id }).expect(401);
+    for (let i = 0; i < 3; i++) await switchTo(device, { profileId: p.id, pin: '1111' }).expect(401);
+    const back = await switchTo(device, { profileId: p.id, pin: '2468' }, `h5_session=${kidTok}`).expect(200);
+    await request(app).get('/api/v1/auth/me').set(auth(kidTok)).expect(401); // the child session ended on switch
+    expect((await request(app).get('/api/v1/auth/me').set(auth(tokenOf(back))).expect(200)).body.user.id).toBe(p.id);
+    for (let i = 0; i < 5; i++) await switchTo(device, { profileId: p.id, pin: '1111' }).expect(401);
+    await switchTo(device, { profileId: p.id, pin: '2468' }).expect(429);
+    // Another family's child or a stranger's id can't be reached; a removed device stops working.
+    const other = await family();
+    await switchTo(device, { profileId: other.kid }).expect(404);
+    const devId = (await as(p.token).get('/family')).body.devices[0].id;
+    await as(p.token).del(`/family/devices/${devId}`).expect(204);
+    await switchTo(device, { profileId: kid }).expect(403);
+  });
+
+  it('UX-008: time settings: daily allowance, bedtime and family picks block new runs; logging in from a child session never merges', async () => {
+    const { p, kid, device } = await family();
+    const kidTok = tokenOf(await switchTo(device, { profileId: kid }).expect(200));
+    await as(kidTok).post('/game-sessions', { gameSlug: 'glowworm', mode: 'practice' }).expect(201);
+    // Family picks only.
+    await as(p.token).patch(`/family/profiles/${kid}`, { picksOnly: true }).expect(200);
+    expect((await as(kidTok).post('/game-sessions', { gameSlug: 'sprint-sums' }).expect(403)).body.error.code).toBe('family_limit');
+    await as(p.token).put('/family/picks/sprint-sums', { pick: true }).expect(200);
+    await as(kidTok).post('/game-sessions', { gameSlug: 'sprint-sums' }).expect(201);
+    // Daily allowance: 61 minutes played today against a 60-minute limit.
+    await pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,status,started_at,finished_at,score,duration_ms,integrity) SELECT $1, id, 'practice', 1, 'finished', now() - interval '2 minutes', now(), 1, 3660000, 'plausible' FROM games WHERE slug='sprint-sums'`, [kid]);
+    const lim = (await as(kidTok).get('/me/family-limits').expect(200)).body;
+    expect(lim).toMatchObject({ managed: true, dailyMinutes: 60, minutesLeft: 0 });
+    expect(lim.blocked).toContain('game time for today');
+    expect((await as(kidTok).post('/game-sessions', { gameSlug: 'sprint-sums' }).expect(403)).body.error.message).toContain('game time for today');
+    await as(p.token).patch(`/family/profiles/${kid}`, { dailyMinutes: 0 }).expect(200);
+    await as(kidTok).post('/game-sessions', { gameSlug: 'sprint-sums' }).expect(201);
+    // Bedtime covering the current hour in the child's time zone.
+    const h = (await pool.query("SELECT extract(hour FROM now() AT TIME ZONE 'Europe/London')::int AS h")).rows[0].h;
+    await as(p.token).patch(`/family/profiles/${kid}`, { bedtimeStart: h, bedtimeEnd: (h + 2) % 24 }).expect(200);
+    expect((await as(kidTok).post('/game-sessions', { gameSlug: 'sprint-sums' }).expect(403)).body.error.message).toContain('bedtime');
+    expect((await as(p.token).get('/family')).body.profiles[0].todayMinutes).toBeGreaterThanOrEqual(61);
+    // Signing in from a child session never moves the child's progress into the account.
+    const xpBefore = (await pool.query('SELECT xp FROM users WHERE id=$1', [p.id])).rows[0].xp;
+    await request(app).post('/api/v1/auth/login').set(H).set(auth(kidTok)).send({ email: `${p.username}@example.com`, password: 'a long password 123', guestProgress: 'merge' }).expect(200);
+    expect((await pool.query('SELECT managed_by, deleted_at FROM users WHERE id=$1', [kid])).rows[0]).toMatchObject({ managed_by: p.id, deleted_at: null });
+    expect((await pool.query('SELECT xp FROM users WHERE id=$1', [p.id])).rows[0].xp).toBe(xpBefore);
+  });
+
+  it('UX-008: private family rooms admit only the family; a child cannot enter other rooms; removing a profile and deleting the parent clean up', async () => {
+    const { p, kid, device } = await family();
+    const kidTok = tokenOf(await switchTo(device, { profileId: kid }).expect(200));
+    const stranger = await guest(app);
+    const fam = (await as(p.token).post('/rooms', { game: 'stack-four', family: true }).expect(201)).body.code;
+    await as(stranger.token).post(`/rooms/${fam}/join`).expect(404);
+    await as(stranger.token).get(`/rooms/${fam}`).expect(404);
+    expect((await as(kidTok).post(`/rooms/${fam}/join`).expect(200)).body.seat).toBe(1);
+    const kidRoom = (await as(kidTok).post('/rooms', { game: 'stack-four' }).expect(201)).body.code;
+    expect((await pool.query('SELECT family_id, pool FROM rooms WHERE code=$1', [kidRoom])).rows[0]).toEqual({ family_id: p.id, pool: 'family' });
+    await as(stranger.token).post(`/rooms/${kidRoom}/join`).expect(404);
+    const open = (await as(stranger.token).post('/rooms', { game: 'stack-four' }).expect(201)).body.code;
+    await as(kidTok).post(`/rooms/${open}/join`).expect(404);
+    await as(kidTok).get(`/rooms/${open}`).expect(404);
+    // Export lists the family; removing a profile signs it out; deleting the parent removes the children and devices.
+    const ex = (await as(p.token).get('/me/export').expect(200)).body;
+    expect(ex.familyProfiles.map((x: { display_name: string }) => x.display_name)).toEqual(['Robin']);
+    const kid2 = (await as(p.token).post('/family/profiles', { name: 'Ash', birthYear: 2015 }).expect(201)).body.id;
+    const kid2Tok = tokenOf(await switchTo(device, { profileId: kid2 }).expect(200));
+    await as(p.token).del(`/family/profiles/${kid2}`).expect(204);
+    await request(app).get('/api/v1/auth/me').set(auth(kid2Tok)).expect(401);
+    await as(p.token).del('/me').send({ password: 'a long password 123' }).expect(204);
+    await request(app).get('/api/v1/auth/me').set(auth(kidTok)).expect(401);
+    expect((await pool.query('SELECT deleted_at IS NOT NULL AS gone FROM users WHERE id=$1', [kid])).rows[0].gone).toBe(true);
+    await switchTo(device, { profileId: kid }).expect(403);
+  });
+
+  it('PLY-028: QR handoff codes are one-time and short-lived; a guest moves to an empty browser, a player must sign in; levels only for level games', async () => {
+    const g = await guest(app);
+    const h = (await as(g.token).post('/handoffs', { game: 'prism-breaker', level: 3 }).expect(201)).body;
+    expect(h).toMatchObject({ path: `/handoff/${h.code}`, expiresInMinutes: 10, guest: true });
+    const red = await request(app).post(`/api/v1/handoffs/${h.code.toLowerCase()}/redeem`).set(H).expect(200);
+    expect(red.body).toMatchObject({ target: '/game/prism-breaker?level=3', signedIn: 'guest' });
+    expect((await request(app).get('/api/v1/auth/me').set(auth(tokenOf(red))).expect(200)).body.user.id).toBe(g.id);
+    await request(app).post(`/api/v1/handoffs/${h.code}/redeem`).set(H).expect(404); // one use
+    // Level is dropped for games without levels; expired codes fail.
+    const h2 = (await as(g.token).post('/handoffs', { game: 'glowworm', level: 3 }).expect(201)).body;
+    await pool.query("UPDATE handoffs SET expires_at=now() - interval '1 second' WHERE code=$1", [h2.code]);
+    await request(app).post(`/api/v1/handoffs/${h2.code}/redeem`).set(H).expect(404);
+    const h3 = (await as(g.token).post('/handoffs', { game: 'glowworm', level: 3 }).expect(201)).body;
+    const other = await guest(app);
+    expect((await as(other.token).post(`/handoffs/${h3.code}/redeem`).expect(200)).body).toEqual({ target: '/game/glowworm', signedIn: 'other' });
+    // A player's handoff never signs another browser in.
+    const p = await reg('hp');
+    const hp = (await as(p.token).post('/handoffs', { game: 'glowworm' }).expect(201)).body;
+    const r = await request(app).post(`/api/v1/handoffs/${hp.code}/redeem`).set(H).expect(200);
+    expect(r.body).toEqual({ target: '/game/glowworm', signedIn: 'sign-in-needed' });
+    expect(r.headers['set-cookie']).toBeUndefined();
+    const hp2 = (await as(p.token).post('/handoffs', { game: 'glowworm' }).expect(201)).body;
+    expect((await as(p.token).post(`/handoffs/${hp2.code}/redeem`).expect(200)).body.signedIn).toBe('same');
+  });
+});

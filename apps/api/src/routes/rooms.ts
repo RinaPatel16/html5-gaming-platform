@@ -1,10 +1,11 @@
+import { assertFamilyGate, familyGate } from './family';
 import { Router, type Request, type Response } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { requireUser, type AuthUser } from '../auth';
 import { withTx } from '../db';
-import { ApiError, badRequest, notFound, parse, rateLimit } from '../http';
+import { ApiError, badRequest, forbidden, notFound, parse, rateLimit } from '../http';
 import { ROOM_ENGINES } from '../services/rooms';
 import { isBlockedEitherWay } from './social';
 
@@ -12,7 +13,7 @@ const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const code = z.string().trim().toUpperCase().regex(/^[A-Z2-9]{6}$/);
 const forfeitMs = () => Number(process.env.ROOM_FORFEIT_MS ?? 60_000);
 
-interface Room { code: string; game_id: string; slug: string; kind: string; pool: string; status: 'waiting' | 'playing' | 'over'; players: string[]; moves: number[]; first_seat: number; winner: number | null; end_reason: string | null; rematch: number[]; games_played: number }
+interface Room { code: string; game_id: string; slug: string; kind: string; pool: string; status: 'waiting' | 'playing' | 'over'; players: string[]; moves: number[]; first_seat: number; winner: number | null; end_reason: string | null; rematch: number[]; games_played: number; family_id: string | null }
 interface Sub { res: Response; userId: string }
 
 /**
@@ -29,6 +30,8 @@ export function roomRoutes(db: pg.Pool) {
 
   const load = async (db2: pg.Pool | pg.PoolClient, c: string, lock = false): Promise<Room | null> =>
     (await db2.query<Room>(`SELECT r.*, g.slug FROM rooms r JOIN games g ON g.id=r.game_id WHERE r.code=$1 ${lock ? 'FOR UPDATE OF r' : ''}`, [c])).rows[0] ?? null;
+  /** Family rooms (UX-008) are for one family only; child profiles see no other rooms. */
+  const familyOk = (room: Room, u: AuthUser) => (room.family_id ? u.id === room.family_id || u.managedBy === room.family_id : !u.managedBy);
   const connected = (room: Room, seat: number) => [...(subs.get(room.code) ?? [])].some((s) => s.userId === room.players[seat]);
   const names = async (room: Room) => {
     const rows = (await db.query('SELECT id, display_name, username FROM users WHERE id = ANY($1)', [room.players])).rows;
@@ -65,6 +68,7 @@ export function roomRoutes(db: pg.Pool) {
   }
   // Quick match keeps under-16s, adults and guests in separate pools (SOC-021).
   async function poolOf(u: AuthUser) {
+    if (u.managedBy) return 'family';
     if (u.kind === 'guest') return 'guest';
     return (await db.query('SELECT age_band FROM users WHERE id=$1', [u.id])).rows[0]?.age_band === '13-15' ? 'u16' : 'adult';
   }
@@ -75,12 +79,15 @@ export function roomRoutes(db: pg.Pool) {
 
   r.post('/rooms', rateLimit('room-create', 20, 60 * 60_000), async (req, res) => {
     const u = requireUser(req);
-    const body = parse(z.object({ game: z.string().regex(/^[a-z0-9-]{2,60}$/) }), req.body);
+    const body = parse(z.object({ game: z.string().regex(/^[a-z0-9-]{2,60}$/), family: z.boolean().default(false) }), req.body);
     const pool = await poolOf(u);
+    // Private family rooms (UX-008): a child's room is always family-only; a parent can choose one.
+    const familyId = u.managedBy ?? (body.family && u.kind === 'player' ? u.id : null);
     const c = await withTx(db, async (tx) => {
       const gid = await gameFor(tx, body.game);
+      assertFamilyGate(await familyGate(tx, u, gid));
       const c = await newCode(tx);
-      await tx.query("INSERT INTO rooms(code,game_id,kind,pool,players) VALUES ($1,$2,'private',$3,$4)", [c, gid, pool, [u.id]]);
+      await tx.query("INSERT INTO rooms(code,game_id,kind,pool,players,family_id) VALUES ($1,$2,'private',$3,$4,$5)", [c, gid, familyId ? 'family' : pool, [u.id], familyId]);
       return c;
     });
     res.status(201).json({ code: c });
@@ -89,6 +96,7 @@ export function roomRoutes(db: pg.Pool) {
   r.post('/rooms/quick', rateLimit('room-quick', 30, 60 * 60_000), async (req, res) => {
     const u = requireUser(req);
     const body = parse(z.object({ game: z.string().regex(/^[a-z0-9-]{2,60}$/) }), req.body);
+    if (u.managedBy) throw forbidden('Child profiles play with their family. Make a family room instead.');
     const pool = await poolOf(u);
     const out = await withTx(db, async (tx) => {
       const gid = await gameFor(tx, body.game);
@@ -115,7 +123,7 @@ export function roomRoutes(db: pg.Pool) {
   r.get('/rooms/:code', rateLimit('room-view', 240, 60_000), async (req, res) => {
     const u = requireUser(req);
     const room = await load(db, parse(code, req.params.code));
-    if (!room) throw noRoom();
+    if (!room || !familyOk(room, u)) throw noRoom();
     res.json(await view(room, u.id));
   });
 
@@ -128,6 +136,7 @@ export function roomRoutes(db: pg.Pool) {
       if (await isBlockedEitherWay(tx, u.id, room.players[0]!)) throw noRoom();
       const s = room.players.indexOf(u.id);
       if (s >= 0) return s;
+      if (!familyOk(room, u)) throw noRoom();
       if (room.status === 'waiting' && room.players.length === 1 && room.kind === 'private') {
         await tx.query("UPDATE rooms SET players=$2, status='playing', turn_started_at=now(), updated_at=now() WHERE code=$1", [c, [...room.players, u.id]]);
         return 1;
@@ -223,7 +232,7 @@ export function roomRoutes(db: pg.Pool) {
     const u = requireUser(req);
     const c = parse(code, req.params.code);
     const room = await load(db, c);
-    if (!room) throw noRoom();
+    if (!room || !familyOk(room, u)) throw noRoom();
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
     res.write('retry: 2000\n\n');
     const sub: Sub = { res, userId: u.id };

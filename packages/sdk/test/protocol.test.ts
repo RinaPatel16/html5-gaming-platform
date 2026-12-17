@@ -127,3 +127,12 @@ describe('screenshots (SOC-016)', () => {
     expect(validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_SCREENSHOT', payload: { requestId: -1 } }).ok).toBe(false);
   });
 });
+
+describe('level deep links (PLY-028)', () => {
+  const init = (extra: object) => ({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_INIT', payload: { sessionNonce: 'n', mode: 'practice', seed: 1, muted: false, reducedMotion: false, locale: 'en', ...extra } });
+  it('accepts a whole start level from 1 to 1000 and rejects anything else', () => {
+    expect(validateHostMessage(init({ startLevel: 3 })).ok).toBe(true);
+    expect(validateHostMessage(init({})).ok).toBe(true);
+    for (const bad of [0, -1, 1.5, 1001, '3']) expect(validateHostMessage(init({ startLevel: bad })).ok).toBe(false);
+  });
+});

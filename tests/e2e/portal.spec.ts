@@ -139,7 +139,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1178,4 +1178,51 @@ test('groups and sharing: make a team, join by code, team board, follow a game, 
   const card = page.locator('li', { hasText: 'Number Garden' });
   await card.getByRole('button', { name: 'Add to wishlist' }).click();
   await expect(card.getByRole('button', { name: '✓ On your wishlist' })).toBeVisible();
+});
+
+test('family: child profile with time settings, shared family device, PIN back to the parent, and a QR handoff', async ({ page, browser }) => {
+  await registerIn(page, 'fam');
+  await page.goto('/family');
+  await page.getByLabel('First name or nickname').fill('Robin');
+  await page.getByRole('button', { name: 'Add profile' }).click();
+  await expect(page.getByText('Added Robin.')).toBeVisible();
+  await page.locator('summary', { hasText: 'Robin' }).click();
+  await page.getByLabel('Bedtime starts').selectOption('');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await page.getByLabel('PIN (4 to 8 digits)').fill('2468');
+  await page.getByLabel('Your password').fill('a long test password');
+  await page.getByRole('button', { name: 'Save PIN' }).click();
+  await expect(page.getByText('Parent PIN saved.')).toBeVisible();
+  await page.getByRole('button', { name: 'Make this browser a family device' }).click();
+  await expect(page.getByRole('heading', { name: "Who's playing?" })).toBeVisible();
+
+  // Switch to the child: no password; child tools are limited.
+  await page.getByRole('button', { name: /Robin/ }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await page.goto('/family');
+  await expect(page.getByRole('heading', { name: 'Hi Robin!' })).toBeVisible();
+  await page.goto('/game/stack-four');
+  await expect(page.getByRole('button', { name: 'Quick match' })).toHaveCount(0);
+  await expect(page.getByText('Your rooms are for your family.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Continue on another device' })).toHaveCount(0);
+
+  // Back to the grown-up with the PIN.
+  await page.goto('/family');
+  await page.getByRole('button', { name: /grown-up/ }).click();
+  await page.getByLabel('Parent PIN').fill('2468');
+  await page.getByRole('button', { name: 'Switch' }).click();
+  await expect(page.getByRole('heading', { name: /Child profiles/ })).toBeVisible();
+
+  // QR handoff to a fresh browser, deep-linked to a level (PLY-028).
+  await page.goto('/game/prism-breaker?level=2');
+  await page.getByRole('button', { name: 'Show a QR code' }).click();
+  await expect(page.getByRole('img', { name: /QR code that opens Prism Breaker/ })).toBeVisible();
+  const code = (await page.getByTestId('handoff-code').textContent())!.trim();
+  const ctx = await browser.newContext(); const other = await ctx.newPage();
+  await other.goto(`/handoff/${code}`);
+  await expect(other.getByText('Sign in here to keep your saves and scores together')).toBeVisible();
+  await other.getByRole('link', { name: 'Play as a guest' }).click();
+  await expect(other).toHaveURL(/\/game\/prism-breaker\?level=2/);
+  await expect(other.getByRole('button', { name: 'Practice' })).toHaveAttribute('aria-pressed', 'true');
+  await ctx.close();
 });

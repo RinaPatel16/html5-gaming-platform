@@ -38,7 +38,9 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         if (r.mfaRequired && r.challenge) { setChallenge(r.challenge); return; }
       }
       refreshMe();
-      router.push('/profile');
+      // Return to where the player came from (same-site paths only, never another origin).
+      const next = new URLSearchParams(window.location.search).get('next');
+      router.push(next && /^\/(?!\/)[\w\-/?=&%.]*$/.test(next) ? next : '/profile');
     } catch (x) {
       const err = x as ApiError;
       if (err.code === 'too_young') { setTooYoung(true); return; }

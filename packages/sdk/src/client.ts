@@ -38,6 +38,8 @@ export class H5Game {
   controls: ControlSettings = {};
   /** A ghost run to race on this seed, if the host sent one (SOC-011). */
   ghost: Ghost | undefined;
+  /** Level a deep link asked for (PLY-028); games honour it only where it is eligible. */
+  startLevel: number | undefined;
   private revealSeq = 0;
   private pendingReveals = new Map<number, { resolve: (f: RevealFaces) => void; reject: (e: Error) => void }>();
 
@@ -66,7 +68,7 @@ export class H5Game {
       case 'HOST_INIT': {
         const p = msg.payload as HostPayloadMap['HOST_INIT'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed; this.muted = p.muted; this.reducedMotion = p.reducedMotion;
-        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.applyControls(p.controls ?? {});
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.startLevel = p.startLevel; this.applyControls(p.controls ?? {});
         this.handlers.init?.(p); break;
       }
       case 'HOST_RESTART': {

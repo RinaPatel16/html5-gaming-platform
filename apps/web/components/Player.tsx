@@ -18,8 +18,8 @@ interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMo
 
 const LOAD_TIMEOUT_MS = 15_000;
 
-export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode }: {
-  slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode;
+export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel }: {
+  slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode; startLevel?: number;
   /** Play a friend's Challenge Link: same seed as their run, scored on the challenge board only. */
   challengeCode?: string;
 }) {
@@ -135,6 +135,13 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         break;
       }
       case 'GAME_SCORE_UPDATE': setLiveScore((msg.payload as PayloadMap['GAME_SCORE_UPDATE']).score); break;
+      case 'GAME_LEVEL_COMPLETE': {
+        // PLY-028: keep the address pointing at the next level, so it can be bookmarked, shared or handed off.
+        const next = (msg.payload as PayloadMap['GAME_LEVEL_COMPLETE']).level + 1;
+        const u = new URL(window.location.href); u.searchParams.set('level', String(next)); window.history.replaceState(window.history.state, '', u);
+        window.dispatchEvent(new CustomEvent('h5:level', { detail: { slug, level: next } }));
+        break;
+      }
       case 'GAME_SCREENSHOT': {
         // SOC-016: hand the picture to the share form on the page; nothing is uploaded until the player chooses to.
         const p = msg.payload as PayloadMap['GAME_SCREENSHOT'];
@@ -206,7 +213,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     const prefs = readPrefs();
     const reducedMotion = prefs.reducedMotion || prefs.lite || lowMemory || matchMedia('(prefers-reduced-motion: reduce)').matches;
     initSentRef.current = true;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(startLevel && s.mode === 'practice' ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {

@@ -182,6 +182,7 @@ export function meRoutes(db: pg.Pool) {
   r.post('/me/reset', async (req, res) => {
     const u = requireUser(req);
     if (u.kind !== 'guest') throw badRequest('Only guest progress can be reset here');
+    if (u.managedBy) throw badRequest('Ask your grown-up to reset this profile in Family settings.');
     await withTx(db, async (tx) => {
       for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'user_achievements', 'reward_ledger', 'quest_claims', 'notifications', 'game_ratings', 'analytics_events', 'experiment_assignments', 'support_tickets', 'game_sessions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('UPDATE users SET xp=0 WHERE id=$1', [u.id]);
@@ -234,6 +235,8 @@ export function meRoutes(db: pg.Pool) {
       blocked: await q(`SELECT u.username, b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1`),
       groups: await q(`SELECT g.slug, g.kind, g.name, m.role, m.joined_at FROM group_members m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1`),
       follows: await q('SELECT kind, target, created_at FROM follows WHERE user_id=$1'),
+      familyProfiles: await q("SELECT u.display_name, u.avatar, u.age_band, u.created_at, f.daily_minutes, f.bedtime_start, f.bedtime_end, f.timezone, f.picks_only FROM users u LEFT JOIN family_settings f ON f.user_id=u.id WHERE u.managed_by=$1 AND u.deleted_at IS NULL"),
+      familyDevices: await q('SELECT label, created_at, last_used_at FROM family_devices WHERE parent_id=$1 AND revoked_at IS NULL'),
       wishlist: await q('SELECT upcoming_slug, created_at FROM wishlists WHERE user_id=$1'),
       mediaShares: await q("SELECT m.id, g.slug AS game, m.kind, m.mime, m.bytes, m.caption, m.credit, m.status, m.consent_at, m.created_at FROM media_shares m JOIN games g ON g.id=m.game_id WHERE m.user_id=$1 AND m.status <> 'removed'"),
       reportsMade: await q(`SELECT p.reason, p.note, p.status, p.created_at FROM player_reports p WHERE p.reporter_id=$1`),
@@ -289,6 +292,13 @@ export function meRoutes(db: pg.Pool) {
         } else await tx.query("UPDATE groups SET status='removed' WHERE id=$1", [g.id]);
       }
       for (const t of ['group_members', 'follows', 'wishlists']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      // Family (UX-008): child profiles go with the parent account; trusted devices stop working.
+      await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);
+      await tx.query('DELETE FROM family_settings WHERE user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);
+      await tx.query('UPDATE users SET display_name=NULL, deleted_at=now() WHERE managed_by=$1 AND deleted_at IS NULL', [u.id]);
+      await tx.query('UPDATE family_devices SET revoked_at=now() WHERE parent_id=$1 AND revoked_at IS NULL', [u.id]);
+      await tx.query('DELETE FROM family_picks WHERE parent_id=$1', [u.id]);
+      await tx.query('UPDATE users SET family_pin_hash=NULL WHERE id=$1', [u.id]);
       mediaIds = (await tx.query<{ id: string }>("UPDATE media_shares SET status='removed' WHERE user_id=$1 AND status <> 'removed' RETURNING id", [u.id])).rows.map((m) => m.id);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);

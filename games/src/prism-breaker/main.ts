@@ -19,14 +19,22 @@ sh.hudRight.append(muteBtn, pauseBtn);
 function setMuted(m: boolean) { sound.muted = m; muteBtn.textContent = m ? '🔇' : '🔊'; }
 function hud() { info.textContent = `Score ${s.score} · Level ${s.level + 1} · ${'♥'.repeat(Math.max(0, s.lives))}`; }
 
+/** Highest level this player has reached (PLY-028). Deep links can start practice runs at any level up to it. */
+const reached = () => Math.max(1, Number(progress.data.prefs.reached ?? '1') || 1);
+/** A deep-linked level is eligible only in practice (scores stay comparable) and only once the player has reached it. */
+const eligibleStart = () => (sdk.mode === 'practice' && sdk.startLevel && sdk.startLevel > 1 && sdk.startLevel <= reached() ? sdk.startLevel : 1);
+
 function intro() {
   running = false;
   draw();
-  overlay.show(`${modeTag(sdk.mode)}<h1>Prism Breaker</h1>${progress.summaryHtml()}<p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>`, [{ label: 'Play', onClick: begin }]);
+  const start = eligibleStart();
+  const note = sdk.startLevel && sdk.startLevel > 1 && start === 1 ? `<p><small>Level ${sdk.startLevel} opens in practice once you have reached it.</small></p>` : '';
+  overlay.show(`${modeTag(sdk.mode)}<h1>Prism Breaker</h1>${progress.summaryHtml()}<p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>${note}`,
+    start > 1 ? [{ label: `Start at level ${start}`, onClick: () => begin(start) }, { label: 'Start at level 1', onClick: () => begin(1) }] : [{ label: 'Play', onClick: () => begin(1) }]);
 }
 
-function begin() {
-  s = pb.createPB(0);
+function begin(level = 1) {
+  s = pb.createPB(level - 1);
   levelsCleared = 0; acc = 0; pausedMs = 0; paused = false; running = true;
   overlay.hide();
   canvas.focus();
@@ -54,10 +62,12 @@ function loop(now: number) {
     if (s.lives < before.lives) { sound.beep(110, 260, 'sawtooth', 0.05); sh.announce(`Life lost. ${s.lives} left.`); }
     if (s.won) {
       levelsCleared++;
-      sdk.levelComplete(levelsCleared, s.score);
+      const now = s.level + 2; // the level the player moves on to
+      if (now > reached()) progress.setPref('reached', String(now));
+      sdk.levelComplete(s.level + 1, s.score);
       sound.beep(784, 150, 'triangle'); setTimeout(() => sound.beep(1046, 220, 'triangle'), 150);
       sh.announce(`Level ${levelsCleared} cleared.`);
-      s = pb.createPB(levelsCleared, s.score, s.lives);
+      s = pb.createPB(s.level + 1, s.score, s.lives);
     }
     if (s.over) break;
   }
@@ -75,7 +85,7 @@ function finish() {
   progress.record(s.score);
   sdk.gameOver({ score: s.score, durationMs, replay: { levelsCleared }, stats: { levelsCleared } });
   overlay.show(`<h1>Out of light</h1><div class="big">${s.score}</div><p>Levels cleared: ${levelsCleared}</p>`,
-    sdk.embedded ? [] : [{ label: 'Play again', onClick: begin }]);
+    sdk.embedded ? [] : [{ label: 'Play again', onClick: () => begin(1) }]);
 }
 
 function togglePause(force?: boolean) {

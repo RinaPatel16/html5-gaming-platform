@@ -20,6 +20,9 @@ const username = z.string().trim().regex(/^[A-Za-z0-9_]{3,20}$/, '3–20 letters
  * Age gate (USR-017). We ask for the year of birth only, keep just an age band, and assume the younger age
  * when the birthday may not have happened yet. Under-13s can keep playing as guests (no personal data).
  */
+/** A guest session whose progress may move into an account. Child profiles (UX-008) never merge. */
+const mergeableGuest = (req: Request) => (req.user?.kind === 'guest' && !req.user.managedBy ? req.user.id : null);
+
 export function ageBand(birthYear: number, now = new Date()): 'under-13' | '13-15' | '16-17' | '18+' {
   const youngest = now.getUTCFullYear() - birthYear - 1;
   if (youngest < config.minimumAge) return 'under-13';
@@ -72,8 +75,8 @@ export function authRoutes(db: pg.Pool) {
     try {
       const out = await withTx(db, async (tx) => {
         let id: string;
-        if (req.user?.kind === 'guest') {
-          id = req.user.id;
+        if (mergeableGuest(req)) {
+          id = req.user!.id;
           await tx.query("UPDATE users SET kind='player', email=$2, username=$3, display_name=$4, password_hash=$5 WHERE id=$1", [id, body.email, body.username, body.displayName ?? body.username, hash]);
           await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [id]);
         } else {
@@ -89,7 +92,7 @@ export function authRoutes(db: pg.Pool) {
       });
       setSessionCookie(res, out.s.token, out.s.expires);
       await sendVerification(db, out.id, body.email, body.displayName ?? body.username).catch((e) => captureError(e, { task: 'verify-email' }));
-      res.status(201).json({ user: { id: out.id, kind: 'player', role: 'player', username: body.username, displayName: body.displayName ?? body.username }, token: out.s.token, keptGuestProgress: req.user?.kind === 'guest' });
+      res.status(201).json({ user: { id: out.id, kind: 'player', role: 'player', username: body.username, displayName: body.displayName ?? body.username }, token: out.s.token, keptGuestProgress: !!mergeableGuest(req) });
     } catch (e) {
       // Same message for email or username clash to limit account enumeration.
       if ((e as { code?: string }).code === '23505') throw conflict('An account with those details already exists. Try signing in instead.');
@@ -116,11 +119,11 @@ export function authRoutes(db: pg.Pool) {
       // Two-step sign-in (USR-013): the password was right; now ask for a code. Nothing is signed in yet.
       const challenge = randomBytes(32).toString('base64url');
       await db.query("INSERT INTO mfa_challenges(token_hash,user_id,guest_id,guest_progress,expires_at) VALUES ($1,$2,$3,$4, now() + interval '5 minutes')",
-        [sha256(challenge), row.id, req.user?.kind === 'guest' ? req.user.id : null, body.guestProgress]);
+        [sha256(challenge), row.id, mergeableGuest(req), body.guestProgress]);
       res.json({ mfaRequired: true, challenge });
       return;
     }
-    res.json(await completeLogin(req, res, row, body.guestProgress === 'merge' && req.user?.kind === 'guest' ? req.user.id : null));
+    res.json(await completeLogin(req, res, row, body.guestProgress === 'merge' ? mergeableGuest(req) : null));
   });
 
   /** Second step of sign-in: a 6-digit authenticator code or a one-time recovery code. Five tries per challenge. */
@@ -279,6 +282,6 @@ export function authRoutes(db: pg.Pool) {
 
 function sha256(s: string) { return createHash('sha256').update(s).digest('hex'); }
 
-function publicUser(u: { id: string; kind: string; role: string; username: string | null; displayName: string | null }) {
-  return { id: u.id, kind: u.kind, role: u.role, username: u.username, displayName: u.displayName };
+function publicUser(u: { id: string; kind: string; role: string; username: string | null; displayName: string | null; managedBy?: string | null }) {
+  return { id: u.id, kind: u.kind, role: u.role, username: u.username, displayName: u.displayName, managed: !!u.managedBy };
 }

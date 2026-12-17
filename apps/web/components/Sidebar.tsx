@@ -18,6 +18,7 @@ const MAIN = [
   ['/community', '🗳️', 'Polls & ideas'],
   ['/groups', '🛡️', 'Teams & clubs'],
   ['/upcoming', '🗓️', 'Coming soon'],
+  ['/family', '👪', 'Family'],
   ['/a-z', '🔤', 'A–Z'],
   ['/profile', '⭐', 'My profile'],
 ] as const;

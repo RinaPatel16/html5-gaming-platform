@@ -56,7 +56,7 @@ export interface ControlSettings { leftHanded?: boolean; sensitivity?: number; k
 
 export interface HostPayloadMap {
   /** reveal: card faces come from the server (seed is 0); variant: set when this mode fixes the variant (daily, events, challenges). */
-  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost };
+  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost; startLevel?: number };
   HOST_PAUSE: Record<string, never>;
   HOST_RESUME: Record<string, never>;
   HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean; controls?: ControlSettings };
@@ -141,6 +141,8 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
   if (raw.type === 'HOST_INIT' || raw.type === 'HOST_RESTART') {
     if (!isShortString(p.sessionNonce, 128) || !MODES.includes(p.mode as PlayMode) || !Number.isInteger(p.seed)) return { ok: false, error: 'invalid init' };
     if (p.ghost !== undefined && (!isObj(p.ghost) || !isShortString(p.ghost.name, 40) || jsonSize(p.ghost.replay) > MAX_REPLAY_BYTES)) return { ok: false, error: 'invalid ghost' };
+    // PLY-028: a deep link asks to start at a level. The game decides if it is eligible (practice, already reached).
+    if (p.startLevel !== undefined && (!Number.isInteger(p.startLevel) || (p.startLevel as number) < 1 || (p.startLevel as number) > 1000)) return { ok: false, error: 'invalid start level' };
   }
   if (raw.type === 'HOST_REVEAL') {
     if (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || !Array.isArray(p.faces) || p.faces.length > 1000

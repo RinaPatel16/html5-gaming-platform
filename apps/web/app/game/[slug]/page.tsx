@@ -4,6 +4,7 @@ import { RateGame } from '@/components/RateGame';
 import { Reviews } from '@/components/Reviews';
 import { MediaShare } from '@/components/MediaShare';
 import { FollowButtons } from '@/components/FollowButtons';
+import { Handoff } from '@/components/Handoff';
 import { Fragment } from 'react';
 import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
@@ -38,11 +39,13 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 const ACCESS_LABEL: Record<string, string> = { 'keyboard-only': 'Keyboard only', 'one-hand': 'One-handed', 'reduced-motion': 'Reduced motion', 'colour-friendly': 'Colour-friendly', 'no-time-pressure': 'No time pressure', 'screen-reader-friendly': 'Screen-reader friendly' };
 
-export default async function GamePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mode?: string }> }) {
+export default async function GamePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mode?: string; level?: string }> }) {
   const g = await load((await params).slug);
   if (!g) notFound();
-  const mode = (await searchParams).mode;
-  const initialMode = mode === 'daily' || mode === 'practice' || mode === 'weekly' || mode === 'monthly' ? mode : 'ranked';
+  const { mode, level } = await searchParams;
+  // PLY-028: ?level=N deep links open practice at that level, where the game allows it.
+  const startLevel = level && /^\d{1,4}$/.test(level) && Number(level) >= 1 && Number(level) <= 1000 ? Number(level) : undefined;
+  const initialMode = startLevel ? 'practice' : mode === 'daily' || mode === 'practice' || mode === 'weekly' || mode === 'monthly' ? mode : 'ranked';
   const jsonLd = {
     '@context': 'https://schema.org', '@type': 'VideoGame', name: g.title, description: g.shortDescription, url: `${SITE_URL}/game/${g.slug}`,
     image: g.thumbnailUrl, genre: g.categories, gamePlatform: 'Web browser', applicationCategory: 'Game', operatingSystem: 'Any',
@@ -61,7 +64,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
             <h1 style={{ margin: 0 }}>{g.title}</h1>
             <div className="row"><FavButton slug={g.slug} title={g.title} inline /><FollowButtons slug={g.slug} title={g.title} developer={g.developer} /></div>
           </div>
-          <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} />
+          <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} startLevel={startLevel} />
           <section className="card">
             <h2>About {g.title}</h2>
             <p>{g.description}</p>
@@ -98,6 +101,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <div><ResetGameProgress slug={g.slug} title={g.title} /></div>
           {g.capabilities.includes('save') && <SaveSlots slug={g.slug} title={g.title} />}
           <div><SaveOffline slug={g.slug} title={g.title} /></div>
+          <Handoff slug={g.slug} title={g.title} levels={g.capabilities.includes('levels')} />
           <Reviews slug={g.slug} />
           <MediaShare slug={g.slug} title={g.title} />
         </div>
