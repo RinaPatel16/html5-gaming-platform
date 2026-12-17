@@ -3,6 +3,7 @@
  * This is real product data (our own games), not fabricated activity: no play counts,
  * ratings or players are seeded.
  */
+import type { QuestGoal } from './services/engagement';
 export const CATEGORIES: [slug: string, name: string, description: string][] = [
   ['action', 'Action', 'Fast reactions and quick decisions.'],
   ['adventure', 'Adventure', 'Explore, discover and progress.'],
@@ -219,4 +220,56 @@ export const FEATURE_FLAGS: [key: string, enabled: boolean, description: string]
   ['provider-catalogue', false, 'Third-party provider games. Off until an authorised provider agreement and credentials exist.'],
   ['lite-mode', true, 'Lite Gaming Mode toggle in the portal.'],
   ['daily-challenges', true, 'Daily seeded challenges.'],
+];
+
+/** Cosmetic items (USR-016). Earned by playing only: never sold, never random. style is a CSS colour used to draw the frame or badge. */
+export const COSMETICS: [id: string, kind: 'frame' | 'title' | 'badge', name: string, description: string, source: 'starter' | 'level' | 'season' | 'event' | 'tournament', unlockLevel: number | null, style: string][] = [
+  ['frame-plain', 'frame', 'Plain frame', 'Everyone starts with this one.', 'starter', null, '#9aa4b2'],
+  ['title-newcomer', 'title', 'Newcomer', 'Everyone starts with this one.', 'starter', null, ''],
+  ['frame-bronze', 'frame', 'Bronze frame', 'Reach level 3.', 'level', 3, '#cd7f32'],
+  ['title-regular', 'title', 'Regular', 'Reach level 5.', 'level', 5, ''],
+  ['frame-silver', 'frame', 'Silver frame', 'Reach level 8.', 'level', 8, '#c0c7d1'],
+  ['title-veteran', 'title', 'Veteran', 'Reach level 12.', 'level', 12, ''],
+  ['frame-gold', 'frame', 'Gold frame', 'Reach level 15.', 'level', 15, '#f5c542'],
+  ['frame-aurora', 'frame', 'Aurora frame', 'Reach level 20.', 'level', 20, '#7ef0c7'],
+  ['badge-s1-spark', 'badge', 'Winter spark', 'Season 1 reward track, tier 1.', 'season', null, '#ffd27a'],
+  ['frame-s1-frost', 'frame', 'Frost frame', 'Season 1 reward track, tier 2.', 'season', null, '#a7d8ff'],
+  ['title-s1-lantern', 'title', 'Lantern Keeper', 'Season 1 reward track, tier 3.', 'season', null, ''],
+  ['badge-s1-snow', 'badge', 'Snowflake', 'Season 1 reward track, tier 4.', 'season', null, '#e8f4ff'],
+  ['frame-s1-ice', 'frame', 'Ice frame', 'Season 1 reward track, tier 5.', 'season', null, '#6fc3ff'],
+  ['title-s1-glow', 'title', 'Glow Chaser', 'Season 1 reward track, tier 6.', 'season', null, ''],
+  ['badge-s1-star', 'badge', 'North star', 'Season 1 reward track, tier 7.', 'season', null, '#fff3b0'],
+  ['frame-s1-crown', 'frame', 'Winter crown frame', 'Season 1 reward track, final tier.', 'season', null, '#b9a7ff'],
+  ['badge-community', 'badge', 'Community spirit', 'Helped the community reach a shared goal.', 'event', null, '#ff9db5'],
+  ['badge-festival', 'badge', 'Festival goer', 'Took part in a Joyloop festival.', 'event', null, '#ffb86b'],
+  ['title-champion', 'title', 'Champion', 'Won a Joyloop tournament.', 'tournament', null, ''],
+  ['frame-champion', 'frame', 'Champion frame', 'Won a Joyloop tournament.', 'tournament', null, '#ff6b6b'],
+];
+
+/** Seasons (GAM-011, TRN-009). Every tier is free; points come from playing and from seasonal challenges. Seeded once; admins own them after. */
+export const SEASONS: { id: string; title: string; theme: string; startsAt: string; endsAt: string; tiers: { tier: number; points: number; item: string }[]; challenges: { id: string; title: string; goal: QuestGoal; points: number }[] }[] = [
+  {
+    id: 's1-winter-lights', title: 'Season 1: Winter Lights', theme: 'Long nights, bright games.', startsAt: '2026-12-01T00:00:00Z', endsAt: '2027-03-01T00:00:00Z',
+    tiers: [
+      { tier: 1, points: 100, item: 'badge-s1-spark' }, { tier: 2, points: 250, item: 'frame-s1-frost' }, { tier: 3, points: 450, item: 'title-s1-lantern' },
+      { tier: 4, points: 700, item: 'badge-s1-snow' }, { tier: 5, points: 1000, item: 'frame-s1-ice' }, { tier: 6, points: 1400, item: 'title-s1-glow' },
+      { tier: 7, points: 1900, item: 'badge-s1-star' }, { tier: 8, points: 2500, item: 'frame-s1-crown' },
+    ],
+    challenges: [
+      { id: 'finish-30', title: 'Finish 30 games this season', goal: { type: 'finish', n: 30 }, points: 100 },
+      { id: 'daily-10', title: 'Complete 10 daily challenges', goal: { type: 'daily', n: 10 }, points: 150 },
+      { id: 'distinct-6', title: 'Play 6 different games', goal: { type: 'distinct', n: 6 }, points: 100 },
+      { id: 'verified-20', title: 'Set 20 confirmed scores without hints', goal: { type: 'verified', n: 20 }, points: 120 },
+      { id: 'glowworm-10', title: 'Finish 10 runs of Glowworm', goal: { type: 'game', n: 10, game: 'glowworm' }, points: 80 },
+      { id: 'stack-four-5', title: 'Finish 5 games of Stack Four', goal: { type: 'game', n: 5, game: 'stack-four' }, points: 80 },
+      { id: 'pair-bloom-10', title: 'Finish 10 rounds of Pair Bloom', goal: { type: 'game', n: 10, game: 'pair-bloom' }, points: 80 },
+      { id: 'finish-100', title: 'Finish 100 games this season', goal: { type: 'finish', n: 100 }, points: 250 },
+    ],
+  },
+];
+
+/** Cross-game ranking rules (SCR-008). Published versions are never edited; add a new version instead. */
+export const RANKING_RULES: [version: string, description: string, config: { perGame: number; minPlayers: number; topGames: number }, activeFrom: string][] = [
+  ['v1', 'Each game board gives up to 1000 points: 1000 × (players − your rank + 1) ÷ players, using your best confirmed ranked score without hints in the period. A board needs at least 3 players to count. Your best 5 games are added up.',
+    { perGame: 1000, minPlayers: 3, topGames: 5 }, '2026-12-01T00:00:00Z'],
 ];

@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { api } from '@/lib/client-api';
+import { api, ApiError } from '@/lib/client-api';
 
 interface Entry { rank: number; name: string; score: number; integrity: string; isMe: boolean }
 interface Board { entries: Entry[]; me: Entry | null; totalPlayers: number; rules: string; game: { verification: string }; variant: string; variants: string[]; resetAt: string | null }
@@ -11,18 +11,19 @@ const snapshotLabel = (k: string) => k.startsWith('week-') ? `Week of ${k.slice(
 export function Leaderboard({ slug, hasDaily, variants = ['standard'], defaultVariant = 'standard' }: { slug: string; hasDaily: boolean; variants?: string[]; defaultVariant?: string }) {
   const [variant, setVariant] = useState(defaultVariant);
   const [history, setHistory] = useState<Snapshot[] | null>(null);
-  const periods = [...(hasDaily ? [['daily', 'Today'] as const] : []), ['weekly', 'This week'] as const, ['all', 'All time'] as const];
+  const periods = [...(hasDaily ? [['daily', 'Today'] as const] : []), ['weekly', 'This week'] as const, ['monthly', 'This month'] as const, ['season', 'Season'] as const, ['all', 'All time'] as const];
+  const [scope, setScope] = useState<'global' | 'friends' | 'country' | 'region'>('global');
   const [period, setPeriod] = useState<string>(periods[0]![0]);
   const [board, setBoard] = useState<Board | null>(null);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const load = () => api<Board>(`/leaderboards/${slug}?period=${period}&limit=20&variant=${encodeURIComponent(variant)}`).then((b) => { if (live) { setBoard(b); setError(false); } }).catch(() => live && setError(true));
+    const load = () => api<Board>(`/leaderboards/${slug}?period=${period}&limit=20&variant=${encodeURIComponent(variant)}${scope !== 'global' && period !== 'daily' ? `&scope=${scope}` : ''}`).then((b) => { if (live) { setBoard(b); setError(null); } }).catch((e) => live && (setBoard(null), setError((e as ApiError).message ?? 'Leaderboard unavailable right now.')));
     load();
     const onScore = () => load();
     window.addEventListener('h5:score', onScore);
     return () => { live = false; window.removeEventListener('h5:score', onScore); };
-  }, [slug, period, variant]);
+  }, [slug, period, variant, scope]);
   const showHistory = () => api<{ snapshots: Snapshot[] }>(`/leaderboards/${slug}/history?variant=${encodeURIComponent(variant)}`).then((h) => setHistory(h.snapshots)).catch(() => setHistory([]));
   return (
     <section className="card" aria-labelledby="lb-title">
@@ -35,7 +36,12 @@ export function Leaderboard({ slug, hasDaily, variants = ['standard'], defaultVa
           {variants.map((v) => <button key={v} className={`chip ${variant === v ? 'active' : ''}`} aria-pressed={variant === v} onClick={() => { setVariant(v); setHistory(null); }}>{cap(v)}</button>)}
         </div>
       )}
-      {error && <p className="error-text">Leaderboard unavailable right now.</p>}
+      {period !== 'daily' && (
+        <div className="chips" role="group" aria-label="Who is on the board" style={{ margin: '8px 0' }}>
+          {([['global', 'Everyone'], ['friends', 'Friends'], ['country', 'My country'], ['region', 'My region']] as const).map(([k, l]) => <button key={k} className={`chip ${scope === k ? 'active' : ''}`} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}
+        </div>
+      )}
+      {error && <p className="error-text">{scope === 'global' ? 'Leaderboard unavailable right now.' : error}</p>}
       {!board && !error && <div className="skeleton" style={{ height: 160 }} />}
       {board && board.entries.length === 0 && <p className="muted">No ranked scores yet. Be the first!</p>}
       {board && board.entries.length > 0 && (

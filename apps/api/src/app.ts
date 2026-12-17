@@ -16,6 +16,7 @@ import { supportRoutes } from './routes/support';
 import { adminToolRoutes } from './routes/adminTools';
 import { newsletterRoutes } from './routes/newsletter';
 import { socialRoutes } from './routes/social';
+import { liveOpsRoutes } from './routes/liveops';
 import { roomRoutes } from './routes/rooms';
 import { startSettingsRefresh } from './services/settings';
 import { openApiSpec } from './openapi';
@@ -84,6 +85,7 @@ export function createApp(db: pg.Pool) {
   v1.use(newsletterRoutes(db));
   v1.use(socialRoutes(db));
   v1.use(roomRoutes(db));
+  v1.use(liveOpsRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

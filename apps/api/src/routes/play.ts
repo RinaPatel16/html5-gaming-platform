@@ -11,6 +11,7 @@ import { randomSeed } from '../security';
 import { verifySubmission } from '../verifiers';
 import { achievementsFor, awardXp, rewardedSessionsToday } from '../services/rewards';
 import { rewardRules } from '../services/settings';
+import { awardSeasonRun, countriesIn, currentSeason, regionOf, REGIONS } from '../services/liveops';
 import { logVerdict, reveal, RevealError, replayMatchesLog, supportsReveal, type RevealLog } from '../services/reveal';
 import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
 
@@ -65,7 +66,7 @@ async function challengeView(db: pg.Pool, code: string, viewerId?: string) {
 }
 
 /** Public name on boards. Players who chose privacy (default for under-16s, USR-014/USR-017) appear as "Player XXXX". */
-function displayName(row: { username: string | null; display_name: string | null; kind: string; id: string; show_on_leaderboards?: boolean }) {
+export function displayName(row: { username: string | null; display_name: string | null; kind: string; id: string; show_on_leaderboards?: boolean }) {
   if (row.kind === 'guest') return `Guest ${row.id.slice(0, 4).toUpperCase()}`;
   if (row.show_on_leaderboards === false) return `Player ${row.id.slice(0, 4).toUpperCase()}`;
   return row.display_name ?? row.username ?? 'Player';
@@ -278,6 +279,7 @@ export function playRoutes(db: pg.Pool) {
       xpAwarded += achXp;
       await maybeRewardReferral(tx, user.id);
       await notifyCompletedQuests(tx, user.id);
+      const seasonPoints = await awardSeasonRun(tx, user.id, id, sess.mode);
       const best = await tx.query<{ best: number }>(`SELECT max(score)::int AS best FROM game_sessions WHERE user_id=$1 AND game_id=$2 AND status='finished' AND mode=$3 AND NOT assisted AND variant=$4
         AND finished_at > COALESCE((SELECT reset_at FROM game_resets WHERE user_id=$1 AND game_id=$2), '-infinity')`, [user.id, sess.game_id, sess.mode, variant]);
       let challenge: { code: string; target: number; beaten: boolean } | undefined;
@@ -292,7 +294,7 @@ export function playRoutes(db: pg.Pool) {
           }
         }
       }
-      return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: ['ranked', 'daily', 'weekly', 'monthly'].includes(sess.mode) && !assisted, personalBest: best.rows[0]?.best ?? v.score, variant, hints, hintPenalty, xpAwarded, achievements: unlocked, featuredBonus, challenge };
+      return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: ['ranked', 'daily', 'weekly', 'monthly'].includes(sess.mode) && !assisted, personalBest: best.rows[0]?.best ?? v.score, variant, hints, hintPenalty, xpAwarded, seasonPoints, achievements: unlocked, featuredBonus, challenge };
     });
     res.json(result);
   });
@@ -340,7 +342,11 @@ export function playRoutes(db: pg.Pool) {
    * ties go to the earlier finish. Entries before an admin board reset do not count (SCR-009).
    */
   r.get('/leaderboards/:slug', rateLimit('leaderboard', 120, 60_000), async (req, res) => {
-    const q = parse(z.object({ period: z.enum(['daily', 'weekly', 'all']).default('weekly'), date: z.string().date().optional(), limit: z.coerce.number().int().min(1).max(100).default(50), variant: z.string().regex(/^[a-z0-9-]{1,32}$/).optional() }), req.query);
+    const q = parse(z.object({
+      period: z.enum(['daily', 'weekly', 'monthly', 'season', 'all']).default('weekly'), date: z.string().date().optional(), limit: z.coerce.number().int().min(1).max(100).default(50), variant: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
+      // SCR-007: who is on the board. Country and region boards only include players who chose to set a country on their profile.
+      scope: z.enum(['global', 'friends', 'country', 'region']).default('global'), country: z.string().regex(/^[A-Z]{2}$/).optional(), region: z.enum(REGIONS as [string, ...string[]]).optional(),
+    }), req.query);
     const g = await db.query("SELECT id, slug, title, verification, variants, default_variant FROM games WHERE slug=$1 AND status='published'", [req.params.slug]);
     const game = g.rows[0];
     if (!game) throw notFound('Game');
@@ -352,7 +358,34 @@ export function playRoutes(db: pg.Pool) {
     let filter: string;
     if (q.period === 'daily') { params.push(q.date ?? utcToday()); filter = `s.mode='daily' AND s.daily_date=$4`; }
     else if (q.period === 'weekly') filter = `s.mode='ranked' AND s.finished_at > date_trunc('week', now())`;
+    else if (q.period === 'monthly') filter = `s.mode='ranked' AND s.finished_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'`;
+    else if (q.period === 'season') {
+      const season = await currentSeason(db);
+      if (!season) throw notFound('Current season');
+      params.push(season.starts_at, season.ends_at);
+      filter = `s.mode='ranked' AND s.finished_at >= $${params.length - 1} AND s.finished_at < $${params.length}`;
+    }
     else filter = `s.mode='ranked'`;
+    let scopeInfo: { scope: string; country?: string; region?: string } = { scope: q.scope };
+    if (q.scope === 'friends') {
+      if (!req.user) throw new ApiError(401, 'unauthorized', 'Sign in to see your friends board');
+      params.push(req.user.id);
+      filter += ` AND (s.user_id = $${params.length} OR s.user_id IN (SELECT friend_id FROM friendships WHERE user_id = $${params.length}))`;
+    } else if (q.scope === 'country' || q.scope === 'region') {
+      const mine = req.user ? (await db.query<{ country: string | null }>('SELECT country FROM users WHERE id=$1', [req.user.id])).rows[0]?.country ?? null : null;
+      let countries: string[];
+      if (q.scope === 'country') {
+        const c = q.country ?? mine;
+        if (!c) throw badRequest('Choose a country, or set yours on your profile');
+        countries = [c]; scopeInfo = { scope: 'country', country: c };
+      } else {
+        const rg = q.region ?? regionOf(mine);
+        if (!rg) throw badRequest('Choose a region, or set your country on your profile');
+        countries = countriesIn(rg); scopeInfo = { scope: 'region', region: rg };
+      }
+      params.push(countries);
+      filter += ` AND s.user_id IN (SELECT id FROM users WHERE country = ANY($${params.length}))`;
+    }
     const lim = params.length + 1;
     const me = params.length + 2;
     const sql = `WITH best AS (
@@ -370,7 +403,7 @@ export function playRoutes(db: pg.Pool) {
     const stripTotal = ({ total: _t, ...r }: (typeof rows)[number]) => r;
     const reset = await db.query<{ reset_at: string }>('SELECT reset_at FROM board_resets WHERE game_id=$1 AND variant=$2', [game.id, variant]);
     res.json({
-      game: { slug: game.slug, title: game.title, verification: game.verification }, period: q.period, date: q.period === 'daily' ? (q.date ?? utcToday()) : undefined,
+      game: { slug: game.slug, title: game.title, verification: game.verification }, period: q.period, ...scopeInfo, date: q.period === 'daily' ? (q.date ?? utcToday()) : undefined,
       variant, variants: game.variants, resetAt: reset.rows[0]?.reset_at ?? null,
       entries: rows.filter((r) => r.rank <= q.limit).slice(0, q.limit).map(stripTotal),
       me: mine ? stripTotal(mine) : null,

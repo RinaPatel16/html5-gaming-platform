@@ -57,7 +57,7 @@ export function activeQuests(period: QuestPeriod, key: string): Quest[] {
   return QUEST_POOL.filter((q) => q.period === period).sort((a, b) => rank(`${key}:${a.id}`) - rank(`${key}:${b.id}`)).slice(0, PER_PERIOD[period]);
 }
 
-async function progressOf(db: Db, userId: string, goal: QuestGoal, start: Date, end: Date): Promise<number> {
+export async function progressOf(db: Db, userId: string, goal: QuestGoal, start: Date, end: Date): Promise<number> {
   const base = `FROM game_sessions s JOIN games g ON g.id=s.game_id WHERE s.user_id=$1 AND s.status='finished' AND s.finished_at >= $2 AND s.finished_at < $3`;
   const p = [userId, start, end];
   switch (goal.type) {

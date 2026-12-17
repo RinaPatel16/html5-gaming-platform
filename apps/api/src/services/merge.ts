@@ -50,7 +50,20 @@ export async function mergeGuestInto(tx: pg.PoolClient, guestId: string, playerI
   await tx.query('UPDATE challenges SET creator_id=$2 WHERE creator_id=$1', [guestId, playerId]);
   const ach = await tx.query('INSERT INTO user_achievements(user_id,achievement_id,session_id,unlocked_at) SELECT $2, achievement_id, session_id, unlocked_at FROM user_achievements WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
   // Ledger keys are globally unique and already include the session/user context, so entries can move as-is.
-  const xp = await tx.query<{ moved: number }>('WITH m AS (UPDATE reward_ledger SET user_id=$2 WHERE user_id=$1 RETURNING amount) SELECT COALESCE(SUM(amount),0)::int AS moved FROM m', [guestId, playerId]);
+  // Items (USR-016): the account keeps one of each; the guest's duplicate item ledger rows go.
+  await tx.query(`DELETE FROM reward_ledger l WHERE l.user_id=$1 AND l.kind='item' AND EXISTS (SELECT 1 FROM user_items p WHERE p.user_id=$2 AND l.idempotency_key = 'item:' || $1 || ':' || p.item_id)`, [guestId, playerId]);
+  await tx.query('INSERT INTO user_items(user_id,item_id,source_ref,granted_at) SELECT $2, item_id, source_ref, granted_at FROM user_items WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
+  await tx.query('DELETE FROM user_items WHERE user_id=$1', [guestId]);
+  await tx.query('INSERT INTO season_claims(user_id,season_id,kind,ref,claimed_at) SELECT $2, season_id, kind, ref, claimed_at FROM season_claims WHERE user_id=$1 ON CONFLICT DO NOTHING', [guestId, playerId]);
+  await tx.query('DELETE FROM season_claims WHERE user_id=$1', [guestId]);
+  // A seasonal challenge claimed on both profiles pays out once.
+  await tx.query(`DELETE FROM reward_ledger l WHERE l.user_id=$1 AND l.reason='season-challenge' AND EXISTS (
+      SELECT 1 FROM reward_ledger p WHERE p.user_id=$2 AND p.reason='season-challenge' AND split_part(p.idempotency_key, ':', 2) = split_part(l.idempotency_key, ':', 2) AND split_part(p.idempotency_key, ':', 5) = split_part(l.idempotency_key, ':', 5))`, [guestId, playerId]);
+  const xp = await tx.query<{ moved: number }>("WITH m AS (UPDATE reward_ledger SET user_id=$2 WHERE user_id=$1 RETURNING amount, kind) SELECT COALESCE(SUM(amount) FILTER (WHERE kind='xp'),0)::int AS moved FROM m", [guestId, playerId]);
+  // Season points are recomputed from the ledger (GAM-011), so nothing is counted twice.
+  await tx.query('DELETE FROM season_points WHERE user_id = ANY($1)', [[guestId, playerId]]);
+  await tx.query(`INSERT INTO season_points(user_id,season_id,points) SELECT $1, split_part(idempotency_key, ':', 2), SUM(amount)::int FROM reward_ledger
+      WHERE user_id=$1 AND kind='season' AND split_part(idempotency_key, ':', 2) IN (SELECT id FROM seasons) GROUP BY 2`, [playerId]);
   await tx.query("UPDATE users SET xp=(SELECT COALESCE(SUM(amount),0) FROM reward_ledger WHERE user_id=$1 AND kind='xp') WHERE id=$1", [playerId]);
   await tx.query('DELETE FROM favourites WHERE user_id=$1', [guestId]);
   await tx.query('DELETE FROM recent_plays WHERE user_id=$1', [guestId]);

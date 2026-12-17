@@ -215,6 +215,11 @@ export function meRoutes(db: pg.Pool) {
       consent: await q('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
       analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
       newsletter: await q(`SELECT status, consent_text, created_at, confirmed_at, unsubscribed_at FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)`),
+      items: await q('SELECT item_id, source_ref, granted_at FROM user_items WHERE user_id=$1 ORDER BY granted_at'),
+      seasons: await q('SELECT season_id, points FROM season_points WHERE user_id=$1'),
+      seasonClaims: await q('SELECT season_id, kind, ref, claimed_at FROM season_claims WHERE user_id=$1 ORDER BY claimed_at'),
+      tournaments: await q('SELECT t.slug, e.seed, e.registered_at FROM tournament_entries e JOIN tournaments t ON t.id=e.tournament_id WHERE e.user_id=$1 ORDER BY e.registered_at'),
+      eventRsvps: await q('SELECT e.slug, r.created_at FROM event_rsvps r JOIN live_events e ON e.id=r.event_id WHERE r.user_id=$1'),
       roomGames: await q(`SELECT rr.code, g.slug AS game, rr.winner, rr.reason, array_position(rr.players, $1) - 1 AS my_seat, rr.finished_at FROM room_results rr JOIN games g ON g.id=rr.game_id WHERE $1 = ANY(rr.players) ORDER BY rr.finished_at`),
       friends: await q(`SELECT u.username, f.created_at FROM friendships f JOIN users u ON u.id=f.friend_id WHERE f.user_id=$1`),
       blocked: await q(`SELECT u.username, b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1`),
@@ -252,7 +257,9 @@ export function meRoutes(db: pg.Pool) {
       await tx.query('DELETE FROM blocks WHERE blocker_id=$1 OR blocked_id=$1', [u.id]);
       await tx.query('DELETE FROM friend_challenges WHERE from_id=$1 OR to_id=$1', [u.id]);
       await tx.query('DELETE FROM player_reports WHERE reporter_id=$1', [u.id]);
-      await tx.query('UPDATE users SET friend_code=NULL, playing_game_id=NULL, last_seen_at=NULL WHERE id=$1', [u.id]);
+      await tx.query('UPDATE users SET friend_code=NULL, playing_game_id=NULL, last_seen_at=NULL, equipped_frame=NULL, equipped_title=NULL WHERE id=$1', [u.id]);
+      for (const t of ['user_items', 'season_points', 'season_claims', 'event_rsvps']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      await tx.query("DELETE FROM tournament_entries e USING tournaments t WHERE t.id=e.tournament_id AND t.status='scheduled' AND e.user_id=$1", [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);

@@ -2,7 +2,8 @@
 import Link from 'next/link';
 import { ChangePasswordForm } from '@/components/PasswordForms';
 import { PersonalisationSettings } from '@/components/PersonalisationSettings';
-import { AccountSettings } from '@/components/AccountSettings';
+import { AccountSettings, AVATAR_EMOJI } from '@/components/AccountSettings';
+import { Cosmetics } from '@/components/Cosmetics';
 import { UncountedScores } from '@/components/UncountedScores';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -11,7 +12,7 @@ import { API_URL } from '@/lib/config';
 import type { GameCard, User } from '@/lib/types';
 
 interface ProfileData {
-  user: { id: string; kind: string; username: string | null; displayName: string | null; createdAt: string };
+  user: { id: string; kind: string; username: string | null; displayName: string | null; createdAt: string; avatar?: string };
   xp: number; level: number; current: number; next: number;
   achievements: { id: string; name: string; description: string; xp: number; unlocked_at: string; game_slug: string | null }[];
   stats: { slug: string; title: string; plays: number; best: number | null; totalMinutes: number }[];
@@ -94,6 +95,7 @@ export function Profile() {
       </div>
       {tab === 'overview' && (
         <>
+          <Cosmetics avatar={AVATAR_EMOJI[p.user.avatar ?? 'star'] ?? '⭐'} />
           <section className="card"><h2>Achievements ({p.achievements.length})</h2>
             {p.achievements.length ? <div className="chips">{p.achievements.map((a) => <span key={a.id} className="chip" title={a.description}>🏅 {a.name}</span>)}</div> : <p className="muted">Finish a game to earn your first achievement.</p>}
           </section>

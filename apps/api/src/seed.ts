@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, FEATURE_FLAGS, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, SERIES } from './catalogue';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, COSMETICS, FEATURE_FLAGS, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES } from './catalogue';
 import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -83,10 +83,22 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
     for (const [id, gameSlug, name, description, xp] of ACHIEVEMENTS) {
       await tx.query(
         `INSERT INTO achievements(id,game_id,name,description,xp) VALUES ($1,(SELECT id FROM games WHERE slug=$2),$3,$4,$5)
-         ON CONFLICT (id) DO UPDATE SET name=$3, description=$4, xp=$5`, [id, gameSlug, name, description, xp]);
+         ON CONFLICT (id) DO UPDATE SET name=$3, description=$4, xp=$5 WHERE achievements.edited_at IS NULL`, [id, gameSlug, name, description, xp]);
     }
     for (const [key, title, kind, cfg, sort] of HOMEPAGE_SECTIONS) {
       await tx.query('INSERT INTO homepage_sections(key,title,kind,config,sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (key) DO NOTHING', [key, title, kind, cfg, sort]);
+    }
+    for (const [id, kind, name, description, source, unlockLevel, style] of COSMETICS) {
+      await tx.query(`INSERT INTO cosmetic_items(id,kind,name,description,source,unlock_level,style) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (id) DO UPDATE SET name=$3, description=$4, unlock_level=$6, style=$7`, [id, kind, name, description, source, unlockLevel, style]);
+    }
+    // Seasons are seeded once; after that admins own them.
+    for (const s of SEASONS) {
+      await tx.query('INSERT INTO seasons(id,title,theme,starts_at,ends_at,tiers,challenges) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING',
+        [s.id, s.title, s.theme, s.startsAt, s.endsAt, JSON.stringify(s.tiers), JSON.stringify(s.challenges)]);
+    }
+    for (const [version, description, cfg, activeFrom] of RANKING_RULES) {
+      await tx.query('INSERT INTO ranking_rules(version,description,config,active_from) VALUES ($1,$2,$3,$4) ON CONFLICT (version) DO NOTHING', [version, description, cfg, activeFrom]);
     }
     for (const [key, enabled, description] of FEATURE_FLAGS) {
       await tx.query('INSERT INTO feature_flags(key,enabled,description) VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET description=$3', [key, enabled, description]);

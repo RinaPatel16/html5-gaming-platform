@@ -197,7 +197,7 @@ describe('play sessions, score integrity and rewards', () => {
     expect(results.filter((r) => r.status === 200)).toHaveLength(1);
     const ledger = await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='session'", [g.id]);
     expect(ledger.rows[0].n).toBe(1);
-    const xp = await pool.query("SELECT xp, (SELECT sum(amount)::int FROM reward_ledger WHERE user_id=$1) AS ledger FROM users WHERE id=$1", [g.id]);
+    const xp = await pool.query("SELECT xp, (SELECT sum(amount)::int FROM reward_ledger WHERE user_id=$1 AND kind='xp') AS ledger FROM users WHERE id=$1", [g.id]);
     expect(xp.rows[0].xp).toBe(xp.rows[0].ledger);
   });
 
@@ -519,14 +519,16 @@ describe('independent review regressions', () => {
     // Expected gain: everything the guest earned, minus achievement XP for achievements the account already has.
     const expectedGain = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND NOT (l.reason='achievement' AND EXISTS (
         SELECT 1 FROM user_achievements pa JOIN users u ON u.id=pa.user_id WHERE u.email='farmer@example.com' AND l.idempotency_key = 'ach:' || $1::text || ':' || pa.achievement_id))
-        AND l.reason NOT IN ('visit','featured')`, [g.id])).rows[0].n; // the account already has today's visit reward
+        AND l.reason NOT IN ('visit','featured') AND l.kind='xp'`, [g.id])).rows[0].n; // the account already has today's visit reward
     const duplicated = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND l.reason='achievement'`, [g.id])).rows[0].n;
     expect(duplicated).toBeGreaterThan(0); // the guest did earn First Steps again
     await request(app).post('/api/v1/auth/login').set(H).set(auth(g.token)).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
     const after = (await pool.query("SELECT xp FROM users WHERE email='farmer@example.com'")).rows[0].xp;
     expect(after - before).toBe(expectedGain);
-    const ledgerSum = (await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com'")).rows[0].n;
+    const ledgerSum = (await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com' AND l.kind='xp'")).rows[0].n;
     expect(ledgerSum).toBe(after);
+    // GAM-011: season points follow the account, recomputed from the ledger (two verified runs → 20).
+    expect((await pool.query("SELECT sp.points FROM season_points sp JOIN users u ON u.id=sp.user_id WHERE u.email='farmer@example.com'")).rows[0].points).toBe(20);
     const visits = (await pool.query("SELECT count(*)::int AS n FROM reward_ledger l JOIN users u ON u.id=l.user_id WHERE u.email='farmer@example.com' AND l.reason='visit'")).rows[0].n;
     expect(visits).toBe(1); // once-a-day rewards are never paid twice by a merge
   });
@@ -2157,5 +2159,227 @@ describe('ghost replays (SOC-011)', () => {
     expect(s.ghost).toMatchObject({ name: expect.any(String), replay: { turns: expect.any(Array), ticks: expect.any(Number) } });
     const plain = (await request(app).post('/api/v1/game-sessions').set('x-h5-client', 'web').set(auth(b.token)).send({ gameSlug: 'glowworm', mode: 'practice' }).expect(201)).body;
     expect(plain.ghost).toBeUndefined();
+  });
+});
+
+describe('live ops (Phase 4 batch C)', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminTok: string;
+  const reg = async (tag: string) => {
+    const id = `${tag}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear: 1990, email: `${id}@example.com`, password: 'a long password 123', username: id }).expect(201);
+    return { id: r.body.user.id as string, token: r.body.token as string, username: id };
+  };
+  const as = (t: string) => ({ get: (p: string) => request(app).get(`/api/v1${p}`).set(auth(t)), post: (p: string, b: object = {}) => request(app).post(`/api/v1${p}`).set(H).set(auth(t)).send(b), put: (p: string, b: object) => request(app).put(`/api/v1${p}`).set(H).set(auth(t)).send(b), patch: (p: string, b: object) => request(app).patch(`/api/v1${p}`).set(H).set(auth(t)).send(b), del: (p: string, b: object = {}) => request(app).delete(`/api/v1${p}`).set(H).set(auth(t)).send(b) });
+  const runAt = (userId: string, slug: string, score: number, at: Date, mode = 'ranked') => pool.query(
+    `INSERT INTO game_sessions(user_id,game_id,mode,seed,status,finished_at,score,duration_ms,integrity,variant) SELECT $1, id, $5, 1, 'finished', $3, $4, 60000, 'verified', default_variant FROM games WHERE slug=$2`, [userId, slug, at, score, mode]);
+  const ago = (h: number) => new Date(Date.now() - h * 3600_000);
+  beforeAll(async () => {
+    adminTok = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+  });
+
+  it('GAM-011/TRN-009/DIS-023/USR-016: season points from play, free reward tiers, seasonal challenges and earned cosmetics', async () => {
+    const g = await guest(app);
+    const s0 = (await as(g.token).get('/season').expect(200)).body;
+    expect(s0.current).toMatchObject({ id: 's1-winter-lights', myPoints: 0 });
+    expect(s0.current.tiers).toHaveLength(8);
+    const ranked = await playVerifiedGlowworm(g.token);
+    expect(ranked.fin.seasonPoints).toBe(10);
+    const daily = await playVerifiedGlowworm(g.token, 'daily');
+    expect(daily.fin.seasonPoints).toBe(25);
+    expect((await as(g.token).get('/season')).body.current.myPoints).toBe(35);
+    await as(g.token).post('/seasons/s1-winter-lights/claim', { tier: 1 }).expect(409);
+    await pool.query("UPDATE season_points SET points=120 WHERE user_id=$1 AND season_id='s1-winter-lights'", [g.id]);
+    expect((await as(g.token).post('/seasons/s1-winter-lights/claim', { tier: 1 }).expect(200)).body.granted).toBe('badge-s1-spark');
+    await as(g.token).post('/seasons/s1-winter-lights/claim', { tier: 1 }).expect(200); // idempotent
+    expect((await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND kind='item'", [g.id])).rows[0].n).toBe(1);
+    await as(g.token).post('/seasons/s1-winter-lights/claim', { tier: 99 }).expect(404);
+    // Seasonal challenge (TRN-009): 10 Glowworm runs inside the season.
+    for (let i = 0; i < 8; i++) await runAt(g.id, 'glowworm', 5, new Date());
+    await as(g.token).post('/seasons/s1-winter-lights/claim', { challenge: 'finish-100' }).expect(409);
+    const c = (await as(g.token).post('/seasons/s1-winter-lights/claim', { challenge: 'glowworm-10' }).expect(200)).body;
+    expect(c.granted).toBe(80);
+    expect(c.season.myPoints).toBe(200);
+    expect((await as(g.token).post('/seasons/s1-winter-lights/claim', { challenge: 'glowworm-10' }).expect(200)).body.granted).toBe(0);
+    expect(c.season.challenges.find((x: { id: string }) => x.id === 'glowworm-10')).toMatchObject({ complete: true, claimed: true });
+    // Cosmetics: starter items for everyone, level items once reached, only owned items can be worn.
+    await pool.query('UPDATE users SET xp=200 WHERE id=$1', [g.id]);
+    const inv = (await as(g.token).get('/me/cosmetics').expect(200)).body;
+    const owned = inv.items.filter((i: { owned: boolean }) => i.owned).map((i: { id: string }) => i.id).sort();
+    expect(owned).toEqual(['badge-s1-spark', 'frame-bronze', 'frame-plain', 'title-newcomer']);
+    await as(g.token).put('/me/cosmetics', { frame: 'frame-gold' }).expect(400);
+    await as(g.token).put('/me/cosmetics', { title: 'badge-s1-spark' }).expect(400);
+    expect((await as(g.token).put('/me/cosmetics', { frame: 'frame-bronze', title: 'title-newcomer' }).expect(200)).body.equipped).toEqual({ frame: 'frame-bronze', title: 'title-newcomer' });
+    // DIS-023: the home strip shows the season and your points.
+    const live = (await as(g.token).get('/events/live').expect(200)).body;
+    expect(live.season).toMatchObject({ id: 's1-winter-lights', myPoints: 200 });
+    expect(live.season.nextTier.points).toBe(250);
+    // Export includes it.
+    const exp = (await as(g.token).get('/me/export').expect(200)).body;
+    expect(exp.items.length).toBe(4);
+  });
+
+  it('OPS-004/DIS-018/TRN-006/SOC-020/ADM-010: events calendar, community goal, festival, hosted event with host controls', async () => {
+    const A = as(adminTok);
+    const base = { title: 'Winter community goal', description: 'Finish 3 runs together.', kind: 'community-goal', startsAt: ago(1).toISOString(), endsAt: ago(-24).toISOString(), published: true, rewardItem: 'badge-community' };
+    await A.post('/admin/events', { ...base, slug: 'test-goal', config: { metric: 'finishes', target: 3 } }).expect(400); // no reason
+    await A.post('/admin/events', { ...base, slug: 'test-goal', config: { metric: 'hugs' }, reason: 'qa' }).expect(400);
+    await A.post('/admin/events', { ...base, slug: 'test-goal', rewardItem: 'frame-gold', config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(400);
+    await A.post('/admin/events', { ...base, slug: 'test-goal', startsAt: new Date(Date.now() - 50).toISOString(), config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(201);
+    await A.post('/admin/events', { ...base, slug: 'test-goal', config: { metric: 'finishes', target: 3 }, reason: 'qa' }).expect(409);
+    const p = await guest(app); const q = await guest(app); const n = await guest(app);
+    await request(app).post('/api/v1/admin/events').set(H).set(auth(p.token)).send({}).expect(401);
+    const g0 = (await as(p.token).get('/live-events/test-goal').expect(200)).body;
+    expect(g0.goal).toMatchObject({ metric: 'finishes', target: 3, progress: 0, complete: false });
+    const before = g0.goal.progress as number;
+    await as(p.token).post('/live-events/test-goal/claim').expect(409);
+    await runAt(p.id, 'pair-bloom', 5, new Date()); await runAt(p.id, 'pair-bloom', 5, new Date()); await runAt(q.id, 'reflex-lab', 5, new Date());
+    await runAt(n.id, 'reflex-lab', 5, new Date(), 'practice'); // practice doesn't count
+    const g1 = (await as(p.token).get('/live-events/test-goal').expect(200)).body;
+    expect(g1.goal.progress).toBe(before + 3);
+    expect(g1.goal).toMatchObject({ complete: true, myContribution: 2 });
+    expect(g1.claimable).toBe(true);
+    expect((await as(p.token).post('/live-events/test-goal/claim').expect(200)).body.granted).toBe(true);
+    expect((await as(p.token).post('/live-events/test-goal/claim').expect(200)).body.granted).toBe(false);
+    await as(n.token).post('/live-events/test-goal/claim').expect(409);
+    // Festival needs a game; drafts stay hidden.
+    await A.post('/admin/events', { ...base, slug: 'test-fest', kind: 'festival', config: {}, reason: 'qa' }).expect(400);
+    const festStart = new Date(Date.now() - 50).toISOString();
+    await A.post('/admin/events', { ...base, slug: 'test-fest', startsAt: festStart, kind: 'festival', game: 'glowworm', rewardItem: 'badge-festival', published: false, reason: 'qa' }).expect(201);
+    await as(p.token).get('/live-events/test-fest').expect(404);
+    await A.put('/admin/events/test-fest', { ...base, startsAt: festStart, kind: 'festival', game: 'glowworm', rewardItem: 'badge-festival', published: true, reason: 'publish' }).expect(200);
+    await runAt(q.id, 'glowworm', 77, new Date());
+    const fest = (await as(q.token).get('/live-events/test-fest').expect(200)).body;
+    expect(fest.board[0]).toMatchObject({ score: 77, isMe: true });
+    expect((await as(q.token).post('/live-events/test-fest/claim').expect(200)).body.granted).toBe(true);
+    await as(n.token).post('/live-events/test-fest/claim').expect(409);
+    // Calendar (OPS-004) and the home strip (DIS-018).
+    const cal = (await request(app).get('/api/v1/events/calendar').expect(200)).body.items as { type: string; id: string; status: string }[];
+    expect(cal.find((i) => i.id === 'test-goal')).toMatchObject({ type: 'event', status: 'live' });
+    expect(cal.some((i) => i.type === 'season')).toBe(true);
+    expect(cal.filter((i) => i.type === 'challenge')).toHaveLength(2);
+    const ics = await request(app).get('/api/v1/events/calendar.ics').expect(200);
+    expect(ics.headers['content-type']).toContain('text/calendar');
+    expect(ics.text).toContain('SUMMARY:Winter community goal');
+    expect((await request(app).get('/api/v1/events/live').expect(200)).body.events.map((e: { slug: string }) => e.slug)).toEqual(expect.arrayContaining(['test-goal', 'test-fest']));
+    // Hosted event (SOC-020): RSVP, host goes live, attendees are told, host controls follow a state machine.
+    await A.post('/admin/events', { ...base, slug: 'test-host', kind: 'hosted', title: 'Friday game night', startsAt: ago(-1).toISOString(), rewardItem: null, reason: 'qa' }).expect(201);
+    await as(p.token).post('/live-events/test-host/rsvp', { attending: true }).expect(200);
+    await A.post('/admin/events/test-host/host', { action: 'pause', reason: 'qa' }).expect(409);
+    await A.post('/admin/events/test-host/host', { action: 'start', message: 'We start with Glowworm!', spotlight: 'glowworm', reason: 'going live' }).expect(200);
+    const h = (await as(p.token).get('/live-events/test-host').expect(200)).body;
+    expect(h).toMatchObject({ host: { phase: 'live', message: 'We start with Glowworm!', spotlight: 'glowworm' }, attending: 1, rsvp: true, hostPhase: 'live' });
+    expect(JSON.stringify((await as(p.token).get('/me/notifications')).body)).toContain('Friday game night is live now');
+    await A.post('/admin/events/test-host/host', { action: 'start', reason: 'again' }).expect(409);
+    await A.post('/admin/events/test-host/host', { action: 'end', reason: 'done' }).expect(200);
+    // Soft delete, all audited.
+    await A.del('/admin/events/test-fest', { reason: 'cleanup' }).expect(200);
+    await as(p.token).get('/live-events/test-fest').expect(404);
+    const actions = (await A.get('/admin/audit').expect(200)).body.items.map((x: { action: string }) => x.action);
+    expect(actions).toEqual(expect.arrayContaining(['event.create', 'event.update', 'event.delete', 'event.host.start', 'event.host.end']));
+  });
+
+  it('ADM-010: broadcasts reach players once and are rate limited; achievement edits are audited and survive re-seeding', async () => {
+    const A = as(adminTok);
+    const p = await guest(app);
+    await as(p.token).post('/admin/broadcasts', { title: 'x', audience: 'everyone', reason: 'qa' }).expect(401);
+    await A.post('/admin/broadcasts', { title: 'New games this week', audience: 'everyone', link: 'https://evil.example', reason: 'qa' }).expect(400);
+    const b = (await A.post('/admin/broadcasts', { title: 'New games this week', body: 'Come and see.', link: '/new', audience: 'guests', reason: 'weekly update' }).expect(201)).body;
+    expect(b.recipients).toBeGreaterThan(0);
+    expect(JSON.stringify((await as(p.token).get('/me/notifications')).body)).toContain('New games this week');
+    await A.post('/admin/broadcasts', { title: 'Again', audience: 'everyone', reason: 'qa' }).expect(429);
+    expect((await A.get('/admin/broadcasts').expect(200)).body.items[0]).toMatchObject({ title: 'New games this week', audience: 'guests', recipients: b.recipients });
+    const orig = (await A.get('/admin/achievements').expect(200)).body.items.find((a: { id: string }) => a.id === 'glowworm-20');
+    await A.patch('/admin/achievements/glowworm-20', { name: 'Twenty bright orbs' }).expect(400);
+    await A.patch('/admin/achievements/glowworm-20', { name: 'Twenty bright orbs', xp: 600, reason: 'qa' }).expect(400);
+    await A.patch('/admin/achievements/glowworm-20', { name: 'Twenty bright orbs', reason: 'clearer name' }).expect(200);
+    await seedCatalogue(pool);
+    expect((await pool.query("SELECT name FROM achievements WHERE id='glowworm-20'")).rows[0].name).toBe('Twenty bright orbs');
+    await A.patch('/admin/achievements/glowworm-20', { name: orig.name, reason: 'restore' }).expect(200);
+    const audit = (await A.get('/admin/audit').expect(200)).body.items[0];
+    expect(audit).toMatchObject({ action: 'achievement.update', target: 'achievement:glowworm-20' });
+  });
+
+  it('TRN-004: registration, seeded bracket with a bye, rounds decided by scores and walkovers, champion reward, disputes', async () => {
+    const A = as(adminTok);
+    const body = { slug: 'test-cup', title: 'Test Cup', game: 'glowworm', capacity: 4, registrationOpens: ago(1).toISOString(), startsAt: ago(-1).toISOString(), roundHours: 1, rewardItem: 'title-champion', reason: 'qa' };
+    await A.post('/admin/tournaments', { ...body, rewardItem: 'frame-gold' }).expect(400);
+    await A.post('/admin/tournaments', { ...body, capacity: 5 }).expect(400);
+    await A.post('/admin/tournaments', body).expect(201);
+    const [p1, p2, p3] = [await reg('t1'), await reg('t2'), await reg('t3')];
+    const g = await guest(app);
+    await as(g.token).post('/tournaments/test-cup/register').expect(401);
+    for (const p of [p1, p2, p3]) expect((await as(p.token).post('/tournaments/test-cup/register').expect(200)).body.registered).toBe(true);
+    await as(p3.token).del('/tournaments/test-cup/register').expect(200);
+    expect((await as(p3.token).get('/tournaments/test-cup')).body).toMatchObject({ registered: false, entrants: 2, status: 'scheduled', registrationOpen: true });
+    await as(p3.token).post('/tournaments/test-cup/register').expect(200);
+    // Seeds come from all-time best: p1 (100) then p2 (50) then p3 (none). Then the tournament runs in the past.
+    await runAt(p1.id, 'glowworm', 100, ago(10)); await runAt(p2.id, 'glowworm', 50, ago(10));
+    const tid = (await pool.query("SELECT id FROM tournaments WHERE slug='test-cup'")).rows[0].id;
+    await pool.query('UPDATE tournaments SET registration_opens=$2, starts_at=$3 WHERE id=$1', [tid, ago(5), ago(3)]);
+    await runAt(p3.id, 'glowworm', 30, ago(2.5)); await runAt(p2.id, 'glowworm', 20, ago(2.4)); // round 1: p3 beats p2
+    await runAt(p3.id, 'glowworm', 10, ago(1.5));                                             // round 2: p1 doesn't play, p3 walks over
+    const t = (await as(p2.token).get('/tournaments/test-cup').expect(200)).body;
+    expect(t).toMatchObject({ status: 'finished', rounds: 2, champion: p3.username });
+    expect(t.matches.map((m: { round: number; slot: number; decidedBy: string; winner: string }) => [m.round, m.slot, m.decidedBy, m.winner])).toEqual([[1, 0, 'bye', 'a'], [1, 1, 'scores', 'b'], [2, 0, 'walkover', 'b']]);
+    expect(t.matches[1]).toMatchObject({ a: p2.username, b: p3.username, aScore: 20, bScore: 30, mine: true, canDispute: true });
+    expect(t.standings.map((s: { name: string; placement: string }) => [s.name, s.placement])).toEqual([[p3.username, 'Champion'], [p1.username, 'Runner-up'], [p2.username, 'Semi-finalist']]);
+    expect((await pool.query("SELECT 1 FROM user_items WHERE user_id=$1 AND item_id='title-champion'", [p3.id])).rowCount).toBe(1);
+    expect(JSON.stringify((await as(p3.token).get('/me/notifications')).body)).toContain('You won Test Cup');
+    await as(p3.token).post('/tournaments/test-cup/register').expect(409);
+    // Disputes.
+    const mid = t.matches[1].id;
+    await as(p2.token).post(`/tournaments/test-cup/matches/${mid}/dispute`, { reason: 'short' }).expect(400);
+    await as(p1.token).post(`/tournaments/test-cup/matches/${mid}/dispute`, { reason: 'I was not in this match at all' }).expect(404);
+    await as(p2.token).post(`/tournaments/test-cup/matches/${t.matches[0].id}/dispute`, { reason: 'Not my match either, honestly' }).expect(404);
+    await as(p2.token).post(`/tournaments/test-cup/matches/${mid}/dispute`, { reason: 'My run at the end of the round did not count' }).expect(201);
+    await as(p2.token).post(`/tournaments/test-cup/matches/${mid}/dispute`, { reason: 'My run at the end of the round did not count' }).expect(409);
+    const adm = (await A.get('/admin/tournaments').expect(200)).body;
+    const d = adm.disputes.find((x: { matchId: number }) => x.matchId === mid);
+    expect(d).toMatchObject({ tournament: 'test-cup', round: 1, by: p2.username });
+    await A.post(`/admin/tournament-disputes/${d.id}/resolve`, { outcome: 'upheld', swapWinner: true, resolution: 'Checking', reason: 'qa' }).expect(409); // next round already decided
+    await A.post(`/admin/tournament-disputes/${d.id}/resolve`, { outcome: 'rejected', resolution: 'The run finished after the round closed.', reason: 'checked logs' }).expect(200);
+    await A.post(`/admin/tournament-disputes/${d.id}/resolve`, { outcome: 'rejected', resolution: 'again', reason: 'qa' }).expect(409);
+    expect(JSON.stringify((await as(p2.token).get('/me/notifications')).body)).toContain('dispute was rejected');
+    // A tournament nobody fills is cancelled when it starts.
+    await A.post('/admin/tournaments', { ...body, slug: 'empty-cup', title: 'Empty Cup' }).expect(201);
+    await as(p1.token).post('/tournaments/empty-cup/register').expect(200);
+    await pool.query("UPDATE tournaments SET registration_opens=$1, starts_at=$2 WHERE slug='empty-cup'", [ago(3), ago(2)]);
+    expect((await request(app).get('/api/v1/tournaments/empty-cup').expect(200)).body.status).toBe('cancelled');
+    expect((await request(app).get('/api/v1/tournaments').expect(200)).body.items.map((x: { slug: string }) => x.slug)).toContain('test-cup');
+    expect((await request(app).get('/api/v1/events/calendar').expect(200)).body.items.some((i: { id: string }) => i.id === 'test-cup')).toBe(true);
+  });
+
+  it('SCR-007/SCR-008: monthly, season, friends, country and regional boards; cross-game rankings with versioned rules', async () => {
+    const a = await reg('ra'); const b = await reg('rb'); const c = await reg('rc');
+    await pool.query("UPDATE users SET country='IN' WHERE id = ANY($1)", [[a.id, c.id]]);
+    await pool.query("UPDATE users SET country='GB' WHERE id=$1", [b.id]);
+    await pool.query('INSERT INTO friendships(user_id,friend_id) VALUES ($1,$2),($2,$1)', [a.id, b.id]);
+    for (const [u, s] of [[a, 4001], [b, 4000], [c, 3999]] as const) { await runAt(u.id, 'reflex-lab', s, new Date()); await runAt(u.id, 'sprint-sums', s, new Date()); }
+    const names = async (q: string, t?: string) => {
+      const req = request(app).get(`/api/v1/leaderboards/reflex-lab?${q}&limit=100`);
+      if (t) req.set(auth(t));
+      return (await req.expect(200)).body.entries.map((e: { name: string }) => e.name).filter((n: string) => [a.username, b.username, c.username].includes(n));
+    };
+    expect(await names('period=monthly')).toEqual([a.username, b.username, c.username]);
+    expect(await names('period=season')).toEqual([a.username, b.username, c.username]);
+    expect(await names('period=monthly&scope=friends', a.token)).toEqual([a.username, b.username]);
+    await request(app).get('/api/v1/leaderboards/reflex-lab?scope=friends').expect(401);
+    expect(await names('period=monthly&scope=country', a.token)).toEqual([a.username, c.username]);
+    expect(await names('period=monthly&scope=country&country=GB')).toEqual([b.username]);
+    expect(await names('period=monthly&scope=region&region=europe')).toEqual([b.username]);
+    expect((await request(app).get('/api/v1/leaderboards/reflex-lab?scope=region').set(auth(a.token)).expect(200)).body.region).toBe('asia');
+    const g = await guest(app);
+    await request(app).get('/api/v1/leaderboards/reflex-lab?scope=country').set(auth(g.token)).expect(400);
+    // Cross-game rankings (SCR-008).
+    const rk = (await request(app).get('/api/v1/rankings?period=month&limit=100').set(auth(a.token)).expect(200)).body;
+    expect(rk.rules).toMatchObject({ version: 'v1', config: { perGame: 1000, minPlayers: 3, topGames: 5 }, versions: ['v1'] });
+    const pts = (u: { username: string }) => rk.entries.find((e: { name: string }) => e.name === u.username);
+    expect(pts(a).points).toBeGreaterThan(pts(b).points);
+    expect(pts(b).points).toBeGreaterThan(pts(c).points);
+    expect(pts(a).games).toBe(2);
+    expect(rk.me).toMatchObject({ name: a.username, isMe: true });
+    await request(app).get('/api/v1/rankings?version=v9').expect(404);
+    expect((await request(app).get('/api/v1/rankings?period=season').expect(200)).body.label).toBe('Season 1: Winter Lights');
   });
 });

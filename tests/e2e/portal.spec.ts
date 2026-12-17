@@ -128,7 +128,8 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  test.setTimeout(180_000);
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -483,7 +484,8 @@ test('discovery: screenshots, update notes, rating after playing, picks for you,
   await expect(page.getByText('Five rounds, about a minute.')).toBeVisible();
 
   await page.goto('/games?players=multi');
-  await expect(page.getByText(/No games match/)).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Stack Four/ }).first()).toBeVisible(); // DIS-019: two-player games
+  await expect(page.getByRole('link', { name: /^Glowworm/ })).toHaveCount(0);
   await page.goto('/games?ageMax=7&series=brain-gym');
   await expect(page.locator('.game-card')).toHaveCount(5);
 });
@@ -1003,4 +1005,59 @@ test('live room: two players take turns in Stack Four, a spectator watches, the 
   await pb.getByRole('button', { name: 'Accept rematch' }).click();
   await expect(pb.getByRole('status')).toHaveText('Your turn'); // the other player starts the rematch
   await ctxB.close(); await ctxS.close();
+});
+
+test('live ops: season points, events calendar, community goal, tournament registration, cosmetics and rankings', async ({ page, browser, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await (await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } })).json();
+  const H = { Authorization: `Bearer ${admin.token}` };
+  const tag = Date.now().toString(36);
+  const now = Date.now();
+  expect((await api.post('/api/v1/admin/events', { headers: H, data: { slug: `goal-${tag}`, title: `Snowball goal ${tag}`, kind: 'community-goal', startsAt: new Date(now - 60_000).toISOString(), endsAt: new Date(now + 86400_000).toISOString(), published: true, config: { metric: 'finishes', target: 500 }, rewardItem: 'badge-community', reason: 'e2e' } })).status()).toBe(201);
+  expect((await api.post('/api/v1/admin/tournaments', { headers: H, data: { slug: `cup-${tag}`, title: `Frost Cup ${tag}`, game: 'glowworm', capacity: 8, registrationOpens: new Date(now - 60_000).toISOString(), startsAt: new Date(now + 86400_000).toISOString(), roundHours: 24, rewardItem: 'title-champion', reason: 'e2e' } })).status()).toBe(201);
+
+  // A ranked run earns season points (GAM-011).
+  const frame = await startGame(page, 'glowworm');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Live now' })).toBeVisible();
+  await expect(page.getByTestId('season-card')).toContainText('season points');
+  await page.goto('/season');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Season 1: Winter Lights');
+  expect(Number(await page.getByTestId('season-points').textContent())).toBeGreaterThanOrEqual(10);
+  await expect(page.getByText('Finish 10 runs of Glowworm')).toBeVisible();
+
+  // Calendar and the community goal (OPS-004, TRN-006).
+  await page.goto('/events');
+  await page.getByRole('link', { name: `Snowball goal ${tag}` }).click();
+  await expect(page.getByRole('heading', { name: 'Community goal' })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Community progress' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Collect reward' })).toBeDisabled();
+
+  // Cosmetics (USR-016): wear the starter title.
+  await page.goto('/profile');
+  await page.getByRole('button', { name: 'Wear Newcomer' }).click();
+  await expect(page.getByTestId('equipped-title')).toHaveText('Newcomer');
+
+  // Tournaments need an account (TRN-004).
+  await page.goto(`/tournaments/cup-${tag}`);
+  await expect(page.getByText('Tournaments need a free account.')).toBeVisible();
+  const ctx = await browser.newContext(); const p2 = await ctx.newPage();
+  await registerIn(p2, 'cup');
+  await p2.goto(`/tournaments/cup-${tag}`);
+  await p2.getByRole('button', { name: 'Register' }).click();
+  await expect(p2.getByText("You're registered.")).toBeVisible();
+  await expect(p2.getByRole('heading', { name: 'Registered players' })).toBeVisible();
+  await ctx.close();
+
+  // Boards and rankings (SCR-007, SCR-008).
+  await page.goto('/game/glowworm');
+  await page.getByRole('tab', { name: 'This month' }).click();
+  await page.getByRole('button', { name: 'My country' }).click();
+  await expect(page.getByText('Choose a country, or set yours on your profile')).toBeVisible();
+  await page.goto('/rankings');
+  await expect(page.getByRole('heading', { name: /How points work \(rules v1\)/ })).toBeVisible();
+  await api.dispose();
 });

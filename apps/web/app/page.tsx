@@ -3,6 +3,7 @@ import { getJson } from '@/lib/server-api';
 import type { HomeSection } from '@/lib/types';
 import { Rail } from '@/components/GameCard';
 import { ContinuePlaying } from '@/components/ContinuePlaying';
+import { LiveNow } from '@/components/LiveNow';
 import { PersonalRails } from '@/components/PersonalRails';
 import { Banners, type Banner } from '@/components/Banners';
 import { BRAND } from '@/lib/config';
@@ -50,6 +51,7 @@ export default async function Home() {
       </section>
 
       <ContinuePlaying />
+      <LiveNow />
       <PersonalRails />
 
       {failed && <div className="notice warn" role="alert">We couldn&apos;t load games right now. Please refresh in a moment.</div>}
