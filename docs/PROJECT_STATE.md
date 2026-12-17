@@ -38,7 +38,7 @@ Last updated: 2026-12-17 (Phase 4 complete except CMP-007, which needs the owner
 Brand Joyloop · localhost hosting until complete · owner does legal review · owner Gmail as temporary sender (app password needed for real delivery).
 
 ## Recently added
-2026-12-17: Phase 4 complete apart from CMP-007 (official community space: owner must create the server and name moderators).
+2026-12-17: Phase 4 complete apart from CMP-007 (official community space: owner must create the server and name moderators). CI green on Chromium, Firefox and WebKit (run 50128611055: 158 passed, 15 skipped by design).
 2026-12-12: cloud saves in all five games; Challenge Links; independent security review (2 high, 3 medium, 9 low fixed); admin configuration (homepage, categories, badge rules); per-game progress reset; provider import pipeline (flag-gated, drafts only); structured logs; Dependabot; cross-browser E2E in CI (Chromium, Firefox, WebKit).
 Prior competitor workbook reconciled: all 84 features mapped, 4 requirements added (research/PRIOR_WORKBOOK_RECONCILIATION.md).
 Forgotten-password and change-password flows with an email outbox (USR-019..021).
