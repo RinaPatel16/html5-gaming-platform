@@ -39,7 +39,7 @@ describe('Number Garden', () => {
     expect(r2.valid).toBe(true);
     expect(r2.score).toBeLessThan(3000);
     expect(ng.replayGarden(seed, { level: 'tricky', actions: actions.slice(1) }).valid).toBe(false);
-    expect(ng.replayGarden(seed, { level: 'tricky', actions: [[p.findIndex((v) => v > 0), 1], ...actions] }).reason).toBe('changed a given flower');
+    expect((ng.replayGarden(seed, { level: 'tricky', actions: [[p.findIndex((v) => v > 0), 1], ...actions] }) as { reason?: string }).reason).toBe('changed a given flower');
   });
 });
 
