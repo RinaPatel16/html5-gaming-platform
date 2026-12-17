@@ -13,6 +13,21 @@ async function adminLogin(api: APIRequestContext): Promise<{ token: string }> {
   throw new Error('admin login stayed rate limited');
 }
 
+/** Signs in as the dev admin through the form, waiting out the per-address sign-in limit when a long run hits it. */
+async function adminSignIn(page: Page) {
+  await page.goto('/login');
+  await page.getByLabel('Email').fill('admin@example.test');
+  await page.getByLabel('Password').fill('dev admin password');
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    const limited = page.getByText('Too many requests, please slow down');
+    await Promise.race([page.waitForURL(/\/profile/, { timeout: 15_000 }), limited.waitFor({ timeout: 15_000 })]).catch(() => undefined);
+    if (!(await limited.isVisible())) break;
+    await page.waitForTimeout(20_000);
+  }
+  await expect(page).toHaveURL(/\/profile/);
+}
+
 async function startGame(page: Page, slug: string, mode?: 'Ranked' | 'Daily challenge' | 'Practice'): Promise<FrameLocator> {
   await page.goto(`/game/${slug}`);
   if (mode) await page.getByRole('button', { name: mode, exact: true }).click();
@@ -151,11 +166,7 @@ test('accessibility: no serious axe violations on key pages', async ({ page }) =
 test('admin console requires staff and changes are audited', async ({ page }) => {
   await page.goto('/admin');
   await expect(page.getByText('Staff access only.')).toBeVisible();
-  await page.goto('/login');
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Password').fill('dev admin password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/profile/);
+  await adminSignIn(page);
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Games', exact: true })).toBeVisible();
   await expect(page.getByText('published games')).toBeVisible();
@@ -660,11 +671,7 @@ test('save slots: choose a slot and download a backup', async ({ page }) => {
 });
 
 test('admin score integrity: review queue, hint penalties and board reset are available to admins', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Password').fill('dev admin password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/profile/);
+  await adminSignIn(page);
   await expect(page.getByRole('heading', { name: 'Scores that did not count' })).toBeVisible();
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Score integrity' })).toBeVisible();
@@ -795,11 +802,7 @@ test('analytics: nothing is sent without consent; after opting in, events and ga
   expect(body.events.map((e: { name: string }) => e.name)).toContain('page_view');
   expect(JSON.stringify(body)).not.toMatch(/@|email/);
 
-  await page.goto('/login');
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Password').fill('dev admin password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/profile/);
+  await adminSignIn(page);
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Analytics' })).toBeVisible();
   await expect(page.getByRole('row', { name: /Game load success/ })).toContainText(/\d+(\.\d)?% of \d+ loads/);
@@ -829,11 +832,7 @@ test('support: a guest files a structured bug report, staff reply from admin, an
 
   const staff = await browser.newContext();
   const admin = await staff.newPage();
-  await admin.goto('/login');
-  await admin.getByLabel('Email').fill('admin@example.test');
-  await admin.getByLabel('Password').fill('dev admin password');
-  await admin.getByRole('button', { name: 'Sign in' }).click();
-  await expect(admin).toHaveURL(/\/profile/);
+  await adminSignIn(admin);
   await admin.goto('/admin');
   await admin.getByRole('button', { name: subject }).click();
   await expect(admin.getByRole('definition').filter({ hasText: 'The pause menu stayed open' })).toBeVisible();
@@ -850,11 +849,7 @@ test('support: a guest files a structured bug report, staff reply from admin, an
 });
 
 test('admin tools: export a CSV, restore from the trash, and see settings history', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Password').fill('dev admin password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/profile/);
+  await adminSignIn(page);
   const slug = `e2e-trash-${Date.now().toString(36)}`;
   const H = { 'x-h5-client': 'web', 'content-type': 'application/json' };
   expect((await page.request.post('http://localhost:4000/api/v1/admin/collections', { headers: H, data: { slug, title: `Trash ${slug}`, reason: 'e2e trash' } })).status()).toBe(201);
@@ -895,11 +890,7 @@ test('admin users: suspend a player from the console; they see why at sign-in; l
   await pp.getByRole('button', { name: 'Create account' }).click();
   await expect(pp).toHaveURL(/\/profile/);
 
-  await page.goto('/login');
-  await page.getByLabel('Email').fill('admin@example.test');
-  await page.getByLabel('Password').fill('dev admin password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page).toHaveURL(/\/profile/);
+  await adminSignIn(page);
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: 'Health' })).toBeVisible();
   await page.getByLabel('Username, name or email').fill(email);
