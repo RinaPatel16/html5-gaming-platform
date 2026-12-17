@@ -704,6 +704,44 @@ test('new originals: Mine Meadow (server-revealed), Orchard Merge and Stack Four
   await expect(frame.getByText('Easy · Your turn')).toBeVisible();
 });
 
+test('phase 4 originals: all seven new games start and respond to play in the portal', async ({ page }) => {
+  let frame = await startGame(page, 'number-garden', 'Practice');
+  await frame.getByRole('button', { name: 'Gentle garden' }).click();
+  const empty = frame.getByRole('gridcell', { name: /: empty$/ }).first();
+  const label = await empty.getAttribute('aria-label');
+  await empty.click();
+  await frame.getByRole('button', { name: 'Plant 5' }).click();
+  await expect(frame.getByRole('gridcell', { name: new RegExp(`^${label!.replace(': empty', ': 5')}`) })).toBeVisible();
+
+  frame = await startGame(page, 'word-weave', 'Practice');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(frame.getByText('Score 0 · Turn 1 of 15')).toBeVisible();
+  await frame.getByRole('button', { name: 'Shuffle (uses a turn)' }).click();
+  await expect(frame.getByText('Score 0 · Turn 2 of 15')).toBeVisible();
+
+  frame = await startGame(page, 'pop-drift', 'Practice');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(frame.getByText('Score 0 · 120 bubbles')).toBeVisible();
+
+  frame = await startGame(page, 'trail-runner', 'Practice');
+  await frame.getByRole('button', { name: 'Run' }).click();
+  await expect(frame.getByText(/^Score [1-9]\d*/)).toBeVisible();
+
+  frame = await startGame(page, 'lane-dodge', 'Practice');
+  await frame.getByRole('button', { name: 'Drive' }).click();
+  await expect(frame.getByText(/^Score [1-9]\d*/)).toBeVisible();
+
+  frame = await startGame(page, 'cross-and-ring', 'Practice');
+  await frame.getByRole('button', { name: 'Easy' }).click();
+  await frame.getByRole('button', { name: 'centre: empty' }).click();
+  await expect(frame.getByRole('button', { name: 'centre: cross' })).toBeVisible();
+
+  frame = await startGame(page, 'tower-tactics', 'Practice');
+  await frame.getByRole('button', { name: 'Easy computer' }).click();
+  await frame.locator('button.can').first().click();
+  await expect(frame.getByText(/^You [2-9]/)).toBeVisible();
+});
+
 test('offline: the portal shows an offline page and a vaulted game plays without a connection', async ({ page, context, browserName }) => {
   test.skip(browserName === 'webkit', 'WebKit in Playwright does not run service workers on http://localhost reliably');
   await page.goto('/game/orchard-merge');

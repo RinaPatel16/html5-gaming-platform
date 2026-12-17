@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Cross and Ring">
+<rect width="400" height="300" fill="#10202a"/><g stroke="#9fd8ff" stroke-width="6" stroke-linecap="round"><path d="M162 40v190M238 40v190M110 103h180M110 167h180"/></g><g stroke="#ff7a7a" stroke-width="8" stroke-linecap="round"><path d="M120 50l32 40M152 50l-32 40M248 178l32 40M280 178l-32 40"/></g><g fill="none" stroke="#ffd166" stroke-width="8"><circle cx="200" cy="135" r="20"/><circle cx="264" cy="70" r="20"/></g>
+<text x="200" y="280" text-anchor="middle" font-family="system-ui,sans-serif" font-size="26" font-weight="700" fill="#fff">Cross and Ring</text>
+</svg>

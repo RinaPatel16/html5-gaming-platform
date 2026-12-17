@@ -15,6 +15,13 @@ const GAMES = [
   ['mine-meadow', 'Mine Meadow', '#1a2e1c'],
   ['orchard-merge', 'Orchard Merge', '#24170e'],
   ['stack-four', 'Stack Four', '#0f1a3a'],
+  ['number-garden', 'Number Garden', '#14241a'],
+  ['word-weave', 'Word Weave', '#1d1530'],
+  ['pop-drift', 'Pop Drift', '#0e1a2b'],
+  ['trail-runner', 'Trail Runner', '#2a1a10'],
+  ['lane-dodge', 'Lane Dodge', '#151515'],
+  ['cross-and-ring', 'Cross and Ring', '#10202a'],
+  ['tower-tactics', 'Tower Tactics', '#1e1a12'],
 ];
 const css = readFileSync(join(root, 'src/shared/shell.css'), 'utf8');
 const report = [];

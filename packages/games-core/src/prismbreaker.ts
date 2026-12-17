@@ -99,8 +99,9 @@ export function stepPB(s: PBState, paddleTargetX: number): void {
 }
 
 /** Upper bound for a reported score given the number of levels cleared (+ one partial level). */
-export function pbMaxScoreFor(levelsCleared: number): number {
+/** Highest score possible after clearing levels, starting at level index startAt (PLY-028 deep links start later). */
+export function pbMaxScoreFor(levelsCleared: number, startAt = 0): number {
   let max = 0;
-  for (let i = 0; i <= levelsCleared; i++) max += levelMaxScore(i);
+  for (let i = startAt; i <= startAt + levelsCleared; i++) max += levelMaxScore(i);
   return max;
 }

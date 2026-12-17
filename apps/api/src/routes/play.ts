@@ -246,6 +246,8 @@ export function playRoutes(db: pg.Pool) {
       const fromLog = sess.reveal_log ? logVerdict(sess.slug, Number(sess.seed), sess.reveal_log as RevealLog) : null;
       let v = fromLog ?? verifySubmission(sess.slug, sess.verification, Number(sess.seed), body, elapsed, sess.min_duration_ms);
       // Server-revealed runs must replay exactly the cards the server revealed (SCR-013).
+      // PLY-028: a deep-linked start level is only for practice; ranked and event runs always start at the beginning.
+      if (v.ok && sess.mode !== 'practice' && (body.replay as { startLevel?: unknown } | undefined)?.startLevel !== undefined) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'start level outside practice' };
       if (!fromLog && v.ok && sess.reveal_log && !replayMatchesLog(sess.slug, sess.reveal_log as RevealLog, body.replay)) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'replay does not match the revealed cards' };
       const variant = v.variant ?? sess.variant;
       if (v.ok && !(sess.variants as string[]).includes(variant)) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'unknown variant' };

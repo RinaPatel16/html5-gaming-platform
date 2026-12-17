@@ -76,11 +76,62 @@ Every game follows the same contract (see `GAME_CAPABILITIES.md`): runs in a san
 - **Variants:** Easy and Hard rank separately.
 - **Achievements:** Four Up; Deep Thinker (beat Hard).
 
+## Number Garden (new, Phase 4)
+- **Theme:** a walled garden of nine beds; numbers are flowers. Original number-placement logic in the 9×9 tradition (a generic genre; no third-party puzzles or art).
+- **Rules:** fill every plot so each row, column and 3×3 bed has 1–9 once. Gentle starts with 40 flowers, Tricky with 30. No timer.
+- **Score:** 1500 (Gentle) / 3000 (Tricky), minus 100 per slip and 5 per extra action, never below 100.
+- **Fairness:** the seed builds the solved grid and the givens; the server replays every action and only scores a solved garden.
+- **Achievements:** First Bloom; Flawless Garden (no slips).
+
+## Word Weave (new, Phase 4)
+- **Theme:** a 5×5 loom of letters.
+- **Rules:** trace 3–6 touching letters (diagonals count) to make a word; letters lift away and new ones fall. 15 turns; Shuffle costs a turn.
+- **Score:** letter points × (length − 2). Words come from a project-owned list in `@h5/games-core/src/words.ts` (see LICENSE_REGISTER).
+- **Fairness:** the server replays every path against the same seeded letter bag and word list.
+- **Achievements:** Six-Letter Weaver.
+
+## Pop Drift (new, Phase 4)
+- **Theme:** a 10×12 tank of bubbles in four colours, each with its own shape for colour-blind play.
+- **Rules:** tap a group of two or more matching bubbles; bubbles above fall and empty columns close up. Ends when no group remains.
+- **Score:** (group − 1)² × 5 per pop, +1000 for clearing the board. No timer.
+- **Fairness:** server replays every tap on the seeded board.
+- **Achievements:** Clean Sweep (clear the board).
+
+## Trail Runner (new, Phase 4)
+- **Theme:** a desert trail at sunset; one-button jumping over rocks.
+- **Rules:** fixed 60 Hz steps; speed rises over time; jump only when grounded.
+- **Score:** distance / 10.
+- **Fairness:** the replay is the list of jump steps; the server re-simulates the whole run.
+- **Achievements:** Long Trail (1000 points).
+
+## Lane Dodge (new, Phase 4)
+- **Theme:** a three-lane night road; steer between oncoming cars.
+- **Rules:** left/right (keys or tap either half of the screen); speed rises over time.
+- **Score:** distance / 10 + 5 per car passed.
+- **Fairness:** the replay is a list of [step, direction]; the server re-simulates at fixed steps.
+- **Achievements:** Minute on the Road.
+
+## Cross and Ring (new, Phase 4)
+- **Theme:** the classic 3×3 line game (public-domain rules), with crosses and rings.
+- **Rules:** five rounds against the computer; the player starts rounds 1, 3 and 5.
+- **Opponent:** perfect minimax, with a random move 50% (Easy) or 20% (Medium) of the time; Hard never errs.
+- **Score:** win 100/250/600, draw 30/80/200 by level.
+- **Fairness:** the server replays the player's moves and recomputes the computer's.
+- **Achievements:** First Line; Unbeaten (five rounds with no loss).
+
+## Tower Tactics (new, Phase 4)
+- **Theme:** an original territory game on a 7×7 board with three rocks; build towers next to your own.
+- **Rules:** build on an empty square touching one of yours; squares you surround are captured. Ends when neither side can build.
+- **Opponent:** greedy (Easy, 35% random) or two-ply look-ahead (Hard).
+- **Score:** 20 per square held, + 600 (Easy) / 1500 (Hard) for a win, + 200 for a tie.
+- **Fairness:** server replays every build and recomputes every computer move.
+- **Achievements:** First Victory; Hard Ground (beat Hard).
+
 ---
 
 ## IP roadmap
 1. **Now (Phase 3):** eight originals live. Brain Gym and Light Arcade series group them.
-2. **Phase 4 (STU-014):** Sudoku-style number grid, word puzzle (needs a licensed or self-built word list, see LICENSE_REGISTER), bubble-pop shooter, endless runner, car-dodge, noughts and crosses, chess-style strategy. Each must have a seeded core in `@h5/games-core`, a server verifier and tests before it ships.
+2. **Phase 4 (STU-014, done):** Number Garden, Word Weave (self-built word list), Pop Drift, Trail Runner, Lane Dodge, Cross and Ring, Tower Tactics. Each has a seeded core in `@h5/games-core`, a server verifier and tests. A full chess game is not planned; Tower Tactics covers the strategy-board slot with original rules.
 3. **Recurring characters:** none yet. Before adding mascots, do a trademark search (BUS-001 deferred with the brand).
 4. **Seasonal skins:** cosmetic only, never paid random rewards (charter scope rules).
 5. **Upgrades:** move Reflex Lab to a server-timed signal and Prism Breaker to fixed-step input replay so every original is verified.

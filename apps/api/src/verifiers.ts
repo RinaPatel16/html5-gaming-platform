@@ -5,7 +5,7 @@
  *  - rejected     : the submission is inconsistent; it is stored with a reason, never ranked.
  * Rejections are internal signals, never public accusations.
  */
-import { glowworm, orchard, pairbloom, prismbreaker, reflex, sprintsums, stackfour } from '@h5/games-core';
+import { crossring, glowworm, lanedodge, numbergarden, orchard, pairbloom, popdrift, prismbreaker, reflex, sprintsums, stackfour, towertactics, trailrunner, wordweave } from '@h5/games-core';
 
 export interface Submission { score: number; durationMs: number; replay?: unknown; assisted?: boolean; stats?: Record<string, number> }
 export interface Verdict {
@@ -78,10 +78,66 @@ const verifiers: Record<string, Verifier> = {
     const level = (s.replay as stackfour.StackReplay).level;
     return { ok: true, integrity: 'verified', score: r.score, assisted: false, variant: level, facts: { won: r.winner === 1 ? 1 : 0, hard: level === 'hard' ? 1 : 0, moves: r.playerMoves } };
   },
+  // STU-014 originals: every one replays exactly on the server.
+  'number-garden'(seed, s, elapsed) {
+    const r = numbergarden.replayGarden(seed, s.replay as numbergarden.NgReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('moves faster than humanly plausible');
+    const level = (s.replay as numbergarden.NgReplay).level;
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, variant: level, facts: { solved: 1, slips: r.slips, tricky: level === 'tricky' ? 1 : 0 } };
+  },
+  'word-weave'(seed, s, elapsed) {
+    const r = wordweave.replayWeave(seed, s.replay as wordweave.WwReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('words faster than humanly plausible');
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, facts: { longest: r.longest, words: r.words } };
+  },
+  'pop-drift'(seed, s, elapsed) {
+    const r = popdrift.replayDrift(seed, s.replay as popdrift.PdReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('taps faster than humanly plausible');
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, facts: { cleared: r.cleared, left: r.left } };
+  },
+  'trail-runner'(seed, s, elapsed) {
+    const r = trailrunner.replayRun(seed, s.replay as trailrunner.TrReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('run shorter than its own steps');
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, facts: { distance: r.score } };
+  },
+  'lane-dodge'(seed, s, elapsed) {
+    const r = lanedodge.replayRoad(seed, s.replay as lanedodge.LdReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('run shorter than its own steps');
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, facts: { seconds: Math.floor(r.steps / 60) } };
+  },
+  'cross-and-ring'(seed, s, elapsed) {
+    const r = crossring.replayCross(seed, s.replay as crossring.CrReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('moves faster than humanly plausible');
+    const level = (s.replay as crossring.CrReplay).level;
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, variant: level, facts: { wins: r.wins, hardUnbeaten: level === 'hard' && r.wins + (r.draws ?? 0) === crossring.CR_ROUNDS ? 1 : 0 } };
+  },
+  'tower-tactics'(seed, s, elapsed) {
+    const r = towertactics.replayTowers(seed, s.replay as towertactics.TtReplay);
+    if (!r.valid) return reject(`replay invalid: ${r.reason}`);
+    if (r.score !== s.score) return reject('score does not match replay');
+    if (elapsed + SKEW_MS < r.minDurationMs) return reject('moves faster than humanly plausible');
+    const level = (s.replay as towertactics.TtReplay).level;
+    return { ok: true, integrity: 'verified', score: r.score, assisted: false, variant: level, facts: { won: r.won, hard: level === 'hard' ? 1 : 0 } };
+  },
   'prism-breaker'(_seed, s, elapsed) {
-    const levelsCleared = (s.replay as { levelsCleared?: number } | undefined)?.levelsCleared;
+    const rp = s.replay as { levelsCleared?: number; startLevel?: number } | undefined;
+    const levelsCleared = rp?.levelsCleared;
+    const startAt = rp?.startLevel === undefined ? 0 : rp.startLevel - 1;
     if (!Number.isInteger(levelsCleared) || levelsCleared! < 0 || levelsCleared! > 50) return reject('missing level count');
-    if (s.score > prismbreaker.pbMaxScoreFor(levelsCleared!)) return reject('score exceeds level maximum');
+    if (!Number.isInteger(startAt) || startAt < 0 || startAt > 50) return reject('bad start level');
+    if (s.score > prismbreaker.pbMaxScoreFor(levelsCleared!, startAt)) return reject('score exceeds level maximum');
     // A level cannot be cleared in under ~8 seconds of ball travel.
     if (elapsed + SKEW_MS < levelsCleared! * 8000) return reject('levels cleared implausibly fast');
     return { ok: true, integrity: 'plausible', score: s.score, assisted: false, facts: { levelsCleared: levelsCleared! } };

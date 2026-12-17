@@ -77,9 +77,9 @@ describe('platform basics', () => {
 });
 
 describe('catalogue and search', () => {
-  it('lists the eight originals with real (zero) play counts and badges', async () => {
+  it('lists the fifteen originals with real (zero) play counts and badges', async () => {
     const res = await request(app).get('/api/v1/games?limit=50').expect(200);
-    expect(res.body.total).toBe(8);
+    expect(res.body.total).toBe(15);
     const g = res.body.items.find((x: any) => x.slug === 'glowworm');
     expect(g.plays7d).toBe(0);
     expect(g.badges).toContain('original');
@@ -88,15 +88,15 @@ describe('catalogue and search', () => {
 
   it('filters by category, time, mood, orientation and accessibility', async () => {
     const maths = await request(app).get('/api/v1/games?category=maths').expect(200);
-    expect(maths.body.items.map((g: any) => g.slug)).toEqual(['sprint-sums']);
+    expect(maths.body.items.map((g: any) => g.slug).sort()).toEqual(['number-garden', 'sprint-sums']);
     const quick = await request(app).get('/api/v1/games?maxMinutes=1&sort=title').expect(200);
     expect(quick.body.items.map((g: any) => g.slug)).toEqual(['reflex-lab', 'sprint-sums']);
     const relax = await request(app).get('/api/v1/games?mood=relax').expect(200);
-    expect(relax.body.items.map((g: any) => g.slug)).toEqual(['pair-bloom']);
+    expect(relax.body.items.map((g: any) => g.slug).sort()).toEqual(['cross-and-ring', 'pair-bloom', 'pop-drift']);
     const landscape = await request(app).get('/api/v1/games?orientation=landscape&sort=title').expect(200);
     expect(landscape.body.items.map((g: any) => g.slug)).not.toContain('sprint-sums');
     const noPressure = await request(app).get('/api/v1/games?accessibility=no-time-pressure').expect(200);
-    expect(noPressure.body.items.map((g: any) => g.slug).sort()).toEqual(['orchard-merge', 'pair-bloom', 'stack-four']);
+    expect(noPressure.body.items.map((g: any) => g.slug).sort()).toEqual(['cross-and-ring', 'number-garden', 'orchard-merge', 'pair-bloom', 'pop-drift', 'stack-four', 'tower-tactics', 'word-weave']);
   });
 
   it('search is typo tolerant and finds tags', async () => {
@@ -117,9 +117,9 @@ describe('catalogue and search', () => {
 
   it('A–Z directory and letter filter', async () => {
     const dir = await request(app).get('/api/v1/directory').expect(200);
-    expect(dir.body.letters).toContainEqual({ letter: 'P', n: 2 });
+    expect(dir.body.letters).toContainEqual({ letter: 'P', n: 3 });
     const p = await request(app).get('/api/v1/games?letter=p&sort=title').expect(200);
-    expect(p.body.items.map((g: any) => g.slug)).toEqual(['pair-bloom', 'prism-breaker']);
+    expect(p.body.items.map((g: any) => g.slug)).toEqual(['pair-bloom', 'pop-drift', 'prism-breaker']);
   });
 
   it('game detail includes achievements, related games and the isolated entry URL; unknown is 404', async () => {
@@ -140,7 +140,7 @@ describe('catalogue and search', () => {
   it('categories include counts for all taxonomy entries', async () => {
     const res = await request(app).get('/api/v1/categories').expect(200);
     expect(res.body.items.length).toBeGreaterThanOrEqual(37);
-    expect(res.body.items.find((c: any) => c.slug === 'arcade').gameCount).toBe(3);
+    expect(res.body.items.find((c: any) => c.slug === 'arcade').gameCount).toBe(5);
   });
 });
 
@@ -738,7 +738,7 @@ describe('admin', () => {
 
   it('hiding a game removes it from the catalogue and is audited', async () => {
     const ov = await request(app).get('/api/v1/admin/overview').set(auth(adminToken)).expect(200);
-    expect(ov.body.published_games).toBe(8);
+    expect(ov.body.published_games).toBe(15);
     await request(app).patch('/api/v1/admin/games/reflex-lab').set('x-h5-client', 'web').set(auth(adminToken)).send({ status: 'hidden' }).expect(400); // reason required
     await request(app).patch('/api/v1/admin/games/reflex-lab').set('x-h5-client', 'web').set(auth(adminToken)).send({ status: 'hidden', reason: 'QA test' }).expect(200);
     await request(app).get('/api/v1/games/reflex-lab').expect(404);
@@ -1006,14 +1006,14 @@ describe('phase 3 discovery', () => {
     await pool.query("UPDATE games SET age_rating='12+' WHERE slug='prism-breaker'");
     const young = await request(app).get('/api/v1/games?ageMax=7&limit=50').expect(200);
     expect(young.body.items.map((g: { slug: string }) => g.slug)).not.toContain('prism-breaker');
-    expect(young.body.total).toBe(7);
+    expect(young.body.total).toBe(14);
     const teen = await request(app).get('/api/v1/games?ageMax=12&limit=50').expect(200);
-    expect(teen.body.total).toBe(8);
+    expect(teen.body.total).toBe(15);
     await pool.query("UPDATE games SET age_rating='all' WHERE slug='prism-breaker'");
     expect((await request(app).get('/api/v1/games?players=multi').expect(200)).body.total).toBe(1);
-    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(7);
+    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(14);
     const s = await request(app).get('/api/v1/games?series=brain-gym').expect(200);
-    expect(s.body.items.map((g: { slug: string }) => g.slug).sort()).toEqual(['mine-meadow', 'orchard-merge', 'pair-bloom', 'reflex-lab', 'sprint-sums']);
+    expect(s.body.items.map((g: { slug: string }) => g.slug).sort()).toEqual(['mine-meadow', 'number-garden', 'orchard-merge', 'pair-bloom', 'reflex-lab', 'sprint-sums', 'word-weave']);
     await request(app).get('/api/v1/games?ageMax=5').expect(400);
   });
 
@@ -1114,9 +1114,9 @@ describe('phase 3 discovery', () => {
     expect(after.body.updates[0]).toMatchObject({ version: '1.2' });
     expect(after.body.badges).toContain('updated');
     const series = await request(app).get('/api/v1/series/brain-gym').expect(200);
-    expect(series.body.games).toHaveLength(5);
+    expect(series.body.games).toHaveLength(7);
     await request(app).get('/api/v1/series/nope').expect(404);
-    expect((await home()).find((s) => s.key === 'exclusives')?.games).toHaveLength(8);
+    expect((await home()).find((s) => s.key === 'exclusives')?.games).toHaveLength(12); // home rows are capped at twelve
   });
 
   it('REC-001/REC-002/DIS-015/DIS-024: explainable recommendations, device-suitable picks, reset and opt-out', async () => {

@@ -64,6 +64,30 @@ export function achievementsFor(gameSlug: string, facts: Record<string, number>,
       if (f('best') >= 7) out.push('orchard-apple');
       if (f('best') >= 9) out.push('orchard-golden');
       break;
+    case 'number-garden':
+      if (f('solved')) out.push('garden-bloom');
+      if (f('solved') && f('tricky') && f('slips') === 0) out.push('garden-flawless');
+      break;
+    case 'word-weave':
+      if (f('longest') >= 6) out.push('weave-six');
+      break;
+    case 'pop-drift':
+      if (f('cleared')) out.push('drift-clear');
+      break;
+    case 'trail-runner':
+      if (f('distance') >= 1000) out.push('trail-1000');
+      break;
+    case 'lane-dodge':
+      if (f('seconds') >= 60) out.push('lane-minute');
+      break;
+    case 'cross-and-ring':
+      if (f('wins') >= 1) out.push('cross-win');
+      if (f('hardUnbeaten')) out.push('cross-unbeaten');
+      break;
+    case 'tower-tactics':
+      if (f('won')) out.push('tower-win');
+      if (f('won') && f('hard')) out.push('tower-hard');
+      break;
     case 'stack-four':
       if (f('won')) out.push('stack-win');
       if (f('won') && f('hard')) out.push('stack-hard');

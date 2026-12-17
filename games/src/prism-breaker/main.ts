@@ -6,6 +6,7 @@ const progress = new Progress(sh.sdk, 'prism-breaker');
 const { sdk, ctx, overlay, sound, canvas } = sh;
 
 let s = pb.createPB(0);
+let startLevel = 1;
 let levelsCleared = 0, running = false, paused = false, acc = 0, last = 0, startedAt = 0, pausedMs = 0, pauseStart = 0;
 let target = pb.PB_W / 2, keyDir = 0, reduced = false;
 const sparks: { x: number; y: number; vx: number; vy: number; life: number; c: string }[] = [];
@@ -34,6 +35,7 @@ function intro() {
 }
 
 function begin(level = 1) {
+  startLevel = level;
   s = pb.createPB(level - 1);
   levelsCleared = 0; acc = 0; pausedMs = 0; paused = false; running = true;
   overlay.hide();
@@ -83,7 +85,7 @@ function finish() {
   running = false;
   const durationMs = Math.round(performance.now() - startedAt - pausedMs);
   progress.record(s.score);
-  sdk.gameOver({ score: s.score, durationMs, replay: { levelsCleared }, stats: { levelsCleared } });
+  sdk.gameOver({ score: s.score, durationMs, replay: { levelsCleared, ...(startLevel > 1 ? { startLevel } : {}) }, stats: { levelsCleared } });
   overlay.show(`<h1>Out of light</h1><div class="big">${s.score}</div><p>Levels cleared: ${levelsCleared}</p>`,
     sdk.embedded ? [] : [{ label: 'Play again', onClick: () => begin(1) }]);
 }
