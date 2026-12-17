@@ -11,4 +11,5 @@
 - [ ] Nonce-based CSP for web
 - [ ] Phase 0 docs sign-off by owner (brand, legal)
 - [x] Phase 3 (platform depth), apart from owner/external-gated items listed in PROJECT_STATE.md
-- [ ] Phase 4: multiplayer and community, tournaments, 7 more originals (ADR-016), admin modules ADM-010, community space CMP-007
+- [x] Phase 4: multiplayer and community, tournaments, 7 more originals (ADR-016), family, daily content, playlists, innovation experiments (2026-12-17)
+- [ ] CMP-007 official community space: owner creates the server/accounts and names moderators; then link it on /guidelines and the footer

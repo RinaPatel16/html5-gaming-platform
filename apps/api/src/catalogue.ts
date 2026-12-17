@@ -288,6 +288,7 @@ export const HOMEPAGE_SECTIONS: [key: string, title: string, kind: string, confi
   ['top-rated', 'Top rated by players', 'top-rated', {}, 85],
   ['rising', 'Rising this week', 'rising', {}, 90],
   ['hidden-gems', 'Hidden gems', 'hidden-gems', {}, 95],
+  ['game-of-the-day', 'Game of the Day', 'game-of-the-day', {}, 5],
 ];
 
 /** Editorial collections (DIS-014). Notes are our own editorial words. */
@@ -391,4 +392,21 @@ export const UPCOMING: [slug: string, title: string, description: string, expect
   ['lane-dodge', 'Lane Dodge', 'Swap lanes to dodge traffic on a road that keeps speeding up.', 'Early 2027'],
   ['cross-and-ring', 'Cross and Ring', 'The classic three-in-a-row grid game, against a friend or a computer opponent with three levels.', 'Early 2027'],
   ['tower-tactics', 'Tower Tactics', 'A short turn-based strategy board game against a deterministic computer opponent.', 'Early 2027'],
+];
+
+/**
+ * Evergreen daily items (DIS-028): facts and trivia about our own games, so every statement is true by
+ * construction (checked against the catalogue and docs/games/GAME_DESIGN.md). Used on days with no scheduled item.
+ */
+export const EDITORIAL: { key: string; kind: 'trivia' | 'fact'; body: string; choices?: string[]; answer?: number; explanation?: string; source: string }[] = [
+  { key: 'fact-garden-beds', kind: 'fact', body: 'A Number Garden has 81 plots split into nine beds of 3 by 3. Gentle gardens start with 40 flowers planted, Tricky ones with 30.', source: 'Number Garden rules' },
+  { key: 'fact-pop-shapes', kind: 'fact', body: 'Every bubble colour in Pop Drift also has its own shape, so you can play without telling colours apart.', source: 'Pop Drift design' },
+  { key: 'fact-replay', kind: 'fact', body: 'For most Joyloop originals the server replays your moves from the same seed before a score goes on a leaderboard.', source: 'Fair Play Passport' },
+  { key: 'fact-cross-starts', kind: 'fact', body: 'In Cross and Ring you start rounds 1, 3 and 5, and the computer starts rounds 2 and 4.', source: 'Cross and Ring rules' },
+  { key: 'fact-weave-words', kind: 'fact', body: 'Word Weave words come from our own hand-built list of everyday words of three to six letters.', source: 'Word Weave design' },
+  { key: 'trivia-stack-four', kind: 'trivia', body: 'How many discs in a line do you need to win Stack Four?', choices: ['Three', 'Four', 'Five'], answer: 1, explanation: 'Four in a row, column or diagonal wins.', source: 'Stack Four rules' },
+  { key: 'trivia-pop-bonus', kind: 'trivia', body: 'What bonus do you get for clearing every bubble in Pop Drift?', choices: ['100 points', '500 points', '1000 points', 'An extra board'], answer: 2, explanation: 'Clearing the board adds 1000 points.', source: 'Pop Drift rules' },
+  { key: 'trivia-weave-turns', kind: 'trivia', body: 'How many turns do you get in a game of Word Weave?', choices: ['10', '12', '15', '20'], answer: 2, explanation: 'Fifteen turns; a shuffle uses one of them.', source: 'Word Weave rules' },
+  { key: 'trivia-tower-rocks', kind: 'trivia', body: 'How many rocks are on a Tower Tactics board?', choices: ['None', 'Three', 'Five', 'Seven'], answer: 1, explanation: 'Three rocks sit on the 7 by 7 board, placed by the seed.', source: 'Tower Tactics rules' },
+  { key: 'trivia-lanes', kind: 'trivia', body: 'How many lanes does the road have in Lane Dodge?', choices: ['Two', 'Three', 'Four'], answer: 1, explanation: 'Three lanes, and every row of traffic always leaves one free.', source: 'Lane Dodge rules' },
 ];

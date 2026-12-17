@@ -7,6 +7,7 @@ import { LiveNow } from '@/components/LiveNow';
 import { PersonalRails } from '@/components/PersonalRails';
 import { Banners, type Banner } from '@/components/Banners';
 import { BRAND } from '@/lib/config';
+import { GameOfTheDay } from '@/components/GameOfTheDay';
 
 export const revalidate = 30;
 
@@ -55,7 +56,8 @@ export default async function Home() {
       <PersonalRails />
 
       {failed && <div className="notice warn" role="alert">We couldn&apos;t load games right now. Please refresh in a moment.</div>}
-      {sections.filter((s) => s.kind !== 'continue').map((s) => (
+      {sections.filter((s) => s.kind === 'game-of-the-day').map((s) => <GameOfTheDay key={s.key} section={s} />)}
+      {sections.filter((s) => s.kind !== 'continue' && s.kind !== 'game-of-the-day').map((s) => (
         <Rail key={s.key} title={s.title} games={s.games} href={s.kind === 'daily' ? '/daily' : s.kind === 'collection' ? '/collections' : s.kind === 'top-rated' ? '/games?sort=rating' : '/games'} />
       ))}
     </>

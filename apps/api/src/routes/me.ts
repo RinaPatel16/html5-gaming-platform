@@ -238,6 +238,7 @@ export function meRoutes(db: pg.Pool) {
       familyProfiles: await q("SELECT u.display_name, u.avatar, u.age_band, u.created_at, f.daily_minutes, f.bedtime_start, f.bedtime_end, f.timezone, f.picks_only FROM users u LEFT JOIN family_settings f ON f.user_id=u.id WHERE u.managed_by=$1 AND u.deleted_at IS NULL"),
       familyDevices: await q('SELECT label, created_at, last_used_at FROM family_devices WHERE parent_id=$1 AND revoked_at IS NULL'),
       wishlist: await q('SELECT upcoming_slug, created_at FROM wishlists WHERE user_id=$1'),
+      playlists: await q("SELECT p.code, p.title, p.description, p.shared, p.created_at, array(SELECT g.slug FROM playlist_games pg JOIN games g ON g.id=pg.game_id WHERE pg.playlist_id=p.id ORDER BY pg.sort) AS games FROM playlists p WHERE p.owner_id=$1"),
       mediaShares: await q("SELECT m.id, g.slug AS game, m.kind, m.mime, m.bytes, m.caption, m.credit, m.status, m.consent_at, m.created_at FROM media_shares m JOIN games g ON g.id=m.game_id WHERE m.user_id=$1 AND m.status <> 'removed'"),
       reportsMade: await q(`SELECT p.reason, p.note, p.status, p.created_at FROM player_reports p WHERE p.reporter_id=$1`),
       supportRequests: await q(`SELECT t.category, t.subject, t.status, t.bug, t.created_at, (SELECT json_agg(json_build_object('staff', m.staff, 'body', m.body, 'at', m.created_at) ORDER BY m.id) FROM support_messages m WHERE m.ticket_id=t.id) AS messages FROM support_tickets t WHERE t.user_id=$1 ORDER BY t.created_at`),
@@ -292,6 +293,7 @@ export function meRoutes(db: pg.Pool) {
         } else await tx.query("UPDATE groups SET status='removed' WHERE id=$1", [g.id]);
       }
       for (const t of ['group_members', 'follows', 'wishlists']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      await tx.query('DELETE FROM playlists WHERE owner_id=$1', [u.id]);
       // Family (UX-008): child profiles go with the parent account; trusted devices stop working.
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);
       await tx.query('DELETE FROM family_settings WHERE user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);

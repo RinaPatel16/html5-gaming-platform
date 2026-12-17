@@ -6,7 +6,8 @@
 3. Hosting: **localhost only** until the project is complete.
 4. Legal review: **owner** reviews the policy pages; they stay marked draft until signed off.
 5. Prior competitor workbook: received 2026-12-12 and reconciled; all 84 features mapped (RES-008 closed).
-6. Phase 0 sign-off: RISK_REGISTER reviewed by owner 2026-12-12 (risks to be worked after product completion); BUSINESS_MODEL, research/COMPETITOR_ANALYSIS and PRD still with owner.
+6. CMP-007 (official community space such as Discord): needs the owner to create the server and accounts and name moderators. Nothing is built until then.
+7. Phase 0 sign-off: RISK_REGISTER reviewed by owner 2026-12-12 (risks to be worked after product completion); BUSINESS_MODEL, research/COMPETITOR_ANALYSIS and PRD still with owner.
 
 ## Technical
 - Dockerfiles and compose untested (images unavailable in build environment).
@@ -22,3 +23,8 @@
 - Live room updates (SSE hub) live in one API process; a second instance needs a shared pub/sub first.
 - Shared clips (MP4/WebM) keep their container metadata; pictures are stripped. Every clip is checked by a moderator before it is public. Shared files are stored on the API's local disk (`MEDIA_DIR`) until object storage is approved.
 - Rate limits are keyed per IP address, so players behind one shared address share a limit.
+- Shared playlists are unlisted (link only) and cannot be reported yet; titles are screened. Public listing waits for playlist reporting.
+- Game of the Day rotation is by slug order, so it is predictable; staff can pin a different game for any day.
+- Performance Lab load times come from the anonymous load reports and only show after 20 loads in 7 days; on localhost almost every game shows "Not enough data".
+- Daily trivia answers give no rewards on purpose (the answer is public once anyone has answered).
+- Several Phase 4 innovation ideas are documented as experiments only (INN-005, 006, 007, 011, 012, 015, 016, 017); INN-015 and INN-017 also need owner approval (sponsorship terms, retro licences).

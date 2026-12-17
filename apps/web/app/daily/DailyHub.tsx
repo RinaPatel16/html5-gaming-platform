@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/client-api';
+import { DailyExtras } from '@/components/DailyExtras';
 
 interface Daily { date: string; today: string; archiveStart: string; games: { slug: string; title: string; shortDescription: string; played: boolean; myScore: number | null }[] }
 
@@ -34,6 +35,7 @@ export function DailyHub() {
           {data.games.map((g) => <span key={g.slug} className="chip" style={g.played ? undefined : { color: 'var(--muted)', background: 'transparent', borderColor: 'var(--border)' }}>{g.played ? '✅' : '⬜'} {g.title}</span>)}
         </div>
       </div>
+      <DailyExtras />
       <p className="small">Looking for more? This week&apos;s and this month&apos;s challenges, quests and your streak are on <Link href="/quests">Quests and events</Link>.</p>
       <div className="row" style={{ marginBottom: 16 }}>
         <button className="btn secondary small" disabled={data.date <= data.archiveStart} onClick={() => setDate(addDays(data.date, -1))}>← Previous day</button>

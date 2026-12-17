@@ -25,6 +25,7 @@ const GAMES = [
 ];
 const css = readFileSync(join(root, 'src/shared/shell.css'), 'utf8');
 const report = [];
+const perf = [];
 for (const [slug, title, bg] of GAMES) {
   const out = join(root, 'dist', slug);
   mkdirSync(out, { recursive: true });
@@ -44,7 +45,10 @@ for (const [slug, title, bg] of GAMES) {
   }
   const kb = (statSync(join(out, 'game.js')).size + statSync(join(out, 'index.html')).size) / 1024;
   report.push(`${slug}: ${kb.toFixed(1)} KB`);
+  perf.push({ slug, bytes: statSync(join(out, 'game.js')).size + statSync(join(out, 'index.html')).size + statSync(join(out, 'thumb.svg')).size });
 }
 // Offline Game Vault support files (PRF-005), served from the games origin root.
 for (const f of ['sw.js', 'vault.js']) copyFileSync(join(root, 'static', f), join(root, 'dist', f));
+// Measured download sizes for the Performance Lab page (INN-013).
+writeFileSync(join(root, 'dist', 'perf.json'), JSON.stringify({ builtAt: new Date().toISOString(), games: perf }, null, 1));
 console.log('Built games:\n  ' + report.join('\n  '));

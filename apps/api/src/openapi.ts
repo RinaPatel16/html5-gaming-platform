@@ -7,6 +7,7 @@ const json = (schema: object) => ({ content: { 'application/json': { schema } } 
 const ok = (description: string, schema: object = { type: 'object' }) => ({ 200: { description, ...json(schema) } });
 const slug = { name: 'slug', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-z0-9-]{2,60}$' } };
 const id = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
+const code = { name: 'code', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-z2-9]{10}$' } };
 
 export const openApiSpec = {
   openapi: '3.1.0',
@@ -123,6 +124,17 @@ export const openApiSpec = {
     '/teams/rankings': { get: { summary: 'Weekly team rankings for one game', responses: ok('Rankings') } },
     '/me/follows': { get: { summary: 'Games and developers I follow, and my wishlist', responses: ok('Follows') } },
     '/follows': { put: { summary: 'Follow or unfollow a game or developer', responses: ok('Following') } },
+    '/game-of-the-day': { get: { summary: 'Game of the Day: a staff pin or the fair daily rotation (INN-018)', responses: ok('Game of the Day') } },
+    '/admin/game-of-the-day/{day}': { put: { summary: 'Pin a game for a day (staff, audited)', parameters: [{ name: 'day', in: 'path', required: true, schema: { type: 'string', format: 'date' } }], responses: ok('Pinned') }, delete: { summary: 'Unpin a day (staff, audited)', parameters: [{ name: 'day', in: 'path', required: true, schema: { type: 'string', format: 'date' } }], responses: { 204: { description: 'Unpinned' } } } },
+    '/daily/content': { get: { summary: "Today's approved trivia and fact, the reaction test and the Game of the Day (DIS-028)", responses: ok('Daily content') } },
+    '/daily/trivia/{id}/answer': { post: { summary: 'Check a trivia answer (no rewards)', parameters: [id], responses: ok('Result') } },
+    '/admin/editorial': { get: { summary: 'Daily items for review (staff)', responses: ok('Items') }, post: { summary: 'Draft a daily trivia or fact (staff)', responses: { 201: { description: 'Draft' } } } },
+    '/admin/editorial/{id}/review': { post: { summary: 'Approve or reject a draft; the reviewer must not be the author (audited)', parameters: [id], responses: { 204: { description: 'Reviewed' } } } },
+    '/me/playlists': { get: { summary: 'My playlists (INN-004)', responses: ok('Playlists') } },
+    '/playlists': { post: { summary: 'Make a playlist, optionally remixing a shared one', responses: { 201: { description: 'Playlist' } } } },
+    '/playlists/{code}': { get: { summary: 'A playlist (shared by link, or my own)', parameters: [code], responses: ok('Playlist') }, patch: { summary: 'Rename, share or reorder my playlist', parameters: [code], responses: ok('Playlist') }, delete: { summary: 'Delete my playlist', parameters: [code], responses: { 204: { description: 'Deleted' } } } },
+    '/playlists/{code}/games': { post: { summary: 'Add a game to my playlist', parameters: [code], responses: ok('Playlist') } },
+    '/performance': { get: { summary: 'Performance Lab: measured download sizes and real load stats once there are enough loads (INN-013)', responses: ok('Performance') } },
     '/upcoming': { get: { summary: 'Announced and recently released games', responses: ok('Upcoming') } },
     '/wishlist/{slug}': { put: { summary: 'Add or remove an announced game from my wishlist', parameters: [slug], responses: ok('Wishlist') } },
     '/media': { post: { summary: 'Share a screenshot or clip (16+, consent required, metadata stripped, held for moderation)', responses: { 201: { description: 'Pending review' } } } },

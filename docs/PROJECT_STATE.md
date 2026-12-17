@@ -1,9 +1,9 @@
 # Project state
 
-Last updated: 2026-12-13 (Phase 3 complete except 7 owner/external-gated items; see below)
+Last updated: 2026-12-17 (Phase 4 complete except CMP-007, which needs the owner; see below)
 
 ## Progress (count-based, see ADR-010)
-**Overall: 56.9% complete** (223 of 392 requirements tested; 14 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
+**Overall: 70.2% complete** (275 of 392 requirements tested; 14 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
 
 | Phase | Requirements | Tested | Implemented (untested) | % complete |
 |---|---|---|---|---|
@@ -11,7 +11,7 @@ Last updated: 2026-12-13 (Phase 3 complete except 7 owner/external-gated items; 
 | 1 | 14 | 13 | 1 | 92.9% |
 | 2 | 145 | 145 | 0 | 100% |
 | 3 | 70 | 63 | 0 | 90% |
-| 4 | 53 | 0 | 0 | 0% |
+| 4 | 53 | 52 | 0 | 98.1% |
 | 5 | 20 | 1 | 0 | 5% |
 | 6 | 38 | 0 | 0 | 0% |
 | 7 | 21 | 0 | 0 | 0% |
@@ -19,15 +19,16 @@ Last updated: 2026-12-13 (Phase 3 complete except 7 owner/external-gated items; 
 
 | Priority | Requirements | Tested | % complete |
 |---|---|---|---|
-| P0 | 167 | 147 | 88% |
-| P1 | 79 | 55 | 69.6% |
-| P2 | 100 | 20 | 20% |
-| P3 | 40 | 1 | 2.5% |
+| P0 | 167 | 148 | 88.6% |
+| P1 | 79 | 57 | 72.2% |
+| P2 | 100 | 63 | 63% |
+| P3 | 40 | 7 | 17.5% |
 | P4 | 6 | 0 | 0% |
 
 % = requirements with status **Tested** ÷ all non-excluded requirements in `docs/requirements/REQUIREMENTS.csv`. Regenerate with `pnpm req:stats --md`.
 
 ## What works today (locally verified)
+- Phase 4 additions: 15 original games (new: Number Garden, Word Weave, Pop Drift, Trail Runner, Lane Dodge, Cross and Ring, Tower Tactics, each server-verified by replay); friends, presence, rooms and quick match; events, seasons, tournaments, rankings; forums, reviews, polls and ideas with moderation; teams and clubs; follows, upcoming games and wishlists; screenshot and clip sharing with moderation; family profiles with PIN, shared devices, time limits; level deep links and QR handoff; Game of the Day; daily trivia and facts with two-person review; player playlists with share and remix; Performance Lab; innovation experiments documented (INNOVATION_REGISTER).
 - Phase 3 additions: 8 original games (new: Mine Meadow, Orchard Merge, Stack Four); server-revealed cards and patches; board variants, resets, snapshots, history; hint policy; score review and player appeals; 3 save slots with export/import; controls remapping, left-handed layout, theatre mode, back-button guard; offline vault and service worker; consented first-party analytics and A/B experiments with guardrails; support centre with structured bug reports; admin players/staff (suspend, roles), health, bulk changes, CSV exports, trash and settings rollback; game guides, double opt-in newsletter, press kit, code of conduct; backups and restore; Web Vitals budget and load test.
 - Portal (Next.js): home with Smart Play chips and rails, catalogue with filters, search + autocomplete, 37 categories, A–Z directory, Surprise me, game pages with JSON-LD, daily hub with Passport and archive, leaderboards, profile (favourites, recents, history, saves, export, delete), login/register with guest upgrade, admin (games, reports, flags, audit), info pages, sitemap/robots/manifest, preferences (theme, lite, reduced motion, large text, mute).
 - Five original games (Glowworm, Pair Bloom, Sprint Sums, Reflex Lab, Prism Breaker), sandboxed on an isolated origin with strict CSP, talking through SDK protocol v1.
@@ -37,6 +38,7 @@ Last updated: 2026-12-13 (Phase 3 complete except 7 owner/external-gated items; 
 Brand Joyloop · localhost hosting until complete · owner does legal review · owner Gmail as temporary sender (app password needed for real delivery).
 
 ## Recently added
+2026-12-17: Phase 4 complete apart from CMP-007 (official community space: owner must create the server and name moderators).
 2026-12-12: cloud saves in all five games; Challenge Links; independent security review (2 high, 3 medium, 9 low fixed); admin configuration (homepage, categories, badge rules); per-game progress reset; provider import pipeline (flag-gated, drafts only); structured logs; Dependabot; cross-browser E2E in CI (Chromium, Firefox, WebKit).
 Prior competitor workbook reconciled: all 84 features mapped, 4 requirements added (research/PRIOR_WORKBOOK_RECONCILIATION.md).
 Forgotten-password and change-password flows with an email outbox (USR-019..021).

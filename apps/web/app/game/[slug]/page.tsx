@@ -4,6 +4,7 @@ import { RateGame } from '@/components/RateGame';
 import { Reviews } from '@/components/Reviews';
 import { MediaShare } from '@/components/MediaShare';
 import { FollowButtons } from '@/components/FollowButtons';
+import { AddToPlaylist } from '@/components/AddToPlaylist';
 import { Handoff } from '@/components/Handoff';
 import { Fragment } from 'react';
 import { notFound } from 'next/navigation';
@@ -62,7 +63,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
         <div className="stack">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h1 style={{ margin: 0 }}>{g.title}</h1>
-            <div className="row"><FavButton slug={g.slug} title={g.title} inline /><FollowButtons slug={g.slug} title={g.title} developer={g.developer} /></div>
+            <div className="row"><FavButton slug={g.slug} title={g.title} inline /><FollowButtons slug={g.slug} title={g.title} developer={g.developer} /><AddToPlaylist slug={g.slug} title={g.title} /></div>
           </div>
           <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} startLevel={startLevel} />
           <section className="card">

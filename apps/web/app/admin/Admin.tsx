@@ -13,6 +13,7 @@ import { AdminModeration } from './AdminModeration';
 import { AdminLiveOps } from './AdminLiveOps';
 import { AdminCommunity } from './AdminCommunity';
 import { AdminMedia } from './AdminMedia';
+import { AdminDaily } from './AdminDaily';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
@@ -69,6 +70,7 @@ export function Admin() {
       <AdminModeration />
       <AdminCommunity isAdmin={me.role === 'admin'} />
       <AdminMedia />
+      <AdminDaily />
       <AdminLiveOps isAdmin={me.role === 'admin'} />
       <AdminSupport />
       <AdminTools isAdmin={me.role === 'admin'} games={games} reports={reports} onChange={() => void load()} />

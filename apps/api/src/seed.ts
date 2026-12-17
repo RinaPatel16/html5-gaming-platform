@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, EDITORIAL, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
 import { markReleased } from './routes/groups';
 import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -88,6 +88,10 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
     }
     for (const [key, title, kind, cfg, sort] of HOMEPAGE_SECTIONS) {
       await tx.query('INSERT INTO homepage_sections(key,title,kind,config,sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (key) DO NOTHING', [key, title, kind, cfg, sort]);
+    }
+    for (const e of EDITORIAL) {
+      await tx.query(`INSERT INTO editorial_items(kind,body,choices,answer,explanation,source,status,seed_key,reviewed_at) VALUES ($1,$2,$3,$4,$5,$6,'approved',$7,now())
+        ON CONFLICT (seed_key) DO UPDATE SET body=$2, choices=$3, answer=$4, explanation=$5, source=$6`, [e.kind, e.body, e.choices ?? null, e.answer ?? null, e.explanation ?? null, e.source, e.key]);
     }
     for (const [id, kind, name, description, source, unlockLevel, style] of COSMETICS) {
       await tx.query(`INSERT INTO cosmetic_items(id,kind,name,description,source,unlock_level,style) VALUES ($1,$2,$3,$4,$5,$6,$7)

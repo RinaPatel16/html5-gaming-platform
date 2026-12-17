@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { config } from '../config';
 import { notFound, pagination, parse } from '../http';
 import { recommendationsFor } from '../services/recommendations';
+import { gameOfTheDay } from './daily';
 
 const csv = z.string().max(200).transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean)).optional();
 
@@ -222,6 +223,11 @@ export function gameRoutes(db: pg.Pool) {
           rows = (await db.query(`SELECT * FROM (${rated}) x WHERE likes + dislikes >= ${MIN_RATINGS} AND ${WILSON_SQL} >= 0.6
             AND plays_7d <= (SELECT COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY n), 0) FROM (SELECT count(*) AS n FROM game_sessions s JOIN games g2 ON g2.id=s.game_id WHERE g2.status='published' AND s.status='finished' AND s.finished_at > now() - interval '7 days' GROUP BY s.game_id) m)
             ORDER BY ${WILSON_SQL} DESC LIMIT 12`)).rows; break;
+        case 'game-of-the-day': {
+          const g = await gameOfTheDay(db);
+          if (g) out.push({ key: s.key, title: s.title, kind: s.kind, games: [g.game], why: g.why, pinned: g.pinned });
+          continue;
+        }
         case 'continue':
           if (userId) rows = (await db.query(`SELECT ${GAME_COLUMNS} FROM recent_plays rp JOIN games g ON g.id=rp.game_id WHERE rp.user_id=$1 AND g.status='published' ORDER BY rp.last_played_at DESC LIMIT 12`, [userId])).rows;
           break;

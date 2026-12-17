@@ -15,5 +15,5 @@ export interface GameDetail extends GameCard {
 }
 export interface Collection { slug: string; title: string; description: string; kind: string; games: GameCard[] }
 export interface Category { slug: string; name: string; description: string; gameCount: number }
-export interface HomeSection { key: string; title: string; kind: string; games: GameCard[] }
+export interface HomeSection { key: string; title: string; kind: string; games: GameCard[]; why?: string; pinned?: boolean }
 export interface User { id: string; kind: 'guest' | 'player'; role: string; username: string | null; displayName: string | null; managed?: boolean }

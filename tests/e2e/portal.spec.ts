@@ -139,7 +139,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -497,7 +497,7 @@ test('discovery: screenshots, update notes, rating after playing, picks for you,
   await expect(page.getByRole('link', { name: /^Stack Four/ }).first()).toBeVisible(); // DIS-019: two-player games
   await expect(page.getByRole('link', { name: /^Glowworm/ })).toHaveCount(0);
   await page.goto('/games?ageMax=7&series=brain-gym');
-  await expect(page.locator('.game-card')).toHaveCount(5);
+  await expect(page.locator('.game-card')).toHaveCount(7); // Brain Gym: 5 Phase 3 games + Number Garden and Word Weave
 });
 
 test('admin banner appears on the home page and can be removed', async ({ page }) => {
@@ -1264,4 +1264,44 @@ test('family: child profile with time settings, shared family device, PIN back t
   await expect(other).toHaveURL(/\/game\/prism-breaker\?level=2/);
   await expect(other.getByRole('button', { name: 'Practice' })).toHaveAttribute('aria-pressed', 'true');
   await ctx.close();
+});
+
+test('daily extras and playlists: Game of the Day, trivia, a fact, Performance Lab, and a shared, remixed playlist', async ({ page, browser }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: /^🌟 Game of the Day: / })).toBeVisible();
+
+  await page.goto('/daily');
+  await expect(page.getByRole('heading', { name: 'Daily trivia' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Did you know?' })).toBeVisible();
+  await page.getByRole('group', { name: 'Answers' }).getByRole('button').first().click();
+  await expect(page.getByRole('status').filter({ hasText: /Right!|Not quite/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Take the test' })).toHaveAttribute('href', '/game/reflex-lab?mode=daily');
+
+  await page.goto('/performance');
+  await expect(page.getByRole('row', { name: /Number Garden .* KB/ })).toBeVisible();
+
+  await registerIn(page, 'pl');
+  await page.goto('/game/pop-drift');
+  await page.getByRole('button', { name: '➕ Add to playlist' }).click();
+  await page.getByRole('button', { name: 'New playlist with this game' }).click();
+  await expect(page.getByText('Made a new playlist: My Pop Drift mix.')).toBeVisible();
+  await page.goto('/game/word-weave');
+  await page.getByRole('button', { name: '➕ Add to playlist' }).click();
+  await page.getByRole('button', { name: 'My Pop Drift mix (1)' }).click();
+  await expect(page.getByText('Added Word Weave to My Pop Drift mix.')).toBeVisible();
+  await page.goto('/playlists');
+  await page.getByRole('link', { name: 'My Pop Drift mix' }).click();
+  await expect(page.getByRole('heading', { name: 'My Pop Drift mix' })).toBeVisible();
+  await page.getByRole('button', { name: 'Share by link' }).click();
+  await expect(page.getByRole('button', { name: 'Make private' })).toBeVisible();
+  const url = page.url();
+
+  const other = await browser.newPage();
+  await registerIn(other, 'rx');
+  await other.goto(url);
+  await expect(other.getByText(/A playlist by pl/)).toBeVisible();
+  await other.getByRole('button', { name: 'Remix into my playlists' }).click();
+  await expect(other.getByRole('heading', { name: 'My Pop Drift mix (remix)' })).toBeVisible();
+  await expect(other.getByRole('link', { name: /^Word Weave/ }).first()).toBeVisible();
+  await other.close();
 });
