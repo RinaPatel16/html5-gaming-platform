@@ -2,7 +2,8 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES } from './catalogue';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
+import { markReleased } from './routes/groups';
 import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -107,6 +108,11 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
     for (const [version, description, cfg, activeFrom] of RANKING_RULES) {
       await tx.query('INSERT INTO ranking_rules(version,description,config,active_from) VALUES ($1,$2,$3,$4) ON CONFLICT (version) DO NOTHING', [version, description, cfg, activeFrom]);
     }
+    for (const [slug, title, description, expected] of UPCOMING) {
+      await tx.query("INSERT INTO upcoming_games(slug,title,description,developer,expected) VALUES ($1,$2,$3,'H5 Platform Studio',$4) ON CONFLICT (slug) DO NOTHING", [slug, title, description, expected]);
+    }
+    // An announced game that is now published closes as released and tells wishlisters (DIS-039).
+    for (const { id } of (await tx.query<{ id: string }>("SELECT g.id FROM games g JOIN upcoming_games u ON u.slug=g.slug WHERE u.status='announced' AND g.status='published'")).rows) await markReleased(tx, id);
     for (const [key, enabled, description] of FEATURE_FLAGS) {
       await tx.query('INSERT INTO feature_flags(key,enabled,description) VALUES ($1,$2,$3) ON CONFLICT (key) DO UPDATE SET description=$3', [key, enabled, description]);
     }

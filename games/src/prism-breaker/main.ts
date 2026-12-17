@@ -124,7 +124,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { if (['ArrowLeft', 'ArrowRight', 'a', 'd'].includes(e.key)) keyDir = 0; });
 onHidden(() => togglePause(true));
 
-sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'screenshot']); intro(); })
   .on('restart', () => intro())
   .on('pause', () => togglePause(true))
   .on('resume', () => togglePause(false))

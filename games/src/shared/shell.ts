@@ -125,6 +125,8 @@ export function createShell(opts: ShellOptions): Shell {
   };
   window.addEventListener('resize', fit);
   fit();
+  // SOC-016: canvas games can hand the player a picture of the play area. Only games that declare 'screenshot' are asked.
+  sdk.on('screenshot', () => { try { return canvas.toDataURL('image/jpeg', 0.85); } catch { return null; } });
 
   return { sdk, app, canvas, ctx, hudLeft, hudRight, live, sound, overlay, fit, announce: (m) => { live.textContent = m; } };
 }

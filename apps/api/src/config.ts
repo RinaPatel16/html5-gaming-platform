@@ -28,6 +28,8 @@ export const config = {
   /** Staff (admin/editor) must have two-step sign-in on before using the admin API (ADM-007). Default on in production. */
   requireStaffMfa: env.REQUIRE_STAFF_MFA ? env.REQUIRE_STAFF_MFA === '1' : isProd,
   minimumAge: 13,
+  /** Shared screenshots and clips (SOC-016, SOC-017). Kept outside the web roots and served only through the API. */
+  mediaDir: env.MEDIA_DIR ?? new URL('../data/media/', import.meta.url).pathname,
 };
 
 if (isProd && !config.smtpUrl) throw new Error('SMTP_URL is required in production (emails must be delivered, and reset links must never be stored readable)');

@@ -15,8 +15,8 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    `img-src 'self' data: ${GAMES}`,
-    `media-src 'self' ${GAMES}`,
+    `img-src 'self' data: blob: ${GAMES} ${API}`, // API serves moderated player screenshots (SOC-016)
+    `media-src 'self' blob: ${GAMES} ${API}`,
     `connect-src 'self' ${API}${isDev ? ' ws:' : ''}`,
     `frame-src ${GAMES}`,
     "worker-src 'self'",

@@ -5,7 +5,7 @@ import { api, ApiError } from '@/lib/client-api';
 const REASONS = [['spam', 'Spam'], ['harassment', 'Harassment or bullying'], ['hate', 'Hate'], ['personal-info', 'Personal information'], ['child-safety', 'Child safety'], ['cheating', 'Cheating'], ['other', 'Something else']] as const;
 
 /** Report a thread, post, review or idea to moderators. */
-export function ReportContent({ kind, id }: { kind: 'thread' | 'post' | 'review' | 'idea'; id: string }) {
+export function ReportContent({ kind, id }: { kind: 'thread' | 'post' | 'review' | 'idea' | 'media' | 'group'; id: string }) {
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<string>('spam');
   const [msg, setMsg] = useState<string | null>(null);

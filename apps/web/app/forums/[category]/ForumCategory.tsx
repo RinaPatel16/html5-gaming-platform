@@ -8,7 +8,7 @@ import type { User } from '@/lib/types';
 interface Thread { id: string; title: string; status: string; pinned: boolean; locked: boolean; replies: number; lastPostAt: string; author: string; game: { slug: string; title: string } | null }
 interface Resp { category: { slug: string; name: string; description: string; staffOnly: boolean }; threads: Thread[]; total: number; page: number; pageSize: number }
 
-export function ForumCategory({ slug }: { slug: string }) {
+export function ForumCategory({ slug, game }: { slug: string; game?: string }) {
   const router = useRouter();
   const [data, setData] = useState<Resp | null>(null);
   const [missing, setMissing] = useState(false);
@@ -16,7 +16,7 @@ export function ForumCategory({ slug }: { slug: string }) {
   const [page, setPage] = useState(1);
   const [form, setForm] = useState({ title: '', body: '' });
   const [msg, setMsg] = useState<string | null>(null);
-  const load = useCallback(() => api<Resp>(`/forums/${slug}?page=${page}`).then(setData).catch((e) => { if ((e as ApiError).status === 404) setMissing(true); }), [slug, page]);
+  const load = useCallback(() => api<Resp>(`/forums/${slug}?page=${page}${game ? `&game=${game}` : ''}`).then(setData).catch((e) => { if ((e as ApiError).status === 404) setMissing(true); }), [slug, page, game]);
   useEffect(() => { getMe().then(setMe); load(); }, [load]);
   if (missing) return <><h1>Forum not found</h1><Link href="/forums">All forums</Link></>;
   if (!data) return <div className="skeleton" style={{ height: 200 }} />;
@@ -24,7 +24,7 @@ export function ForumCategory({ slug }: { slug: string }) {
   async function post(e: React.FormEvent) {
     e.preventDefault();
     try {
-      const r = await api<{ id: string; status: string; note: string | null }>(`/forums/${slug}/threads`, { method: 'POST', body: form });
+      const r = await api<{ id: string; status: string; note: string | null }>(`/forums/${slug}/threads`, { method: 'POST', body: game ? { ...form, game } : form });
       if (r.status === 'pending') { setMsg(r.note); setForm({ title: '', body: '' }); load(); }
       else router.push(`/forums/thread/${r.id}`);
     } catch (err) { setMsg((err as ApiError).message); }
@@ -32,7 +32,7 @@ export function ForumCategory({ slug }: { slug: string }) {
   const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
   return (
     <>
-      <p className="small"><Link href="/forums">← Forums</Link></p>
+      <p className="small"><Link href="/forums">← Forums</Link>{game && <> · Showing threads about one game. <Link href={`/forums/${slug}`}>Show all</Link></>}</p>
       <h1>{data.category.name}</h1>
       <p className="muted">{data.category.description}</p>
       {data.threads.length === 0 ? <p className="muted">No threads yet.</p> : (

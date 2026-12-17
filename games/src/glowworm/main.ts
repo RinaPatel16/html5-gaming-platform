@@ -181,7 +181,7 @@ window.addEventListener('keydown', (e) => {
 onSwipe(sh.canvas, enqueue);
 onHidden(() => togglePause(true));
 
-sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'ghost']); draw(0); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'ghost', 'screenshot']); draw(0); intro(); })
   .on('restart', () => { running = false; intro(); })
   .on('pause', () => togglePause(true))
   .on('resume', () => togglePause(false))

@@ -519,7 +519,8 @@ describe('independent review regressions', () => {
     // Expected gain: everything the guest earned, minus achievement XP for achievements the account already has.
     const expectedGain = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND NOT (l.reason='achievement' AND EXISTS (
         SELECT 1 FROM user_achievements pa JOIN users u ON u.id=pa.user_id WHERE u.email='farmer@example.com' AND l.idempotency_key = 'ach:' || $1::text || ':' || pa.achievement_id))
-        AND l.reason NOT IN ('visit','featured') AND l.kind='xp'`, [g.id])).rows[0].n; // the account already has today's visit reward
+        AND l.reason <> 'visit' AND l.kind='xp'
+        AND NOT (l.reason='featured' AND EXISTS (SELECT 1 FROM reward_ledger f JOIN users u ON u.id=f.user_id WHERE u.email='farmer@example.com' AND f.reason='featured'))`, [g.id])).rows[0].n; // the account already has today's visit reward; the featured bonus moves only if the account lacks one
     const duplicated = (await pool.query(`SELECT COALESCE(sum(l.amount),0)::int AS n FROM reward_ledger l WHERE l.user_id=$1 AND l.reason='achievement'`, [g.id])).rows[0].n;
     expect(duplicated).toBeGreaterThan(0); // the guest did earn First Steps again
     await request(app).post('/api/v1/auth/login').set(H).set(auth(g.token)).send({ email: 'farmer@example.com', password: 'farmer password 1' }).expect(200);
@@ -2543,5 +2544,221 @@ describe('community (Phase 4 batch D1)', () => {
     expect((await as(a.token).get('/me/feed')).body.items).toHaveLength(0);
     const g = await guest(app);
     await as(g.token).get('/me/feed').expect(401);
+  });
+});
+
+describe('groups, follows, upcoming and media (Phase 4 batch D2)', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminTok: string;
+  const reg = async (tag: string, birthYear = 1990) => {
+    const id = `${tag}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear, email: `${id}@example.com`, password: 'a long password 123', username: id }).expect(201);
+    return { id: r.body.user.id as string, token: r.body.token as string, username: id };
+  };
+  const as = (t: string) => ({ get: (p: string) => request(app).get(`/api/v1${p}`).set(auth(t)), post: (p: string, b: object = {}) => request(app).post(`/api/v1${p}`).set(H).set(auth(t)).send(b), put: (p: string, b: object) => request(app).put(`/api/v1${p}`).set(H).set(auth(t)).send(b), del: (p: string, b: object = {}) => request(app).delete(`/api/v1${p}`).set(H).set(auth(t)).send(b) });
+  const runNow = (userId: string, slug: string, score: number) => pool.query(
+    `INSERT INTO game_sessions(user_id,game_id,mode,seed,status,finished_at,score,duration_ms,integrity,variant) SELECT $1, id, 'ranked', 1, 'finished', now(), $3, 60000, 'verified', default_variant FROM games WHERE slug=$2`, [userId, slug, score]);
+  const sfx = () => Math.random().toString(36).slice(2, 8);
+  // A tiny PNG with a text chunk that should be stripped, and a JPEG with an EXIF (APP1) block and a comment.
+  const crc = (b: Buffer) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1)); } return (~c) >>> 0; };
+  const chunk = (type: string, data: Buffer) => { const t = Buffer.from(type, 'latin1'); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const c = Buffer.alloc(4); c.writeUInt32BE(crc(Buffer.concat([t, data]))); return Buffer.concat([len, t, data, c]); };
+  const ihdr = Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0]);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('tEXt', Buffer.from('Location\0Home address 51.5N')), chunk('IDAT', Buffer.from([0x78, 0x9c, 0x63, 0x60, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01])), chunk('IEND', Buffer.alloc(0))]);
+  const seg = (marker: number, body: Buffer) => { const h = Buffer.from([0xff, marker, 0, 0]); h.writeUInt16BE(body.length + 2, 2); return Buffer.concat([h, body]); };
+  const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8]), seg(0xe0, Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0', 'latin1')), seg(0xe1, Buffer.from('Exif\0\0GPS 51.5N phone model', 'latin1')), seg(0xfe, Buffer.from('secret comment')), seg(0xdb, Buffer.alloc(65, 1)), seg(0xda, Buffer.from([1, 1, 0, 0, 63, 0])), Buffer.from([0x12, 0x34, 0xff, 0xd9])]);
+  const upload = (t: string, body: Buffer, q = 'game=glowworm&consent=yes&caption=My%20best%20run') => request(app).post(`/api/v1/media?${q}`).set(H).set(auth(t)).set('content-type', 'application/octet-stream').send(body);
+  beforeAll(async () => {
+    adminTok = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+  });
+
+  it('SOC-006/SOC-007/INN-014: teams and clubs with invite codes, roles, limits, under-16 rules, hand-over and members-only club threads', async () => {
+    const a = await reg('ga'); const b = await reg('gb'); const c = await reg('gc'); const kid = await reg('gk', 2012); const g = await guest(app);
+    await as(g.token).post('/groups', { kind: 'club', slug: `x-${sfx()}`, name: 'Guest club' }).expect(401);
+    const teamSlug = `team-${sfx()}`;
+    await as(a.token).post('/groups', { kind: 'team', slug: teamSlug, name: 'Glow Squad', joinPolicy: 'open' }).expect(400); // teams are code-only
+    await as(a.token).post('/groups', { kind: 'team', slug: teamSlug, name: 'Visit www.example.com' }).expect(400); // screened name
+    const team = (await as(a.token).post('/groups', { kind: 'team', slug: teamSlug, name: 'Glow Squad', game: 'glowworm' }).expect(201)).body;
+    expect(team.inviteCode).toMatch(/^[A-Z2-9]{8}$/);
+    await as(a.token).post('/groups', { kind: 'team', slug: `t2-${sfx()}`, name: 'Second team' }).expect(409); // one team per player
+    await as(b.token).post('/groups', { kind: 'team', slug: teamSlug, name: 'Taken' }).expect(409);
+    // Outsiders of a code-only team see only the name; slug join is refused; code join works.
+    const outside = (await as(b.token).get(`/groups/${teamSlug}`).expect(200)).body;
+    expect(outside).toMatchObject({ myRole: null, members: null, description: '' });
+    expect(outside.inviteCode).toBeUndefined();
+    await as(b.token).post('/groups/join', { slug: teamSlug }).expect(403);
+    await as(b.token).post('/groups/join', { code: team.inviteCode.toLowerCase() }).expect(200);
+    await as(kid.token).post('/groups/join', { code: team.inviteCode }).expect(200); // under-16 joins with a code from someone they know
+    expect(JSON.stringify((await as(a.token).get('/me/notifications')).body)).toContain('Someone joined Glow Squad');
+    const inside = (await as(b.token).get(`/groups/${teamSlug}`).expect(200)).body;
+    expect(inside.myRole).toBe('member');
+    expect(inside.members.map((m: { role: string }) => m.role)).toEqual(['owner', 'member', 'member']);
+    expect(inside.inviteCode).toBeUndefined();
+    // Roles: only the owner promotes; officers remove members below them; the owner must hand over before leaving.
+    await as(b.token).post(`/groups/${teamSlug}/members/${kid.id}`, { action: 'remove' }).expect(403);
+    await as(a.token).post(`/groups/${teamSlug}/members/${b.id}`, { action: 'promote' }).expect(200);
+    expect((await as(b.token).get(`/groups/${teamSlug}`)).body.inviteCode).toBe(team.inviteCode);
+    await as(b.token).post(`/groups/${teamSlug}/members/${a.id}`, { action: 'remove' }).expect(403);
+    await as(b.token).post(`/groups/${teamSlug}/members/${kid.id}`, { action: 'remove' }).expect(200);
+    const fresh = (await as(b.token).post(`/groups/${teamSlug}/code`).expect(200)).body.inviteCode;
+    expect(fresh).not.toBe(team.inviteCode);
+    await as(c.token).post('/groups/join', { code: team.inviteCode }).expect(404); // old code is dead
+    await as(a.token).post(`/groups/${teamSlug}/leave`).expect(409);
+    await as(a.token).post(`/groups/${teamSlug}/members/${b.id}`, { action: 'transfer' }).expect(200);
+    expect((await as(a.token).get(`/groups/${teamSlug}`)).body.myRole).toBe('officer');
+    await as(a.token).post(`/groups/${teamSlug}/leave`).expect(204);
+    // Clubs: open clubs are listed and joinable by slug (16+); under-16s can't make open groups or join by slug.
+    const clubSlug = `club-${sfx()}`;
+    await as(kid.token).post('/groups', { kind: 'club', slug: clubSlug, name: 'Kid club', joinPolicy: 'open' }).expect(400);
+    await as(c.token).post('/groups', { kind: 'club', slug: clubSlug, name: 'Puzzle Pals', description: 'We like calm puzzles.', joinPolicy: 'open' }).expect(201);
+    expect((await request(app).get('/api/v1/groups?kind=club&q=Puzzle%20Pals').expect(200)).body.groups.map((x: { slug: string }) => x.slug)).toContain(clubSlug);
+    expect((await request(app).get('/api/v1/groups').expect(200)).body.groups.map((x: { slug: string }) => x.slug)).not.toContain(teamSlug); // code-only stays unlisted
+    await as(kid.token).post('/groups/join', { slug: clubSlug }).expect(403);
+    await as(a.token).post('/groups/join', { slug: clubSlug }).expect(200);
+    expect((await as(a.token).get('/groups')).body.mine.map((m: { slug: string }) => m.slug)).toContain(clubSlug);
+    // Members-only club threads: hidden from outsiders, from public forum lists and from search.
+    const word = `clubword${sfx()}`;
+    const t = (await as(a.token).post(`/groups/${clubSlug}/threads`, { title: 'Weekly puzzle night', body: `Bring snacks ${word}` }).expect(201)).body;
+    await as(b.token).post(`/groups/${clubSlug}/threads`, { title: 'Let me in', body: 'please' }).expect(404);
+    expect((await as(c.token).get(`/groups/${clubSlug}/threads`).expect(200)).body.threads.map((x: { id: string }) => x.id)).toContain(t.id);
+    await as(b.token).get(`/groups/${clubSlug}/threads`).expect(404);
+    await as(b.token).get(`/threads/${t.id}`).expect(404);
+    await as(b.token).post(`/threads/${t.id}/posts`, { body: 'Hello?' }).expect(404);
+    expect((await as(c.token).get(`/threads/${t.id}`).expect(200)).body.group).toBe(clubSlug);
+    await as(c.token).post(`/threads/${t.id}/posts`, { body: 'Count me in.' }).expect(201);
+    expect((await request(app).get(`/api/v1/forums/search?q=${word}`).expect(200)).body.results).toHaveLength(0);
+    for (const cat of ['general', 'game-talk']) expect((await as(c.token).get(`/forums/${cat}`)).body.threads.map((x: { id: string }) => x.id)).not.toContain(t.id);
+    // Reports work on groups too.
+    const gid = (await pool.query('SELECT id FROM groups WHERE slug=$1', [clubSlug])).rows[0].id;
+    await as(b.token).post('/community/report', { kind: 'group', id: gid, reason: 'child-safety' }).expect(201);
+    expect((await request(app).get('/api/v1/groups').expect(200)).body.groups.map((x: { slug: string }) => x.slug)).not.toContain(clubSlug); // hidden pending review
+    expect((await as(adminTok).get('/admin/community/queue').expect(200)).body.items.some((x: { id: string; kind: string }) => x.id === gid && x.kind === 'group')).toBe(true);
+    await as(adminTok).post(`/admin/community/group/${gid}/moderate`, { action: 'approve', reason: 'checked' }).expect(200);
+    expect((await request(app).get('/api/v1/groups').expect(200)).body.groups.map((x: { slug: string }) => x.slug)).toContain(clubSlug);
+  });
+
+  it('SCR-007: team boards, the team leaderboard scope and weekly team rankings', async () => {
+    const a = await reg('ta'); const b = await reg('tb'); const out = await reg('to');
+    const slug = `tb-${sfx()}`;
+    const code = (await as(a.token).post('/groups', { kind: 'team', slug, name: 'Board Team' }).expect(201)).body.inviteCode;
+    await as(b.token).post('/groups/join', { code }).expect(200);
+    await runNow(a.id, 'reflex-lab', 5100); await runNow(a.id, 'reflex-lab', 4000); await runNow(b.id, 'reflex-lab', 5050); await runNow(out.id, 'reflex-lab', 9999);
+    const board = (await as(a.token).get(`/groups/${slug}/board?game=reflex-lab`).expect(200)).body;
+    expect(board.entries.map((e: { name: string; score: number }) => [e.name, e.score])).toEqual([[a.username, 5100], [b.username, 5050]]);
+    expect(board.teamScore).toBe(10150);
+    await as(out.token).get(`/groups/${slug}/board?game=reflex-lab`).expect(404); // private team
+    const scoped = (await as(b.token).get('/leaderboards/reflex-lab?scope=team&period=weekly&limit=100').expect(200)).body;
+    expect(scoped.entries.map((e: { name: string }) => e.name)).toEqual([a.username, b.username]);
+    await as(out.token).get('/leaderboards/reflex-lab?scope=team').expect(400);
+    await request(app).get('/api/v1/leaderboards/reflex-lab?scope=team').expect(401);
+    const ranks = (await request(app).get('/api/v1/teams/rankings?game=reflex-lab').expect(200)).body;
+    expect(ranks.entries.find((e: { slug: string }) => e.slug === slug)).toMatchObject({ score: 10150, counted: 2 });
+  });
+
+  it('GD-018/DIS-039: follow games and developers, update and release notifications, upcoming games and wishlists', async () => {
+    const A = as(adminTok);
+    const f = await reg('fa'); const w = await reg('fw'); const g = await guest(app);
+    await as(g.token).put('/follows', { kind: 'game', target: 'glowworm', follow: true }).expect(401);
+    await as(f.token).put('/follows', { kind: 'game', target: 'no-such-game', follow: true }).expect(404);
+    await as(f.token).put('/follows', { kind: 'game', target: 'glowworm', follow: true }).expect(200);
+    await as(f.token).put('/follows', { kind: 'developer', target: 'H5 Platform Studio', follow: true }).expect(200);
+    expect((await as(f.token).get('/me/follows').expect(200)).body.follows.map((x: { kind: string }) => x.kind).sort()).toEqual(['developer', 'game']);
+    const v = `9.${Date.now() % 100000}`;
+    await A.post('/admin/games/glowworm/updates', { version: v, notes: 'Smoother turning.', reason: 'release' }).expect(201);
+    expect(JSON.stringify((await as(f.token).get('/me/notifications')).body)).toContain('Glowworm was updated');
+    // Seeded upcoming originals are listed; wishlist them.
+    const up = (await request(app).get('/api/v1/upcoming').expect(200)).body.items.map((x: { slug: string }) => x.slug);
+    expect(up).toEqual(expect.arrayContaining(['number-garden', 'word-weave', 'pop-drift', 'trail-runner', 'lane-dodge', 'cross-and-ring', 'tower-tactics']));
+    const slug = `soon-${sfx()}`;
+    await as(f.token).post('/admin/upcoming', { slug, title: 'Soon Game', description: 'A game that is coming soon.', expected: 'Spring', reason: 'announce' }).expect(403);
+    await A.post('/admin/upcoming', { slug, title: 'Soon Game', description: 'A game that is coming soon.', expected: 'Spring' }).expect(400); // reason required
+    await A.post('/admin/upcoming', { slug, title: 'Soon Game', description: 'A game that is coming soon.', expected: 'Spring', reason: 'announce' }).expect(201);
+    await as(w.token).put(`/wishlist/${slug}`, { wish: true }).expect(200);
+    expect((await as(w.token).get('/upcoming')).body.items.find((x: { slug: string }) => x.slug === slug).wished).toBe(true);
+    await as(w.token).put('/wishlist/nope-not-here', { wish: true }).expect(404);
+    // Publishing a draft with that slug releases it and tells wishlisters and developer followers.
+    await pool.query(`INSERT INTO games(slug,title,short_description,description,how_to_play,developer,release_date,source,entry_path,thumbnail_path,orientation,devices,inputs,session_minutes,difficulty,verification,size_kb,status)
+      SELECT $1, 'Soon Game', short_description, description, how_to_play, developer, release_date, source, entry_path, thumbnail_path, orientation, devices, inputs, session_minutes, difficulty, verification, size_kb, 'draft' FROM games WHERE slug='glowworm'`, [slug]);
+    await A.post(`/admin/upcoming`, { slug, title: 'Dupe', description: 'Duplicate entry here', expected: 'Soon', reason: 'dupe' }).expect(409);
+    await request(app).patch(`/api/v1/admin/games/${slug}`).set(H).set(auth(adminTok)).send({ status: 'published', reason: 'launch day' }).expect(200);
+    expect(JSON.stringify((await as(w.token).get('/me/notifications')).body)).toContain('Soon Game is out now');
+    expect(JSON.stringify((await as(f.token).get('/me/notifications')).body)).toContain('Soon Game is out now');
+    const rel = (await request(app).get('/api/v1/upcoming').expect(200)).body.items.find((x: { slug: string }) => x.slug === slug);
+    expect(rel).toMatchObject({ status: 'released', gameSlug: slug });
+    await as(w.token).put(`/wishlist/${slug}`, { wish: true }).expect(404); // released: no more wishing
+    await request(app).patch(`/api/v1/admin/games/${slug}`).set(H).set(auth(adminTok)).send({ status: 'hidden', reason: 'test cleanup' }).expect(200);
+    // Unfollow.
+    await as(f.token).put('/follows', { kind: 'game', target: 'glowworm', follow: false }).expect(200);
+    expect((await as(f.token).get('/me/follows')).body.follows.map((x: { kind: string }) => x.kind)).toEqual(['developer']);
+  });
+
+  it('SOC-016/SOC-017: shared screenshots and clips are sniffed, stripped of metadata, held for moderation, reportable and removable', async () => {
+    const A = as(adminTok);
+    const p = await reg('ma'); const other = await reg('mb'); const kid = await reg('mk', 2012);
+    await upload(p.token, png, 'game=glowworm').expect(400); // consent is required
+    await upload(kid.token, png).expect(403);
+    await upload(p.token, Buffer.from('GIF89a not allowed')).expect(400);
+    await upload(p.token, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 99])).expect(400); // damaged
+    await upload(p.token, png, 'game=glowworm&consent=yes&caption=see%20www.example.com').expect(400);
+    const up = (await upload(p.token, png).expect(201)).body;
+    expect(up.status).toBe('pending');
+    const file = (await request(app).get(`/api/v1/media/${up.id}/file`).set(auth(p.token)).buffer(true).parse((res, cb) => { const d: Buffer[] = []; res.on('data', (x: Buffer) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); }).expect(200));
+    expect(file.headers['content-type']).toBe('image/png');
+    expect(file.headers['content-security-policy']).toContain('sandbox');
+    const stored = file.body as Buffer;
+    expect(stored.includes(Buffer.from('Home address'))).toBe(false);
+    expect(stored.includes(Buffer.from('IDAT'))).toBe(true);
+    await request(app).get(`/api/v1/media/${up.id}/file`).set(auth(other.token)).expect(404); // pending: owner and staff only
+    await request(app).get(`/api/v1/media/${up.id}/file`).expect(404);
+    expect((await as(other.token).get('/games/glowworm/media').expect(200)).body.items.map((x: { id: string }) => x.id)).not.toContain(up.id);
+    expect((await as(p.token).get('/games/glowworm/media').expect(200)).body.items.find((x: { id: string }) => x.id === up.id)).toMatchObject({ status: 'pending', mine: true });
+    // JPEG: EXIF and comments dropped, picture data kept.
+    const j = (await upload(p.token, jpeg).expect(201)).body;
+    const jfile = (await request(app).get(`/api/v1/media/${j.id}/file`).set(auth(adminTok)).buffer(true).parse((res, cb) => { const d: Buffer[] = []; res.on('data', (x: Buffer) => d.push(x)); res.on('end', () => cb(null, Buffer.concat(d))); }).expect(200)).body as Buffer;
+    expect(jfile.includes(Buffer.from('GPS'))).toBe(false);
+    expect(jfile.includes(Buffer.from('secret comment'))).toBe(false);
+    expect(jfile.includes(Buffer.from('JFIF'))).toBe(true);
+    expect(jfile.subarray(-2).equals(Buffer.from([0xff, 0xd9]))).toBe(true);
+    // A short WebM clip header is accepted as a clip.
+    const clip = (await upload(p.token, Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(64)]), 'game=glowworm&consent=yes&caption=clip&credit=me').expect(201)).body;
+    expect((await pool.query('SELECT kind, mime FROM media_shares WHERE id=$1', [clip.id])).rows[0]).toEqual({ kind: 'video', mime: 'video/webm' });
+    // Moderation: staff only, reason required, audited, uploader told.
+    await request(app).get('/api/v1/admin/media').set(auth(p.token)).expect(403);
+    expect((await A.get('/admin/media').expect(200)).body.items.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining([up.id, j.id, clip.id]));
+    await A.post(`/admin/media/${up.id}`, { action: 'approve' }).expect(400);
+    await A.post(`/admin/media/${up.id}`, { action: 'approve', reason: 'looks fine' }).expect(200);
+    await A.post(`/admin/media/${j.id}`, { action: 'reject', note: 'Too blurry to see the game.', reason: 'quality' }).expect(200);
+    expect((await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE target IN ($1,$2) AND action LIKE 'media.%'", [`media:${up.id}`, `media:${j.id}`])).rows[0].n).toBe(2);
+    expect(JSON.stringify((await as(p.token).get('/me/notifications')).body)).toContain('now public');
+    expect((await as(p.token).get('/games/glowworm/media')).body.items.find((x: { id: string }) => x.id === j.id)).toMatchObject({ status: 'rejected', reviewNote: 'Too blurry to see the game.' });
+    await request(app).get(`/api/v1/media/${up.id}/file`).expect(200); // approved is public
+    expect((await request(app).get('/api/v1/games/glowworm/media').expect(200)).body.items.map((x: { id: string }) => x.id)).toContain(up.id);
+    // Reports put it back in the queue; blocking hides it.
+    await as(other.token).post('/community/report', { kind: 'media', id: up.id, reason: 'spam' }).expect(201);
+    expect((await A.get('/admin/media')).body.items.find((x: { id: string }) => x.id === up.id).reports).toBe(1);
+    await as(other.token).post('/blocks', { id: p.id }).expect(201);
+    expect((await as(other.token).get('/games/glowworm/media')).body.items.map((x: { id: string }) => x.id)).not.toContain(up.id);
+    await as(other.token).del(`/blocks/${p.id}`).expect(204);
+    // Owner deletes; file goes.
+    await as(other.token).del(`/media/${up.id}`).expect(404);
+    await as(p.token).del(`/media/${up.id}`).expect(204);
+    await request(app).get(`/api/v1/media/${up.id}/file`).expect(404);
+    // Data export lists shares, groups and follows; account deletion removes them.
+    const ex = (await as(p.token).get('/me/export').expect(200)).body;
+    expect(ex.mediaShares.map((m: { id: string }) => m.id).sort()).toEqual([j.id, clip.id].sort());
+    expect(ex).toHaveProperty('groups'); expect(ex).toHaveProperty('follows'); expect(ex).toHaveProperty('wishlist');
+    await as(p.token).del('/me', { password: 'a long password 123' }).expect(204);
+    expect((await pool.query("SELECT count(*)::int AS n FROM media_shares WHERE user_id=$1 AND status <> 'removed'", [p.id])).rows[0].n).toBe(0);
+  });
+
+  it('account deletion hands an owned group to the next member, or closes it when empty', async () => {
+    const o = await reg('oa'); const m = await reg('ob'); const solo = await reg('oc');
+    const s1 = `own-${sfx()}`; const s2 = `own-${sfx()}`;
+    const code = (await as(o.token).post('/groups', { kind: 'club', slug: s1, name: 'Hand Over Club' }).expect(201)).body.inviteCode;
+    await as(m.token).post('/groups/join', { code }).expect(200);
+    await as(solo.token).post('/groups', { kind: 'club', slug: s2, name: 'Lonely Club' }).expect(201);
+    await as(o.token).del('/me', { password: 'a long password 123' }).expect(204);
+    await as(solo.token).del('/me', { password: 'a long password 123' }).expect(204);
+    expect((await as(m.token).get(`/groups/${s1}`).expect(200)).body.myRole).toBe('owner');
+    await request(app).get(`/api/v1/groups/${s2}`).expect(404);
   });
 });

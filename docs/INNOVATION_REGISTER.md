@@ -19,3 +19,14 @@ Hypotheses, not industry-first claims. Score = value (1–5) × feasibility (1�
 | 13 | Offline Game Vault | 3 | 3 | 2 | 7 | | Phase 3 PWA |
 | 14 | Instant Mini Game Creator | 4 | 2 | 4 | 4 | Many creation tools | Phase 6, moderated |
 Remaining §20 ideas are tracked as INN-001…018 in the register.
+
+## Hypotheses and experiments (Phase 4 onward)
+
+Each entry states a hypothesis, what is built, the measure, and how the experiment runs. No results are recorded until real traffic exists; the platform still runs on localhost (ADR-011).
+
+### INN-014 Gaming Clubs
+- **Hypothesis:** players who join a club or team come back more often than similar players who don't, because they have people to play for (team boards) and talk to (members-only discussions).
+- **Built:** teams (up to 20, invite code only, weekly team board, team leaderboard scope, weekly team rankings) and clubs (up to 500, open to 16+ or invite code), roles (owner, officer, member), hand-over, members-only threads, reports and moderation. Under-16s join only by code. See `apps/api/src/routes/groups.ts`, `apps/web/app/groups/`.
+- **Measure:** 7-day and 28-day return rate of players in at least one group against players with the same number of finished runs in their first week who are in none; secondary: ranked runs per week for team members.
+- **Experiment:** a feature flag A/B on the "Teams & clubs" prompt shown after a player's third finished run (shown vs not shown), using the existing experiments service (`experiment_assignments`). Minimum 2 weeks and 500 players per arm before reading the result. Guardrails: report rate on group content and number of under-16 code joins per group.
+- **Status:** built and tested; experiment not started (needs real players).

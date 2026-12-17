@@ -5,6 +5,7 @@ import { requireRole } from '../auth';
 import { withTx } from '../db';
 import { ApiError, notFound, pagination, parse } from '../http';
 import { saveSetting } from './adminTools';
+import { markReleased } from './groups';
 import { badgeRules, badgeRulesSchema, loadSettings, rewardRules, rewardRulesSchema } from '../services/settings';
 
 /** Admin API (charter §26). Every write is audited; nothing is simulated. */
@@ -50,6 +51,9 @@ export function adminRoutes(db: pg.Pool) {
       }
       const after = await tx.query('UPDATE games SET status=COALESCE($2,status), featured=COALESCE($3,featured), updated_at=now() WHERE slug=$1 RETURNING slug, status, featured', [req.params.slug, body.status ?? null, body.featured ?? null]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'game.update',$2,$3)", [actor.id, `game:${req.params.slug}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
+      if (before.rows[0].status === 'draft' && after.rows[0].status === 'published') {
+        await markReleased(tx, (await tx.query<{ id: string }>('SELECT id FROM games WHERE slug=$1', [req.params.slug])).rows[0]!.id);
+      }
       return after.rows[0];
     });
     res.json(out);

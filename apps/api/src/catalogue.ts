@@ -74,7 +74,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['arcade', 'casual', 'action', '2d', 'family'], tags: ['snake', 'grid', 'retro', 'daily', 'one-hand'],
     orientation: 'any', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'touch'], sessionMinutes: 3, difficulty: 'medium',
     moods: ['excitement', 'focus'], accessibility: ['keyboard-only', 'one-hand', 'reduced-motion', 'colour-friendly'],
-    capabilities: ['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'ghost'],
+    capabilities: ['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'ghost', 'screenshot'],
     verification: 'replay', minDurationMs: 1000, featured: true, releaseDate: '2026-12-11', series: 'light-arcade', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
   {
@@ -121,7 +121,7 @@ export const ORIGINAL_GAMES: SeedGame[] = [
     categories: ['arcade', 'action', 'casual', '2d'], tags: ['breakout', 'bricks', 'paddle', 'levels'],
     orientation: 'portrait', devices: ['desktop', 'mobile', 'tablet'], inputs: ['keyboard', 'mouse', 'touch'], sessionMinutes: 5, difficulty: 'medium',
     moods: ['excitement', 'focus'], accessibility: ['keyboard-only', 'reduced-motion'],
-    capabilities: ['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements'],
+    capabilities: ['save', 'pause', 'mute', 'score', 'levels', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'screenshot'],
     verification: 'plausibility', minDurationMs: 3000, featured: true, releaseDate: '2026-12-11', series: 'light-arcade', updates: [FIRST_RELEASE, CLOUD_SAVES],
   },
   {
@@ -289,4 +289,15 @@ export const CONTRIBUTOR_BADGES: [id: string, name: string, description: string,
   ['badge-helpful-reviewer', 'Helpful reviewer', 'Your reviews were marked helpful 5 times.', '#caffbf'],
   ['badge-forum-regular', 'Forum regular', 'Wrote 10 forum posts that stayed up.', '#9bf6ff'],
   ['badge-idea-planned', 'Idea maker', 'One of your ideas made it onto the roadmap.', '#bdb2ff'],
+];
+
+/** Announced originals (DIS-039, STU-014). When a published game takes the same slug, the entry closes as released. */
+export const UPCOMING: [slug: string, title: string, description: string, expected: string][] = [
+  ['number-garden', 'Number Garden', 'Fill a nine-by-nine garden so every row, column and bed holds each number once. Daily seeds and gentle hints.', 'Early 2027'],
+  ['word-weave', 'Word Weave', 'Link neighbouring letters into words before the loom fills up. Uses an openly licensed word list.', 'Early 2027'],
+  ['pop-drift', 'Pop Drift', 'Aim and match drifting bubbles of the same colour to clear the board.', 'Early 2027'],
+  ['trail-runner', 'Trail Runner', 'An endless runner over hills and gaps, with a fixed-step replay so high scores can be checked.', 'Early 2027'],
+  ['lane-dodge', 'Lane Dodge', 'Swap lanes to dodge traffic on a road that keeps speeding up.', 'Early 2027'],
+  ['cross-and-ring', 'Cross and Ring', 'The classic three-in-a-row grid game, against a friend or a computer opponent with three levels.', 'Early 2027'],
+  ['tower-tactics', 'Tower Tactics', 'A short turn-based strategy board game against a deterministic computer opponent.', 'Early 2027'],
 ];

@@ -2,6 +2,7 @@ import { Router, type Request } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
 import { requireRole, requireUser } from '../auth';
+import { notifyFollowers } from './groups';
 import { withTx } from '../db';
 import { ApiError, badRequest, notFound, parse, rateLimit } from '../http';
 import { recommendationsFor } from '../services/recommendations';
@@ -214,6 +215,7 @@ export function discoveryRoutes(db: pg.Pool) {
       if (!ins.rowCount) throw new ApiError(409, 'exists', 'That version already has notes');
       await tx.query('UPDATE games SET updated_at=now() WHERE id=$1', [g.rows[0].id]); // a real update, so the "updated" badge is earned
       await audit(tx, actor.id, 'game.update_notes', `game:${s}`, { reason: body.reason, version: body.version });
+      await notifyFollowers(tx, g.rows[0].id, 'update', `Version ${body.version}: ${body.notes.slice(0, 200)}`); // GD-018
       return ins.rows[0];
     });
     res.status(201).json(out);

@@ -12,7 +12,7 @@ export function Leaderboard({ slug, hasDaily, variants = ['standard'], defaultVa
   const [variant, setVariant] = useState(defaultVariant);
   const [history, setHistory] = useState<Snapshot[] | null>(null);
   const periods = [...(hasDaily ? [['daily', 'Today'] as const] : []), ['weekly', 'This week'] as const, ['monthly', 'This month'] as const, ['season', 'Season'] as const, ['all', 'All time'] as const];
-  const [scope, setScope] = useState<'global' | 'friends' | 'country' | 'region'>('global');
+  const [scope, setScope] = useState<'global' | 'friends' | 'country' | 'region' | 'team'>('global');
   const [period, setPeriod] = useState<string>(periods[0]![0]);
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function Leaderboard({ slug, hasDaily, variants = ['standard'], defaultVa
       )}
       {period !== 'daily' && (
         <div className="chips" role="group" aria-label="Who is on the board" style={{ margin: '8px 0' }}>
-          {([['global', 'Everyone'], ['friends', 'Friends'], ['country', 'My country'], ['region', 'My region']] as const).map(([k, l]) => <button key={k} className={`chip ${scope === k ? 'active' : ''}`} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}
+          {([['global', 'Everyone'], ['friends', 'Friends'], ['country', 'My country'], ['region', 'My region'], ['team', 'My team']] as const).map(([k, l]) => <button key={k} className={`chip ${scope === k ? 'active' : ''}`} aria-pressed={scope === k} onClick={() => setScope(k)}>{l}</button>)}
         </div>
       )}
       {error && <p className="error-text">{scope === 'global' ? 'Leaderboard unavailable right now.' : error}</p>}

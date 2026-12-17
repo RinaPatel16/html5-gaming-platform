@@ -2,6 +2,9 @@ import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
 import { SESSION_COOKIE, requirePlayer, requireUser } from '../auth';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { config } from '../config';
 import { withTx } from '../db';
 import { badRequest, notFound, parse, rateLimit } from '../http';
 import { verifyPassword } from '../security';
@@ -229,6 +232,10 @@ export function meRoutes(db: pg.Pool) {
       roomGames: await q(`SELECT rr.code, g.slug AS game, rr.winner, rr.reason, array_position(rr.players, $1) - 1 AS my_seat, rr.finished_at FROM room_results rr JOIN games g ON g.id=rr.game_id WHERE $1 = ANY(rr.players) ORDER BY rr.finished_at`),
       friends: await q(`SELECT u.username, f.created_at FROM friendships f JOIN users u ON u.id=f.friend_id WHERE f.user_id=$1`),
       blocked: await q(`SELECT u.username, b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1`),
+      groups: await q(`SELECT g.slug, g.kind, g.name, m.role, m.joined_at FROM group_members m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1`),
+      follows: await q('SELECT kind, target, created_at FROM follows WHERE user_id=$1'),
+      wishlist: await q('SELECT upcoming_slug, created_at FROM wishlists WHERE user_id=$1'),
+      mediaShares: await q("SELECT m.id, g.slug AS game, m.kind, m.mime, m.bytes, m.caption, m.credit, m.status, m.consent_at, m.created_at FROM media_shares m JOIN games g ON g.id=m.game_id WHERE m.user_id=$1 AND m.status <> 'removed'"),
       reportsMade: await q(`SELECT p.reason, p.note, p.status, p.created_at FROM player_reports p WHERE p.reporter_id=$1`),
       supportRequests: await q(`SELECT t.category, t.subject, t.status, t.bug, t.created_at, (SELECT json_agg(json_build_object('staff', m.staff, 'body', m.body, 'at', m.created_at) ORDER BY m.id) FROM support_messages m WHERE m.ticket_id=t.id) AS messages FROM support_tickets t WHERE t.user_id=$1 ORDER BY t.created_at`),
       experiments: await q('SELECT experiment_key, variant, assigned_at FROM experiment_assignments WHERE user_id=$1'),
@@ -254,6 +261,7 @@ export function meRoutes(db: pg.Pool) {
     const { password } = parse(z.object({ password: z.string().min(1).max(200) }), req.body);
     const row = await db.query('SELECT password_hash FROM users WHERE id=$1', [u.id]);
     if (!(await verifyPassword(password, row.rows[0]?.password_hash ?? null))) throw badRequest('Password is incorrect');
+    let mediaIds: string[] = [];
     await withTx(db, async (tx) => {
       for (const t of ['favourites', 'recent_plays', 'saves', 'save_active_slot', 'password_resets', 'notifications', 'notification_prefs', 'email_verifications', 'mfa_recovery_codes', 'mfa_challenges', 'consent_records', 'analytics_events', 'experiment_assignments', 'support_tickets']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM email_outbox WHERE to_addr=(SELECT email FROM users WHERE id=$1)', [u.id]);
@@ -272,10 +280,21 @@ export function meRoutes(db: pg.Pool) {
       await tx.query("UPDATE feature_ideas SET status='removed' WHERE author_id=$1", [u.id]);
       await tx.query('DELETE FROM content_reports WHERE reporter_id=$1', [u.id]);
       await tx.query("DELETE FROM tournament_entries e USING tournaments t WHERE t.id=e.tournament_id AND t.status='scheduled' AND e.user_id=$1", [u.id]);
+      // Teams and clubs (SOC-006, SOC-007): an owned group passes to its longest-serving officer or member, or closes if empty.
+      for (const g of (await tx.query<{ id: string }>("SELECT id FROM groups WHERE owner_id=$1 AND status <> 'removed'", [u.id])).rows) {
+        const next = (await tx.query<{ user_id: string }>("SELECT user_id FROM group_members WHERE group_id=$1 AND user_id <> $2 ORDER BY array_position(ARRAY['officer','member'], role), joined_at LIMIT 1", [g.id, u.id])).rows[0];
+        if (next) {
+          await tx.query("UPDATE group_members SET role='owner' WHERE group_id=$1 AND user_id=$2", [g.id, next.user_id]);
+          await tx.query('UPDATE groups SET owner_id=$2 WHERE id=$1', [g.id, next.user_id]);
+        } else await tx.query("UPDATE groups SET status='removed' WHERE id=$1", [g.id]);
+      }
+      for (const t of ['group_members', 'follows', 'wishlists']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      mediaIds = (await tx.query<{ id: string }>("UPDATE media_shares SET status='removed' WHERE user_id=$1 AND status <> 'removed' RETURNING id", [u.id])).rows.map((m) => m.id);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target) VALUES ($1,'account.delete',$2)", [u.id, `user:${u.id}`]);
     });
+    for (const id of mediaIds) await unlink(join(config.mediaDir, id)).catch(() => undefined); // shared files go too (SOC-016)
     res.clearCookie(SESSION_COOKIE, { path: '/' });
     res.status(204).end();
   });

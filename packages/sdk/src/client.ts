@@ -12,6 +12,8 @@ type Handlers = {
   settings: (p: HostPayloadMap['HOST_SETTINGS']) => void;
   restart: (p: HostPayloadMap['HOST_RESTART']) => void;
   room: (p: HostPayloadMap['HOST_ROOM']) => void;
+  /** Return a data URL of what is on screen, or null if there is nothing to share (SOC-016). */
+  screenshot: () => string | null;
 };
 
 type RevealFaces = { index: number; face: number }[];
@@ -75,6 +77,12 @@ export class H5Game {
         this.handlers.restart?.(p); break;
       }
       case 'HOST_ROOM': this.handlers.room?.(msg.payload as HostPayloadMap['HOST_ROOM']); break;
+      case 'HOST_SCREENSHOT': {
+        const { requestId } = msg.payload as HostPayloadMap['HOST_SCREENSHOT'];
+        const dataUrl = this.handlers.screenshot?.();
+        if (dataUrl) this.emit('GAME_SCREENSHOT', { requestId, dataUrl });
+        break;
+      }
       case 'HOST_PAUSE': this.handlers.pause?.(); break;
       case 'HOST_RESUME': this.handlers.resume?.(); break;
       case 'HOST_SETTINGS': {

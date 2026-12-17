@@ -135,6 +135,12 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
         break;
       }
       case 'GAME_SCORE_UPDATE': setLiveScore((msg.payload as PayloadMap['GAME_SCORE_UPDATE']).score); break;
+      case 'GAME_SCREENSHOT': {
+        // SOC-016: hand the picture to the share form on the page; nothing is uploaded until the player chooses to.
+        const p = msg.payload as PayloadMap['GAME_SCREENSHOT'];
+        window.dispatchEvent(new CustomEvent('h5:screenshot', { detail: { slug, dataUrl: p.dataUrl } }));
+        break;
+      }
       case 'GAME_ERROR': {
         const p = msg.payload as PayloadMap['GAME_ERROR'];
         if (p.fatal) { setError(`The game reported a problem (${p.code}).`); setPhase('error'); }
@@ -357,6 +363,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
           <button className="icon-btn" onClick={toggleMute} aria-label={muted ? 'Unmute game' : 'Mute game'} aria-pressed={muted} disabled={phase === 'idle'}>{muted ? '🔇' : '🔊'}</button>
           {phase !== 'idle' && declared?.includes('pause') && <button className="icon-btn" aria-label="Pause game" onClick={() => bridgeRef.current?.send('HOST_PAUSE', {})}>⏸</button>}
           {declared?.includes('keyboard') && <button className="icon-btn" aria-label="Controls" aria-expanded={showControls} onClick={() => setShowControls(!showControls)}>🎮</button>}
+          {phase !== 'idle' && declared?.includes('screenshot') && <button className="icon-btn" aria-label="Take a screenshot to share" onClick={() => bridgeRef.current?.send('HOST_SCREENSHOT', { requestId: Date.now() % 1_000_000 })}>📷</button>}
           <button className="icon-btn" onClick={() => setTheatre(!theatre)} aria-label={theatre ? 'Leave theatre mode' : 'Theatre mode'} aria-pressed={theatre}>▭</button>
           <button className="icon-btn" onClick={fullscreen} aria-label="Fullscreen" disabled={phase === 'idle'}>⛶</button>
           {!challengeCode && phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; initSentRef.current = false; }}>Change mode</button>}

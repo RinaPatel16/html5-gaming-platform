@@ -19,3 +19,6 @@
 - Rate limiting is in-memory (single instance); needs shared store before horizontal scale.
 - Prism Breaker and Reflex Lab use plausibility checks, not full replay; scores labelled accordingly.
 - Requirements % is count-based, not effort-weighted.
+- Live room updates (SSE hub) live in one API process; a second instance needs a shared pub/sub first.
+- Shared clips (MP4/WebM) keep their container metadata; pictures are stripped. Every clip is checked by a moderator before it is public. Shared files are stored on the API's local disk (`MEDIA_DIR`) until object storage is approved.
+- Rate limits are keyed per IP address, so players behind one shared address share a limit.

@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { RateGame } from '@/components/RateGame';
 import { Reviews } from '@/components/Reviews';
+import { MediaShare } from '@/components/MediaShare';
+import { FollowButtons } from '@/components/FollowButtons';
 import { Fragment } from 'react';
 import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
@@ -57,7 +59,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
         <div className="stack">
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h1 style={{ margin: 0 }}>{g.title}</h1>
-            <div className="row"><FavButton slug={g.slug} title={g.title} inline /></div>
+            <div className="row"><FavButton slug={g.slug} title={g.title} inline /><FollowButtons slug={g.slug} title={g.title} developer={g.developer} /></div>
           </div>
           <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} />
           <section className="card">
@@ -91,11 +93,13 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           )}
           {g.capabilities.includes('multiplayer') && <RoomLauncher slug={g.slug} title={g.title} />}
           {guideFor(g.slug) && <p><Link href={`/guides/${g.slug}`}>How to play {g.title}: rules, scoring and tips</Link></p>}
+          <p><Link href={`/forums/tips?game=${g.slug}`}>Tips from other players</Link> · <Link href={`/forums/game-talk?game=${g.slug}`}>Talk about {g.title}</Link></p>
           <ReportForm slug={g.slug} />
           <div><ResetGameProgress slug={g.slug} title={g.title} /></div>
           {g.capabilities.includes('save') && <SaveSlots slug={g.slug} title={g.title} />}
           <div><SaveOffline slug={g.slug} title={g.title} /></div>
           <Reviews slug={g.slug} />
+          <MediaShare slug={g.slug} title={g.title} />
         </div>
         <aside className="stack">
           <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} variants={g.variants ?? ['standard']} defaultVariant={g.defaultVariant ?? 'standard'} />

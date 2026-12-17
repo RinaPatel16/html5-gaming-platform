@@ -8,19 +8,21 @@ export const PROTOCOL_VERSION = 1 as const;
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 export const MAX_SAVE_BYTES = 16 * 1024;
 export const MAX_REPLAY_BYTES = 48 * 1024;
+/** A screenshot is the one message allowed to be bigger than MAX_MESSAGE_BYTES (SOC-016). */
+export const MAX_SCREENSHOT_BYTES = 1536 * 1024;
 
 export const GAME_EVENTS = [
   'GAME_LOADING', 'GAME_READY', 'GAME_START', 'GAME_PAUSE', 'GAME_RESUME', 'GAME_SCORE_UPDATE',
   'GAME_LEVEL_COMPLETE', 'GAME_OVER', 'GAME_SAVE', 'GAME_ERROR', 'ACHIEVEMENT_UNLOCKED',
-  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED', 'GAME_REVEAL', 'GAME_MOVE',
+  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED', 'GAME_REVEAL', 'GAME_MOVE', 'GAME_SCREENSHOT',
 ] as const;
 export type GameEventType = (typeof GAME_EVENTS)[number];
 
-export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL', 'HOST_ROOM'] as const;
+export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL', 'HOST_ROOM', 'HOST_SCREENSHOT'] as const;
 export type HostCommandType = (typeof HOST_COMMANDS)[number];
 
 /** Capabilities a game may declare in GAME_READY. The portal shows features only for declared capabilities. */
-export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion', 'server-reveal', 'multiplayer', 'ghost'] as const;
+export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion', 'server-reveal', 'multiplayer', 'ghost', 'screenshot'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
 /** 'room': a live multiplayer room run by the server (SOC-002). The game sends moves and draws the state it is given. */
@@ -45,6 +47,8 @@ export interface PayloadMap {
   GAME_REVEAL: { requestId: number; variant: string; action: 'flip' | 'peek'; index?: number };
   /** A move in a live room (SOC-002), e.g. a column. The server decides whether it is legal. */
   GAME_MOVE: { move: number };
+  /** The picture the player asked for (SOC-016): a JPEG or PNG data URL of the game canvas, nothing else. */
+  GAME_SCREENSHOT: { requestId: number; dataUrl: string };
 }
 
 /** Player control preferences (PLY-011), applied by games that support them. */
@@ -60,6 +64,8 @@ export interface HostPayloadMap {
   HOST_REVEAL: { requestId: number; ok: boolean; faces: { index: number; face: number }[]; error?: string };
   /** Live room state from the server. seat: 0 or 1 for players, -1 for spectators. winner: seat, -1 for a draw, null while playing. */
   HOST_ROOM: RoomState;
+  /** The player pressed "Share a screenshot". Games with the 'screenshot' capability answer with GAME_SCREENSHOT. */
+  HOST_SCREENSHOT: { requestId: number };
 }
 
 /** A verified earlier run on the same seed, drawn as a ghost to race against (SOC-011). */
@@ -110,12 +116,14 @@ function validatePayload(type: GameEventType, p: unknown): string | null {
       if (p.action === 'flip') return isNonNegInt(p.index, 1000) ? null : 'invalid card index';
       return p.action === 'peek' ? null : 'invalid reveal action';
     case 'GAME_MOVE': return isNonNegInt(p.move, 1000) ? null : 'invalid move';
+    case 'GAME_SCREENSHOT':
+      return isNonNegInt(p.requestId, 1e9) && typeof p.dataUrl === 'string' && /^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(p.dataUrl) && p.dataUrl.length <= MAX_SCREENSHOT_BYTES ? null : 'invalid screenshot';
   }
 }
 
 export function validateGameMessage(raw: unknown): ValidationResult<GameMessage> {
-  if (jsonSize(raw) > MAX_MESSAGE_BYTES) return { ok: false, error: 'message too large' };
   if (!isObj(raw)) return { ok: false, error: 'not an object' };
+  if (jsonSize(raw) > (raw.type === 'GAME_SCREENSHOT' ? MAX_SCREENSHOT_BYTES + 1024 : MAX_MESSAGE_BYTES)) return { ok: false, error: 'message too large' };
   if (raw.protocol !== PROTOCOL) return { ok: false, error: 'wrong protocol' };
   if (raw.v !== PROTOCOL_VERSION) return { ok: false, error: 'unsupported protocol version' };
   if (!isShortString(raw.nonce, 128)) return { ok: false, error: 'missing nonce' };
@@ -138,6 +146,7 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
     if (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || !Array.isArray(p.faces) || p.faces.length > 1000
       || !p.faces.every((f) => isObj(f) && isNonNegInt(f.index, 1000) && isNonNegInt(f.face, 1000))) return { ok: false, error: 'invalid reveal' };
   }
+  if (raw.type === 'HOST_SCREENSHOT' && !isNonNegInt(p.requestId, 1e9)) return { ok: false, error: 'invalid screenshot request' };
   if (raw.type === 'HOST_ROOM') {
     const ok = Number.isInteger(p.seat) && (p.seat as number) >= -1 && (p.seat as number) <= 1
       && Array.isArray(p.names) && p.names.length <= 2 && p.names.every((n) => typeof n === 'string' && n.length <= 40)

@@ -112,3 +112,18 @@ describe('ghost replays (SOC-011)', () => {
     expect(init({ name: 'Ada', replay: { big: 'x'.repeat(60_000) } }).ok).toBe(false);
   });
 });
+
+describe('screenshots (SOC-016)', () => {
+  it('accepts an image data URL bigger than ordinary messages, and nothing else', () => {
+    const big = 'data:image/jpeg;base64,' + 'A'.repeat(200_000);
+    expect(validateGameMessage(msg('GAME_SCREENSHOT', { requestId: 1, dataUrl: big })).ok).toBe(true);
+    expect(validateGameMessage(msg('GAME_SCREENSHOT', { requestId: 1, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' })).ok).toBe(true);
+    expect(validateGameMessage(msg('GAME_SCREENSHOT', { requestId: 1, dataUrl: 'data:text/html;base64,PGh0bWw+' })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_SCREENSHOT', { requestId: 1, dataUrl: 'https://evil.example/x.png' })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_SCREENSHOT', { requestId: 1, dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(1_700_000) })).ok).toBe(false);
+    // Other messages keep the small cap.
+    expect(validateGameMessage(msg('GAME_SAVE', { data: 'x'.repeat(70_000) })).ok).toBe(false);
+    expect(validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_SCREENSHOT', payload: { requestId: 3 } }).ok).toBe(true);
+    expect(validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_SCREENSHOT', payload: { requestId: -1 } }).ok).toBe(false);
+  });
+});

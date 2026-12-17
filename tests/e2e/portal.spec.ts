@@ -129,7 +129,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -450,7 +450,7 @@ test('admin can tune reward rules and read the reward ledger', async ({ page }) 
 
 test('discovery: screenshots, update notes, rating after playing, picks for you, collections and filters', async ({ page }) => {
   await page.goto('/game/reflex-lab');
-  await expect(page.getByRole('heading', { name: 'Screenshots' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Screenshots', exact: true })).toBeVisible();
   await expect(page.getByRole('img', { name: /Reflex Lab screenshot 1 of 2/ })).toBeVisible();
   await expect(page.getByTestId('updates')).toContainText('Version 1.0');
   await expect(page.getByRole('link', { name: 'Joyloop Brain Gym' })).toBeVisible();
@@ -1115,4 +1115,50 @@ test('community: forum thread and reply, a review after playing, a poll vote and
   await expect(page.getByText('The team checks new ideas before they are listed for voting.')).toBeVisible();
   await expect(page.locator('li', { hasText: `Colour-blind palettes ${tag}` }).getByText('Waiting for the team')).toBeVisible();
   await api.dispose();
+});
+
+test('groups and sharing: make a team, join by code, team board, follow a game, share a screenshot, wishlist a coming game', async ({ page, browser }) => {
+  const tag = Date.now().toString(36).slice(-5);
+  await registerIn(page, 'ga');
+  await page.goto('/groups');
+  await page.getByLabel('Type').selectOption('team');
+  await page.getByLabel('Name').fill(`Glow Crew ${tag}`);
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(`Glow Crew ${tag}`);
+  const code = (await page.getByTestId('invite-code').textContent())!.trim();
+  expect(code).toMatch(/^[A-Z2-9]{8}$/);
+  await expect(page.getByRole('heading', { name: 'Team board this week' })).toBeVisible();
+
+  const ctx = await browser.newContext(); const pb = await ctx.newPage();
+  const b = await registerIn(pb, 'gb');
+  await pb.goto('/groups');
+  await pb.getByLabel('Invite code').fill(code);
+  await pb.getByRole('button', { name: 'Join' }).click();
+  await expect(pb.getByRole('heading', { level: 1 })).toContainText(`Glow Crew ${tag}`);
+  await expect(pb.getByText(`${b} (you)`)).toBeVisible();
+  await expect(pb.getByTestId('invite-code')).toHaveCount(0); // members don't see the code
+  await ctx.close();
+  await page.reload();
+  await expect(page.getByText(b, { exact: false }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Make officer' })).toBeVisible();
+
+  // Follow a game (GD-018), then share a screenshot from the player (SOC-016).
+  const frame = await startGame(page, 'glowworm');
+  await page.getByRole('button', { name: 'Follow game' }).click();
+  await expect(page.getByRole('button', { name: '✓ Following game' })).toBeVisible();
+  await expect(frame.getByRole('button', { name: 'Play' })).toBeVisible();
+  await page.getByRole('button', { name: 'Take a screenshot to share' }).click();
+  await expect(page.getByText('Screenshot ready. Add a caption and share it below.')).toBeVisible();
+  await expect(page.getByAltText('Preview of your screenshot')).toBeVisible();
+  await page.getByLabel('Caption (optional)').fill('Ready to glow');
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  await expect(page.getByText('A moderator checks every picture and clip')).toBeVisible();
+  await expect(page.locator('#media-share').getByText('Waiting for a moderator')).toBeVisible();
+
+  // Coming soon and the wishlist (DIS-039).
+  await page.goto('/upcoming');
+  const card = page.locator('li', { hasText: 'Number Garden' });
+  await card.getByRole('button', { name: 'Add to wishlist' }).click();
+  await expect(card.getByRole('button', { name: '✓ On your wishlist' })).toBeVisible();
 });

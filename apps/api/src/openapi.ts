@@ -6,6 +6,7 @@ const err = { $ref: '#/components/schemas/Error' };
 const json = (schema: object) => ({ content: { 'application/json': { schema } } });
 const ok = (description: string, schema: object = { type: 'object' }) => ({ 200: { description, ...json(schema) } });
 const slug = { name: 'slug', in: 'path', required: true, schema: { type: 'string', pattern: '^[a-z0-9-]{2,60}$' } };
+const id = { name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } };
 
 export const openApiSpec = {
   openapi: '3.1.0',
@@ -102,5 +103,31 @@ export const openApiSpec = {
     '/admin/tournaments': { get: { summary: 'Tournaments and open disputes (staff)', responses: ok('Tournaments') }, post: { summary: 'Create a tournament (admin, audited)', responses: { 201: { description: 'Created' } } } },
     '/admin/broadcasts': { get: { summary: 'Broadcast history', responses: ok('Broadcasts') }, post: { summary: 'Send an in-app broadcast (admin, audited, one per 10 minutes)', responses: { 201: { description: 'Sent' } } } },
     '/admin/achievements': { get: { summary: 'Achievements (staff)', responses: ok('Achievements') } },
+    // Phase 4: community
+    '/forums': { get: { summary: 'Forum categories with thread counts', responses: ok('Categories') } },
+    '/forums/search': { get: { summary: 'Search visible threads and posts', responses: ok('Results') } },
+    '/threads/{id}': { get: { summary: 'A thread with its posts (blocked players hidden)', parameters: [id], responses: ok('Thread') } },
+    '/threads/{id}/posts': { post: { summary: 'Reply (registered players; held for review when screened)', parameters: [id], responses: { 201: { description: 'Posted' } } } },
+    '/games/{slug}/reviews': { get: { summary: 'Player reviews for a game', parameters: [slug], responses: ok('Reviews') } },
+    '/community/report': { post: { summary: 'Report a thread, post, review, idea, shared picture or clip, or group', responses: { 201: { description: 'Reported' } } } },
+    '/admin/community/queue': { get: { summary: 'Held and reported community content (staff)', responses: ok('Queue') } },
+    '/polls': { get: { summary: 'Open and recent polls', responses: ok('Polls') } },
+    '/ideas': { get: { summary: 'Feature ideas and votes', responses: ok('Ideas') }, post: { summary: 'Suggest an idea (held for review)', responses: { 201: { description: 'Submitted' } } } },
+    '/me/feed': { get: { summary: 'Friends activity feed (only friends who share activity)', responses: ok('Feed') } },
+    // Phase 4: teams, clubs, follows, upcoming games and shared media
+    '/groups': { get: { summary: 'Open clubs and my teams and clubs', responses: ok('Groups') }, post: { summary: 'Create a team or club', responses: { 201: { description: 'Created with an invite code' } } } },
+    '/groups/join': { post: { summary: 'Join by invite code, or an open club by address (16+)', responses: ok('Joined') } },
+    '/groups/{slug}': { get: { summary: 'A team or club (members only for invite-code groups)', parameters: [slug], responses: ok('Group') } },
+    '/groups/{slug}/board': { get: { summary: 'Team weekly board for one game', parameters: [slug], responses: ok('Board') } },
+    '/groups/{slug}/threads': { get: { summary: 'Members-only club discussions', parameters: [slug], responses: ok('Threads') }, post: { summary: 'Start a members-only discussion', parameters: [slug], responses: { 201: { description: 'Posted' } } } },
+    '/teams/rankings': { get: { summary: 'Weekly team rankings for one game', responses: ok('Rankings') } },
+    '/me/follows': { get: { summary: 'Games and developers I follow, and my wishlist', responses: ok('Follows') } },
+    '/follows': { put: { summary: 'Follow or unfollow a game or developer', responses: ok('Following') } },
+    '/upcoming': { get: { summary: 'Announced and recently released games', responses: ok('Upcoming') } },
+    '/wishlist/{slug}': { put: { summary: 'Add or remove an announced game from my wishlist', parameters: [slug], responses: ok('Wishlist') } },
+    '/media': { post: { summary: 'Share a screenshot or clip (16+, consent required, metadata stripped, held for moderation)', responses: { 201: { description: 'Pending review' } } } },
+    '/media/{id}/file': { get: { summary: 'The shared file (approved, or own, or staff)', parameters: [id], responses: ok('File') } },
+    '/games/{slug}/media': { get: { summary: 'Approved screenshots and clips for a game', parameters: [slug], responses: ok('Media') } },
+    '/admin/media': { get: { summary: 'Shared media waiting for review or reported (staff)', responses: ok('Queue') } },
   },
 } as const;

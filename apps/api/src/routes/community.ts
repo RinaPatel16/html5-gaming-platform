@@ -12,10 +12,11 @@ const uuid = z.string().uuid();
 const reason = z.string().trim().min(2).max(300);
 const PAGE = 20;
 const AUTO_HIDE_REPORTS = 3;
-type Kind = 'thread' | 'post' | 'review' | 'idea';
-const TABLE: Record<Kind, { table: string; author: string }> = {
-  thread: { table: 'forum_threads', author: 'author_id' }, post: { table: 'forum_posts', author: 'author_id' },
-  review: { table: 'game_reviews', author: 'user_id' }, idea: { table: 'feature_ideas', author: 'author_id' },
+type Kind = 'thread' | 'post' | 'review' | 'idea' | 'media' | 'group';
+const TABLE: Record<Kind, { table: string; author: string; live: string }> = {
+  thread: { table: 'forum_threads', author: 'author_id', live: 'visible' }, post: { table: 'forum_posts', author: 'author_id', live: 'visible' },
+  review: { table: 'game_reviews', author: 'user_id', live: 'visible' }, idea: { table: 'feature_ideas', author: 'author_id', live: 'open' },
+  media: { table: 'media_shares', author: 'user_id', live: 'approved' }, group: { table: 'groups', author: 'owner_id', live: 'active' },
 };
 const NAME_COLS = 'u.username, u.display_name, u.kind, u.id AS uid, u.show_on_leaderboards, u.equipped_title';
 // Community content shows the player's chosen name; the board privacy setting doesn't hide forum authors, but guests can't post.
@@ -37,6 +38,10 @@ export function communityRoutes(db: pg.Pool) {
   /** Visible to everyone, or held but mine, or anything for staff. */
   const canSee = (alias: string, authorCol: string, v: string, staffFlag: string) => `(${alias}.status='visible' OR (${alias}.status='pending' AND ${authorCol}=${v}) OR (${staffFlag} AND ${alias}.status <> 'removed'))`;
 
+  /** Club threads (SOC-007) are for members only. */
+  const memberOk = async (groupId: string | null, userId: string | null, staffView: boolean) =>
+    !groupId || staffView || (!!userId && !!(await db.query('SELECT 1 FROM group_members WHERE group_id=$1 AND user_id=$2', [groupId, userId])).rowCount);
+
   async function held(userId: string, text: string) {
     const s = screenText(text, { under16: await isUnder16(db, userId) });
     return { status: s.hold ? 'pending' : 'visible', reasons: s.reasons };
@@ -47,8 +52,8 @@ export function communityRoutes(db: pg.Pool) {
 
   r.get('/forums', rateLimit('forums', 240, 60_000), async (_req, res) => {
     const out = await db.query(`SELECT c.slug, c.name, c.description, c.staff_only,
-        (SELECT count(*)::int FROM forum_threads t WHERE t.category=c.slug AND t.status='visible') AS threads,
-        (SELECT max(t.last_post_at) FROM forum_threads t WHERE t.category=c.slug AND t.status='visible') AS last_post_at
+        (SELECT count(*)::int FROM forum_threads t WHERE t.category=c.slug AND t.status='visible' AND t.group_id IS NULL) AS threads,
+        (SELECT max(t.last_post_at) FROM forum_threads t WHERE t.category=c.slug AND t.status='visible' AND t.group_id IS NULL) AS last_post_at
       FROM forum_categories c ORDER BY c.sort`);
     res.json({ categories: out.rows.map((c) => ({ slug: c.slug, name: c.name, description: c.description, staffOnly: c.staff_only, threads: c.threads, lastPostAt: c.last_post_at })) });
   });
@@ -58,10 +63,10 @@ export function communityRoutes(db: pg.Pool) {
     const v = req.user?.id ?? null;
     const out = await db.query(`SELECT * FROM (
         SELECT 'thread' AS kind, t.id AS thread_id, t.title, left(t.body, 200) AS snippet, t.created_at, ts_rank(t.search, plainto_tsquery('simple', $1)) AS rank
-          FROM forum_threads t WHERE t.status='visible' AND t.search @@ plainto_tsquery('simple', $1) AND ($2::uuid IS NULL OR ${notBlocked('t.author_id', '$2')})
+          FROM forum_threads t WHERE t.status='visible' AND t.group_id IS NULL AND t.search @@ plainto_tsquery('simple', $1) AND ($2::uuid IS NULL OR ${notBlocked('t.author_id', '$2')})
         UNION ALL
         SELECT 'post', p.thread_id, t.title, left(p.body, 200), p.created_at, ts_rank(p.search, plainto_tsquery('simple', $1))
-          FROM forum_posts p JOIN forum_threads t ON t.id=p.thread_id WHERE p.status='visible' AND t.status='visible' AND p.search @@ plainto_tsquery('simple', $1) AND ($2::uuid IS NULL OR ${notBlocked('p.author_id', '$2')})
+          FROM forum_posts p JOIN forum_threads t ON t.id=p.thread_id WHERE p.status='visible' AND t.status='visible' AND t.group_id IS NULL AND p.search @@ plainto_tsquery('simple', $1) AND ($2::uuid IS NULL OR ${notBlocked('p.author_id', '$2')})
       ) x ORDER BY rank DESC, created_at DESC LIMIT 30`, [q.q, v]);
     res.json({ results: out.rows.map((x) => ({ kind: x.kind, threadId: x.thread_id, title: x.title, snippet: x.snippet, at: x.created_at })) });
   });
@@ -73,7 +78,7 @@ export function communityRoutes(db: pg.Pool) {
     const v = req.user?.id ?? null;
     const out = await db.query(`SELECT t.id, t.title, t.status, t.pinned, t.locked, t.reply_count, t.created_at, t.last_post_at, g.slug AS game_slug, g.title AS game_title, ${NAME_COLS}, count(*) OVER()::int AS total
         FROM forum_threads t JOIN users u ON u.id=t.author_id LEFT JOIN games g ON g.id=t.game_id
-        WHERE t.category=$1 AND ${canSee('t', 't.author_id', '$2', '$5')} AND ($2::uuid IS NULL OR ${notBlocked('t.author_id', '$2')}) AND ($6::text IS NULL OR g.slug=$6)
+        WHERE t.category=$1 AND t.group_id IS NULL AND ${canSee('t', 't.author_id', '$2', '$5')} AND ($2::uuid IS NULL OR ${notBlocked('t.author_id', '$2')}) AND ($6::text IS NULL OR g.slug=$6)
         ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT $3 OFFSET $4`, [c.slug, v, PAGE, (q.page - 1) * PAGE, isStaff(req), q.game ?? null]);
     res.json({
       category: { slug: c.slug, name: c.name, description: c.description, staffOnly: c.staff_only },
@@ -102,9 +107,9 @@ export function communityRoutes(db: pg.Pool) {
   r.get('/threads/:id', rateLimit('forums', 240, 60_000), async (req, res) => {
     const id = parse(uuid, req.params.id);
     const v = req.user?.id ?? null;
-    const t = (await db.query(`SELECT t.*, c.name AS category_name, g.slug AS game_slug, g.title AS game_title, ${NAME_COLS} FROM forum_threads t JOIN forum_categories c ON c.slug=t.category JOIN users u ON u.id=t.author_id LEFT JOIN games g ON g.id=t.game_id
+    const t = (await db.query(`SELECT t.*, c.name AS category_name, (SELECT slug FROM groups WHERE id=t.group_id) AS group_slug, g.slug AS game_slug, g.title AS game_title, ${NAME_COLS} FROM forum_threads t JOIN forum_categories c ON c.slug=t.category JOIN users u ON u.id=t.author_id LEFT JOIN games g ON g.id=t.game_id
         WHERE t.id=$1 AND ${canSee('t', 't.author_id', '$2', '$3')}`, [id, v, isStaff(req)])).rows[0];
-    if (!t) throw notFound('Thread');
+    if (!t || !(await memberOk(t.group_id, v, isStaff(req)))) throw notFound('Thread');
     if (v && t.uid !== v && (await db.query(`SELECT 1 WHERE NOT ${notBlocked('$1::uuid', '$2::uuid')}`, [t.uid, v])).rowCount) throw notFound('Thread');
     const posts = await db.query(`SELECT p.id, p.body, p.status, p.created_at, p.edited_at, ${NAME_COLS} FROM forum_posts p JOIN users u ON u.id=p.author_id
         WHERE p.thread_id=$1 AND ${canSee('p', 'p.author_id', '$2', '$3')} ORDER BY p.created_at LIMIT 500`, [id, v, isStaff(req)]);
@@ -112,7 +117,7 @@ export function communityRoutes(db: pg.Pool) {
     res.json({
       id: t.id, title: t.title, body: t.body, status: t.status, pinned: t.pinned, locked: t.locked, createdAt: t.created_at, editedAt: t.edited_at,
       category: { slug: t.category, name: t.category_name }, game: t.game_slug ? { slug: t.game_slug, title: t.game_title } : null,
-      author: author(t), mine: t.uid === v,
+      author: author(t), mine: t.uid === v, group: t.group_slug ?? null,
       posts: posts.rows.map((p) => blocked.has(p.uid)
         ? { id: p.id, hidden: true, body: '', author: 'Hidden', createdAt: p.created_at, status: p.status, mine: false }
         : { id: p.id, hidden: false, body: p.body, author: author(p), title: p.equipped_title, createdAt: p.created_at, editedAt: p.edited_at, status: p.status, mine: p.uid === v }),
@@ -125,8 +130,8 @@ export function communityRoutes(db: pg.Pool) {
     const b = parse(z.object({ body: z.string().trim().min(2).max(5000) }), req.body);
     const h = isStaff(req) ? { status: 'visible', reasons: [] } : await held(u.id, b.body);
     const out = await withTx(db, async (tx) => {
-      const t = (await tx.query("SELECT id, locked, author_id, title FROM forum_threads WHERE id=$1 AND status='visible' FOR UPDATE", [id])).rows[0];
-      if (!t) throw notFound('Thread');
+      const t = (await tx.query("SELECT id, locked, author_id, title, group_id FROM forum_threads WHERE id=$1 AND status='visible' FOR UPDATE", [id])).rows[0];
+      if (!t || !(await memberOk(t.group_id, u.id, isStaff(req)))) throw notFound('Thread');
       if (t.locked) throw conflict('This thread is locked');
       if (t.author_id !== u.id && (await tx.query(`SELECT 1 WHERE NOT ${notBlocked('$1::uuid', '$2::uuid')}`, [t.author_id, u.id])).rowCount) throw notFound('Thread');
       const p = (await tx.query<{ id: string }>('INSERT INTO forum_posts(thread_id,author_id,body,status) VALUES ($1,$2,$3,$4) RETURNING id', [id, u.id, b.body, h.status])).rows[0]!;
@@ -162,6 +167,27 @@ export function communityRoutes(db: pg.Pool) {
       res.status(204).end();
     });
   }
+
+  /* ---------- Club and team discussions (SOC-006, SOC-007) ---------- */
+
+  r.get('/groups/:slug/threads', rateLimit('forums', 240, 60_000), async (req, res) => {
+    const g = (await db.query("SELECT id FROM groups WHERE slug=$1 AND status='active'", [req.params.slug])).rows[0];
+    const v = req.user?.id ?? null;
+    if (!g || !(await memberOk(g.id, v, isStaff(req)))) throw notFound('Group');
+    const out = await db.query(`SELECT t.id, t.title, t.status, t.pinned, t.locked, t.reply_count, t.created_at, t.last_post_at, ${NAME_COLS}
+        FROM forum_threads t JOIN users u ON u.id=t.author_id WHERE t.group_id=$1 AND ${canSee('t', 't.author_id', '$2', '$3')} ORDER BY t.pinned DESC, t.last_post_at DESC LIMIT 50`, [g.id, v, isStaff(req)]);
+    res.json({ threads: out.rows.map((t) => ({ id: t.id, title: t.title, status: t.status, pinned: t.pinned, locked: t.locked, replies: t.reply_count, createdAt: t.created_at, lastPostAt: t.last_post_at, author: author(t) })) });
+  });
+
+  r.post('/groups/:slug/threads', rateLimit('forum-thread', 3, 120_000), async (req, res) => {
+    const u = requirePlayer(req);
+    const b = parse(z.object({ title: z.string().trim().min(4).max(120), body: z.string().trim().min(2).max(5000) }), req.body);
+    const g = (await db.query("SELECT id FROM groups WHERE slug=$1 AND status='active'", [req.params.slug])).rows[0];
+    if (!g || !(await memberOk(g.id, u.id, false))) throw notFound('Group');
+    const h = await held(u.id, `${b.title}\n${b.body}`);
+    const t = (await db.query<{ id: string }>("INSERT INTO forum_threads(category,group_id,author_id,title,body,status) VALUES ('general',$1,$2,$3,$4,$5) RETURNING id", [g.id, u.id, b.title, b.body, h.status])).rows[0]!;
+    res.status(201).json({ id: t.id, status: h.status, note: heldNote(h.reasons) });
+  });
 
   /* ---------- Reviews (GD-015) ---------- */
 
@@ -227,7 +253,7 @@ export function communityRoutes(db: pg.Pool) {
 
   r.post('/community/report', rateLimit('content-report', 10, 60_000), async (req, res) => {
     const u = requirePlayer(req);
-    const b = parse(z.object({ kind: z.enum(['thread', 'post', 'review', 'idea']), id: uuid, reason: z.enum(['spam', 'harassment', 'hate', 'personal-info', 'child-safety', 'cheating', 'other']), note: z.string().trim().max(500).default('') }), req.body);
+    const b = parse(z.object({ kind: z.enum(['thread', 'post', 'review', 'idea', 'media', 'group']), id: uuid, reason: z.enum(['spam', 'harassment', 'hate', 'personal-info', 'child-safety', 'cheating', 'other']), note: z.string().trim().max(500).default('') }), req.body);
     const t = TABLE[b.kind];
     await withTx(db, async (tx) => {
       const item = (await tx.query(`SELECT ${t.author} AS author, status FROM ${t.table} WHERE id=$1 FOR UPDATE`, [b.id])).rows[0];
@@ -237,7 +263,7 @@ export function communityRoutes(db: pg.Pool) {
       if (!ins.rowCount) return;
       const n = (await tx.query<{ n: number }>("SELECT count(*)::int AS n FROM content_reports WHERE kind=$1 AND target_id=$2 AND status='open'", [b.kind, b.id])).rows[0]!.n;
       // Child-safety reports hide the item at once; otherwise three reports hide it until a moderator decides.
-      if (item.status === 'visible' && (b.reason === 'child-safety' || n >= AUTO_HIDE_REPORTS)) await tx.query(`UPDATE ${t.table} SET status='pending' WHERE id=$1`, [b.id]);
+      if (item.status === t.live && (b.reason === 'child-safety' || n >= AUTO_HIDE_REPORTS)) await tx.query(`UPDATE ${t.table} SET status='pending' WHERE id=$1`, [b.id]);
     });
     res.status(201).json({ ok: true, message: 'Thanks. A moderator will look at this.' });
   });
@@ -249,6 +275,7 @@ export function communityRoutes(db: pg.Pool) {
       UNION ALL SELECT 'post', p.id, ft.title, p.body, p.status, p.created_at, p.author_id FROM forum_posts p JOIN forum_threads ft ON ft.id=p.thread_id WHERE p.status='pending' OR EXISTS (SELECT 1 FROM content_reports c WHERE c.kind='post' AND c.target_id=p.id AND c.status='open')
       UNION ALL SELECT 'review', r.id, g.title, r.body, r.status, r.created_at, r.user_id FROM game_reviews r JOIN games g ON g.id=r.game_id WHERE r.status='pending' OR EXISTS (SELECT 1 FROM content_reports c WHERE c.kind='review' AND c.target_id=r.id AND c.status='open')
       UNION ALL SELECT 'idea', i.id, i.title, i.body, i.status, i.created_at, i.author_id FROM feature_ideas i WHERE i.status='pending' OR EXISTS (SELECT 1 FROM content_reports c WHERE c.kind='idea' AND c.target_id=i.id AND c.status='open')
+      UNION ALL SELECT 'group', gr.id, gr.name, gr.description, gr.status, gr.created_at, gr.owner_id FROM groups gr WHERE EXISTS (SELECT 1 FROM content_reports c WHERE c.kind='group' AND c.target_id=gr.id AND c.status='open')
       ORDER BY created_at LIMIT 200`);
     const reports = await db.query("SELECT kind, target_id, reason, note, count(*) OVER (PARTITION BY kind, target_id)::int AS n FROM content_reports WHERE status='open'");
     const authors = new Map((await db.query(`SELECT id, username, display_name, kind, age_band FROM users WHERE id = ANY($1)`, [out.rows.map((x) => x.author_id)])).rows.map((x) => [x.id, x]));
@@ -265,14 +292,14 @@ export function communityRoutes(db: pg.Pool) {
 
   r.post('/admin/community/:kind/:id/moderate', async (req, res) => {
     const actor = staff(req);
-    const kind = parse(z.enum(['thread', 'post', 'review', 'idea']), req.params.kind);
+    const kind = parse(z.enum(['thread', 'post', 'review', 'idea', 'group']), req.params.kind);
     const id = parse(uuid, req.params.id);
     const b = parse(z.object({ action: z.enum(['approve', 'hide', 'remove']), reason }), req.body);
     const t = TABLE[kind];
     await withTx(db, async (tx) => {
       const item = (await tx.query(`SELECT ${t.author} AS author, status FROM ${t.table} WHERE id=$1 FOR UPDATE`, [id])).rows[0];
       if (!item) throw notFound('Content');
-      const status = b.action === 'approve' ? (kind === 'idea' ? 'open' : 'visible') : b.action === 'hide' ? 'hidden' : 'removed';
+      const status = b.action === 'approve' ? t.live : b.action === 'hide' ? (kind === 'group' ? 'pending' : 'hidden') : 'removed';
       await tx.query(`UPDATE ${t.table} SET status=$2 WHERE id=$1`, [id, status]);
       if (kind === 'post') {
         const p = (await tx.query<{ thread_id: string }>('SELECT thread_id FROM forum_posts WHERE id=$1', [id])).rows[0]!;
@@ -398,7 +425,7 @@ export function communityRoutes(db: pg.Pool) {
         SELECT 'achievement' AS kind, ua.user_id, ua.unlocked_at AS at, a.name AS what, g.slug AS slug, g.title AS game FROM user_achievements ua JOIN achievements a ON a.id=ua.achievement_id LEFT JOIN games g ON g.id=a.game_id WHERE ua.user_id IN (SELECT id FROM f) AND ua.unlocked_at > now() - interval '14 days'
         UNION ALL SELECT 'tournament-win', t.champion, t.starts_at + (t.rounds * t.round_hours) * interval '1 hour', t.title, t.slug, NULL FROM tournaments t WHERE t.champion IN (SELECT id FROM f) AND t.status='finished' AND t.starts_at > now() - interval '30 days'
         UNION ALL SELECT 'review', r.user_id, r.created_at, NULL, g.slug, g.title FROM game_reviews r JOIN games g ON g.id=r.game_id WHERE r.user_id IN (SELECT id FROM f) AND r.status='visible' AND r.created_at > now() - interval '14 days'
-        UNION ALL SELECT 'thread', t.author_id, t.created_at, t.title, t.id::text, NULL FROM forum_threads t WHERE t.author_id IN (SELECT id FROM f) AND t.status='visible' AND t.created_at > now() - interval '14 days'
+        UNION ALL SELECT 'thread', t.author_id, t.created_at, t.title, t.id::text, NULL FROM forum_threads t WHERE t.author_id IN (SELECT id FROM f) AND t.status='visible' AND t.group_id IS NULL AND t.created_at > now() - interval '14 days'
         UNION ALL SELECT 'season-tier', sc.user_id, sc.claimed_at, 'Tier ' || sc.ref, sc.season_id, NULL FROM season_claims sc WHERE sc.user_id IN (SELECT id FROM f) AND sc.kind='tier' AND sc.claimed_at > now() - interval '14 days'
       ) x ORDER BY at DESC LIMIT 50`, [u.id]);
     const names = new Map((await db.query(`SELECT id, username, display_name FROM users WHERE id = ANY($1)`, [[...new Set(out.rows.map((x) => x.user_id))]])).rows.map((x) => [x.id, x.display_name ?? x.username ?? 'Player']));

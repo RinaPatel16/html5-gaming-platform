@@ -345,7 +345,7 @@ export function playRoutes(db: pg.Pool) {
     const q = parse(z.object({
       period: z.enum(['daily', 'weekly', 'monthly', 'season', 'all']).default('weekly'), date: z.string().date().optional(), limit: z.coerce.number().int().min(1).max(100).default(50), variant: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
       // SCR-007: who is on the board. Country and region boards only include players who chose to set a country on their profile.
-      scope: z.enum(['global', 'friends', 'country', 'region']).default('global'), country: z.string().regex(/^[A-Z]{2}$/).optional(), region: z.enum(REGIONS as [string, ...string[]]).optional(),
+      scope: z.enum(['global', 'friends', 'country', 'region', 'team']).default('global'), country: z.string().regex(/^[A-Z]{2}$/).optional(), region: z.enum(REGIONS as [string, ...string[]]).optional(),
     }), req.query);
     const g = await db.query("SELECT id, slug, title, verification, variants, default_variant FROM games WHERE slug=$1 AND status='published'", [req.params.slug]);
     const game = g.rows[0];
@@ -366,11 +366,18 @@ export function playRoutes(db: pg.Pool) {
       filter = `s.mode='ranked' AND s.finished_at >= $${params.length - 1} AND s.finished_at < $${params.length}`;
     }
     else filter = `s.mode='ranked'`;
-    let scopeInfo: { scope: string; country?: string; region?: string } = { scope: q.scope };
+    let scopeInfo: { scope: string; country?: string; region?: string; team?: string } = { scope: q.scope };
     if (q.scope === 'friends') {
       if (!req.user) throw new ApiError(401, 'unauthorized', 'Sign in to see your friends board');
       params.push(req.user.id);
       filter += ` AND (s.user_id = $${params.length} OR s.user_id IN (SELECT friend_id FROM friendships WHERE user_id = $${params.length}))`;
+    } else if (q.scope === 'team') {
+      if (!req.user) throw new ApiError(401, 'unauthorized', 'Sign in to see your team board');
+      const team = (await db.query<{ id: string; slug: string }>("SELECT g.id, g.slug FROM group_members m JOIN groups g ON g.id=m.group_id WHERE m.user_id=$1 AND g.kind='team' AND g.status='active' LIMIT 1", [req.user.id])).rows[0];
+      if (!team) throw badRequest('Join or create a team to see a team board');
+      params.push(team.id);
+      filter += ` AND s.user_id IN (SELECT user_id FROM group_members WHERE group_id = $${params.length})`;
+      scopeInfo = { scope: 'team', team: team.slug } as typeof scopeInfo;
     } else if (q.scope === 'country' || q.scope === 'region') {
       const mine = req.user ? (await db.query<{ country: string | null }>('SELECT country FROM users WHERE id=$1', [req.user.id])).rows[0]?.country ?? null : null;
       let countries: string[];
