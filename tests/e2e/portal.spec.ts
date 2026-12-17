@@ -128,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -233,6 +233,8 @@ test('challenge link: a friend plays the same round and appears on the challenge
   const ff = fp.frameLocator('iframe[title$="game"]');
   await expect(ff.getByText('Friend challenge')).toBeVisible();
   await ff.getByRole('button', { name: 'Play' }).click();
+  // SOC-011: the challenger's verified run races alongside as a ghost, shown in the HUD.
+  await expect(ff.getByText(/^Score \d+ · Orbs \d+ · .+: \d+$/)).toBeVisible();
   await expect(fp.getByText(/Challenge score to beat|You beat the challenge/)).toBeVisible({ timeout: 20_000 });
   await expect(fp.locator('.lb li', { hasText: '(you)' })).toBeVisible();
   await friend.close();
@@ -962,4 +964,43 @@ test('friends: add by code, accept, see presence, send a challenge, block', asyn
   await expect(pb.getByRole('heading', { name: 'Your friends (0)' })).toBeVisible();
   await expect(pb.getByRole('button', { name: `Unblock ${a}` })).toBeVisible();
   await other.close();
+});
+
+test('live room: two players take turns in Stack Four, a spectator watches, the game ends and a rematch starts', async ({ page, browser }) => {
+  await page.goto('/game/stack-four');
+  await page.getByRole('button', { name: 'Create a room' }).click();
+  await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
+  const code = (await page.getByTestId('room-code').textContent())!.trim();
+  await expect(page.getByRole('status')).toHaveText('Waiting for someone to join');
+
+  const ctxB = await browser.newContext(); const pb = await ctxB.newPage();
+  await pb.goto('/game/stack-four');
+  await pb.getByLabel('Room code').fill(code.toLowerCase());
+  await pb.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(pb).toHaveURL(new RegExp(`/room/${code}$`));
+  await expect(page.getByRole('status')).toHaveText('Your turn');
+  await expect(pb.getByRole('status')).toHaveText(/'s turn$/);
+
+  const ctxS = await browser.newContext(); const ps = await ctxS.newPage();
+  await ps.goto(`/room/${code}`);
+  await expect(page.getByText('1 watching')).toBeVisible();
+
+  const fa = page.frameLocator('iframe[title$="game"]');
+  const fb = pb.frameLocator('iframe[title$="game"]');
+  for (let i = 0; i < 3; i++) {
+    await fa.getByRole('button', { name: /^Column 1:/ }).click();
+    await expect(pb.getByRole('status')).toHaveText('Your turn');
+    await fb.getByRole('button', { name: /^Column 2:/ }).click();
+    await expect(page.getByRole('status')).toHaveText('Your turn');
+  }
+  await fa.getByRole('button', { name: /^Column 1:/ }).click();
+  await expect(page.getByRole('status')).toHaveText('You won');
+  await expect(pb.getByRole('status')).toHaveText(/ won$/);
+  await expect(ps.getByRole('status')).toHaveText(/ won$/);
+  await expect(ps.frameLocator('iframe[title$="game"]').getByRole('button', { name: /^Column 1: 2 spaces left/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Rematch' }).click();
+  await pb.getByRole('button', { name: 'Accept rematch' }).click();
+  await expect(pb.getByRole('status')).toHaveText('Your turn'); // the other player starts the rematch
+  await ctxB.close(); await ctxS.close();
 });

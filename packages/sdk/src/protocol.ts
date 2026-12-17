@@ -12,18 +12,19 @@ export const MAX_REPLAY_BYTES = 48 * 1024;
 export const GAME_EVENTS = [
   'GAME_LOADING', 'GAME_READY', 'GAME_START', 'GAME_PAUSE', 'GAME_RESUME', 'GAME_SCORE_UPDATE',
   'GAME_LEVEL_COMPLETE', 'GAME_OVER', 'GAME_SAVE', 'GAME_ERROR', 'ACHIEVEMENT_UNLOCKED',
-  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED', 'GAME_REVEAL',
+  'AD_STARTED', 'AD_COMPLETED', 'AD_FAILED', 'GAME_REVEAL', 'GAME_MOVE',
 ] as const;
 export type GameEventType = (typeof GAME_EVENTS)[number];
 
-export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL'] as const;
+export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL', 'HOST_ROOM'] as const;
 export type HostCommandType = (typeof HOST_COMMANDS)[number];
 
 /** Capabilities a game may declare in GAME_READY. The portal shows features only for declared capabilities. */
-export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion', 'server-reveal'] as const;
+export const CAPABILITIES = ['pause', 'mute', 'save', 'score', 'replay', 'levels', 'achievements', 'daily', 'practice', 'hints', 'keyboard', 'touch', 'gamepad', 'reduced-motion', 'server-reveal', 'multiplayer', 'ghost'] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 
-export type PlayMode = 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly';
+/** 'room': a live multiplayer room run by the server (SOC-002). The game sends moves and draws the state it is given. */
+export type PlayMode = 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' | 'room';
 
 export interface PayloadMap {
   GAME_LOADING: { progress: number };
@@ -42,6 +43,8 @@ export interface PayloadMap {
   AD_FAILED: { placement: string; reason?: string };
   /** Hidden-information games (SCR-013): ask the server for a card face ('flip') or all unmatched faces ('peek'). */
   GAME_REVEAL: { requestId: number; variant: string; action: 'flip' | 'peek'; index?: number };
+  /** A move in a live room (SOC-002), e.g. a column. The server decides whether it is legal. */
+  GAME_MOVE: { move: number };
 }
 
 /** Player control preferences (PLY-011), applied by games that support them. */
@@ -49,12 +52,22 @@ export interface ControlSettings { leftHanded?: boolean; sensitivity?: number; k
 
 export interface HostPayloadMap {
   /** reveal: card faces come from the server (seed is 0); variant: set when this mode fixes the variant (daily, events, challenges). */
-  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings };
+  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost };
   HOST_PAUSE: Record<string, never>;
   HOST_RESUME: Record<string, never>;
   HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean; controls?: ControlSettings };
-  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string; reveal?: boolean; variant?: string };
+  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string; reveal?: boolean; variant?: string; ghost?: Ghost };
   HOST_REVEAL: { requestId: number; ok: boolean; faces: { index: number; face: number }[]; error?: string };
+  /** Live room state from the server. seat: 0 or 1 for players, -1 for spectators. winner: seat, -1 for a draw, null while playing. */
+  HOST_ROOM: RoomState;
+}
+
+/** A verified earlier run on the same seed, drawn as a ghost to race against (SOC-011). */
+export interface Ghost { name: string; replay: unknown }
+
+export interface RoomState {
+  seat: number; names: string[]; connected: boolean[]; moves: number[]; turn: number;
+  status: 'waiting' | 'playing' | 'over'; winner: number | null; reason?: string; spectators: number;
 }
 
 export interface GameMessage<T extends GameEventType = GameEventType> {
@@ -70,7 +83,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object
 const isNonNegInt = (v: unknown, max = Number.MAX_SAFE_INTEGER) => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max;
 const isShortString = (v: unknown, max = 200) => typeof v === 'string' && v.length > 0 && v.length <= max;
 const jsonSize = (v: unknown) => { try { return JSON.stringify(v)?.length ?? 0; } catch { return Infinity; } };
-const MODES: PlayMode[] = ['ranked', 'daily', 'practice', 'challenge', 'weekly', 'monthly'];
+const MODES: PlayMode[] = ['ranked', 'daily', 'practice', 'challenge', 'weekly', 'monthly', 'room'];
 
 function validatePayload(type: GameEventType, p: unknown): string | null {
   if (!isObj(p)) return 'payload must be an object';
@@ -96,6 +109,7 @@ function validatePayload(type: GameEventType, p: unknown): string | null {
       if (!isNonNegInt(p.requestId, 1e9) || !isShortString(p.variant, 32)) return 'invalid reveal request';
       if (p.action === 'flip') return isNonNegInt(p.index, 1000) ? null : 'invalid card index';
       return p.action === 'peek' ? null : 'invalid reveal action';
+    case 'GAME_MOVE': return isNonNegInt(p.move, 1000) ? null : 'invalid move';
   }
 }
 
@@ -118,10 +132,20 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
   const p = raw.payload;
   if (raw.type === 'HOST_INIT' || raw.type === 'HOST_RESTART') {
     if (!isShortString(p.sessionNonce, 128) || !MODES.includes(p.mode as PlayMode) || !Number.isInteger(p.seed)) return { ok: false, error: 'invalid init' };
+    if (p.ghost !== undefined && (!isObj(p.ghost) || !isShortString(p.ghost.name, 40) || jsonSize(p.ghost.replay) > MAX_REPLAY_BYTES)) return { ok: false, error: 'invalid ghost' };
   }
   if (raw.type === 'HOST_REVEAL') {
     if (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || !Array.isArray(p.faces) || p.faces.length > 1000
       || !p.faces.every((f) => isObj(f) && isNonNegInt(f.index, 1000) && isNonNegInt(f.face, 1000))) return { ok: false, error: 'invalid reveal' };
+  }
+  if (raw.type === 'HOST_ROOM') {
+    const ok = Number.isInteger(p.seat) && (p.seat as number) >= -1 && (p.seat as number) <= 1
+      && Array.isArray(p.names) && p.names.length <= 2 && p.names.every((n) => typeof n === 'string' && n.length <= 40)
+      && Array.isArray(p.connected) && p.connected.every((c) => typeof c === 'boolean')
+      && Array.isArray(p.moves) && p.moves.length <= 500 && p.moves.every((m) => isNonNegInt(m, 1000))
+      && (p.turn === 0 || p.turn === 1) && ['waiting', 'playing', 'over'].includes(p.status as string)
+      && (p.winner === null || p.winner === -1 || p.winner === 0 || p.winner === 1) && isNonNegInt(p.spectators, 1e6);
+    if (!ok) return { ok: false, error: 'invalid room state' };
   }
   return { ok: true, value: raw as unknown as HostMessage };
 }

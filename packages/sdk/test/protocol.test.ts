@@ -87,3 +87,28 @@ describe('server reveal messages (SCR-013)', () => {
     expect(host({ requestId: 1, ok: 'yes', faces: [] }).ok).toBe(false);
   });
 });
+
+describe('live room messages (SOC-002)', () => {
+  it('validates GAME_MOVE and HOST_ROOM', () => {
+    expect(validateGameMessage(msg('GAME_MOVE', { move: 3 })).ok).toBe(true);
+    expect(validateGameMessage(msg('GAME_MOVE', { move: -1 })).ok).toBe(false);
+    expect(validateGameMessage(msg('GAME_MOVE', { move: 2.5 })).ok).toBe(false);
+    const host = (payload: unknown) => validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_ROOM', payload });
+    const ok = { seat: 0, names: ['A', 'B'], connected: [true, false], moves: [3, 3, 4], turn: 1, status: 'playing', winner: null, spectators: 0 };
+    expect(host(ok).ok).toBe(true);
+    expect(host({ ...ok, seat: -1, status: 'over', winner: -1 }).ok).toBe(true);
+    expect(host({ ...ok, seat: 2 }).ok).toBe(false);
+    expect(host({ ...ok, names: ['<script>'.repeat(10)] }).ok).toBe(false);
+    expect(host({ ...ok, status: 'won' }).ok).toBe(false);
+    expect(host({ ...ok, moves: [1, 'x'] }).ok).toBe(false);
+  });
+});
+
+describe('ghost replays (SOC-011)', () => {
+  it('accepts a small named ghost in HOST_INIT and rejects bad ones', () => {
+    const init = (ghost: unknown) => validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_INIT', payload: { sessionNonce: 'n', mode: 'challenge', seed: 1, muted: false, reducedMotion: false, locale: 'en', ghost } });
+    expect(init({ name: 'Ada', replay: { turns: [[3, 'U']], ticks: 10 } }).ok).toBe(true);
+    expect(init({ name: '', replay: {} }).ok).toBe(false);
+    expect(init({ name: 'Ada', replay: { big: 'x'.repeat(60_000) } }).ok).toBe(false);
+  });
+});

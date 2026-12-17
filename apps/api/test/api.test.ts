@@ -1007,8 +1007,8 @@ describe('phase 3 discovery', () => {
     const teen = await request(app).get('/api/v1/games?ageMax=12&limit=50').expect(200);
     expect(teen.body.total).toBe(8);
     await pool.query("UPDATE games SET age_rating='all' WHERE slug='prism-breaker'");
-    expect((await request(app).get('/api/v1/games?players=multi').expect(200)).body.total).toBe(0);
-    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(8);
+    expect((await request(app).get('/api/v1/games?players=multi').expect(200)).body.total).toBe(1);
+    expect((await request(app).get('/api/v1/games?players=single').expect(200)).body.total).toBe(7);
     const s = await request(app).get('/api/v1/games?series=brain-gym').expect(200);
     expect(s.body.items.map((g: { slug: string }) => g.slug).sort()).toEqual(['mine-meadow', 'orchard-merge', 'pair-bloom', 'reflex-lab', 'sprint-sums']);
     await request(app).get('/api/v1/games?ageMax=5').expect(400);
@@ -2042,5 +2042,120 @@ describe('friends and safety (SOC-001, SOC-004, SOC-005, SOC-021, SOC-022)', () 
     const inbox = (await as(b.token).get('/me/challenges').expect(200)).body.items;
     expect(inbox[0]).toMatchObject({ code, game: { slug: 'glowworm' }, status: 'open', myBest: null });
     expect(JSON.stringify((await as(b.token).get('/me/notifications')).body)).toContain('challenged you in Glowworm');
+  });
+});
+
+describe('live rooms (SOC-002, SOC-003, SOC-008, SOC-009)', () => {
+  const H = { 'x-h5-client': 'web' };
+  const P = (t: string, p: string, b: object = {}) => request(app).post(`/api/v1${p}`).set(H).set(auth(t)).send(b);
+
+  it('SOC-002: a room by code, server-checked turns and moves, a win, and a rematch where the other player starts', async () => {
+    const a = await guest(app); const b = await guest(app); const c = await guest(app);
+    // DIS-019: the home page lists two-player games in their own section.
+    const homeSecs = (await request(app).get('/api/v1/home').expect(200)).body.sections as { key: string; games: { slug: string }[] }[];
+    expect(homeSecs.find((s) => s.key === 'two-player')?.games.map((g) => g.slug)).toEqual(['stack-four']);
+    await P(a.token, '/rooms', { game: 'glowworm' }).expect(400);
+    const { code } = (await P(a.token, '/rooms', { game: 'stack-four' }).expect(201)).body;
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+    await P(a.token, `/rooms/${code}/move`, { move: 3, n: 0 }).expect(409); // nobody to play yet
+    expect((await P(b.token, `/rooms/${code.toLowerCase()}/join`).expect(200)).body.seat).toBe(1);
+    expect((await P(c.token, `/rooms/${code}/join`).expect(200)).body.seat).toBe(-1); // full: spectator
+    await P(c.token, `/rooms/${code}/move`, { move: 3, n: 0 }).expect(403);
+    await P(b.token, `/rooms/${code}/move`, { move: 3, n: 0 }).expect(409); // not b's turn
+    await P(a.token, `/rooms/${code}/move`, { move: 9, n: 0 }).expect(400);
+    // a plays column 0 four times; b plays column 1.
+    for (let i = 0; i < 3; i++) {
+      await P(a.token, `/rooms/${code}/move`, { move: 0, n: i * 2 }).expect(200);
+      await P(a.token, `/rooms/${code}/move`, { move: 0, n: i * 2 + 1 }).expect(409); // stale/duplicate is refused
+      await P(b.token, `/rooms/${code}/move`, { move: 1, n: i * 2 + 1 }).expect(200);
+    }
+    await P(a.token, `/rooms/${code}/move`, { move: 0, n: 6 }).expect(200);
+    const v = (await request(app).get(`/api/v1/rooms/${code}`).set(auth(c.token)).expect(200)).body;
+    expect(v).toMatchObject({ seat: -1, status: 'over', winner: 0, reason: 'four', moves: [0, 1, 0, 1, 0, 1, 0] });
+    expect((await request(app).get('/api/v1/me/rooms').set(auth(b.token))).body.items[0]).toMatchObject({ code, result: 'lost', game: { slug: 'stack-four' } });
+    expect((await P(a.token, `/rooms/${code}/rematch`).expect(200)).body.started).toBe(false);
+    expect((await P(b.token, `/rooms/${code}/rematch`).expect(200)).body.started).toBe(true);
+    const r2 = (await request(app).get(`/api/v1/rooms/${code}`).set(auth(b.token))).body;
+    expect(r2).toMatchObject({ status: 'playing', moves: [], turn: 1, seat: 1, gamesPlayed: 1 });
+    await P(a.token, `/rooms/${code}/leave`).expect(200);
+    expect((await request(app).get(`/api/v1/rooms/${code}`).set(auth(b.token))).body).toMatchObject({ status: 'over', winner: 1, reason: 'left' });
+  });
+
+  it('SOC-003: quick match pairs players from the same age pool and never pairs blocked players', async () => {
+    const reg = async (tag: string, birthYear: number) => {
+      const id = `${tag}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+      const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear, email: `${id}@example.com`, password: 'a long password 123', username: id }).expect(201);
+      return { id: r.body.user.id as string, token: r.body.token as string };
+    };
+    await pool.query("UPDATE rooms SET status='over' WHERE kind='quick' AND status='waiting'");
+    const kid = await reg('qk', new Date().getUTCFullYear() - 14);
+    const ad1 = await reg('qa', 1990); const ad2 = await reg('qb', 1991); const ad3 = await reg('qc', 1992);
+    const k = (await P(kid.token, '/rooms/quick', { game: 'stack-four' }).expect(201)).body;
+    const a1 = (await P(ad1.token, '/rooms/quick', { game: 'stack-four' }).expect(201)).body;
+    expect(a1.code).not.toBe(k.code); // an adult is not matched with an under-16
+    expect((await P(ad1.token, '/rooms/quick', { game: 'stack-four' })).body.code).toBe(a1.code); // waiting again reuses the room
+    await P(ad2.token, '/blocks', { id: ad1.id }).expect(201);
+    const a2 = (await P(ad2.token, '/rooms/quick', { game: 'stack-four' }).expect(201)).body;
+    expect(a2.code).not.toBe(a1.code); // blocked: not paired
+    const a3 = (await P(ad3.token, '/rooms/quick', { game: 'stack-four' }).expect(200)).body;
+    expect(a3).toEqual({ code: a1.code, matched: true });
+  });
+
+  it('SOC-008/SOC-009: updates stream live to players and spectators; a player who stays can claim a win after the other disconnects', async () => {
+    const a = await guest(app); const b = await guest(app); const s = await guest(app);
+    const { code } = (await P(a.token, '/rooms', { game: 'stack-four' })).body;
+    await P(b.token, `/rooms/${code}/join`).expect(200);
+    const server = app.listen(0);
+    const port = (server.address() as { port: number }).port;
+    const open = (token: string) => {
+      const ctl = new AbortController();
+      const events: { seat: number; moves: number[]; connected: boolean[]; spectators: number }[] = [];
+      const done = fetch(`http://127.0.0.1:${port}/api/v1/rooms/${code}/events`, { headers: { Authorization: `Bearer ${token}` }, signal: ctl.signal }).then(async (res) => {
+        expect(res.headers.get('content-type')).toMatch(/text\/event-stream/);
+        const rd = res.body!.getReader(); let buf = '';
+        for (;;) {
+          const { value, done: end } = await rd.read(); if (end) break;
+          buf += new TextDecoder().decode(value);
+          let i; while ((i = buf.indexOf('\n\n')) >= 0) { const chunk = buf.slice(0, i); buf = buf.slice(i + 2); const d = /^data: (.*)$/m.exec(chunk); if (d) events.push(JSON.parse(d[1]!)); }
+        }
+      }).catch(() => undefined);
+      return { events, close: () => { ctl.abort(); return done; } };
+    };
+    const wait = async (f: () => boolean) => { for (let i = 0; i < 100 && !f(); i++) await new Promise((r) => setTimeout(r, 20)); expect(f()).toBe(true); };
+    try {
+      const ea = open(a.token); const eb = open(b.token);
+      await P(s.token, `/rooms/${code}/join`).expect(200);
+      const es = open(s.token);
+      await wait(() => ea.events.some((e) => e.connected[0] && e.connected[1] && e.spectators === 1));
+      await P(a.token, `/rooms/${code}/move`, { move: 3, n: 0 }).expect(200);
+      await wait(() => eb.events.some((e) => e.moves.length === 1) && es.events.some((e) => e.moves[0] === 3 && e.seat === -1));
+      // a can't claim while b is connected; b drops; after the grace period a can.
+      process.env.ROOM_FORFEIT_MS = '0';
+      await P(a.token, `/rooms/${code}/claim`).expect(409);
+      await eb.close();
+      await wait(() => ea.events.some((e) => e.connected[1] === false));
+      await P(a.token, `/rooms/${code}/claim`).expect(200);
+      await wait(() => es.events.some((e) => (e as unknown as { status: string; reason: string }).reason === 'disconnected'));
+      await ea.close(); await es.close();
+    } finally {
+      delete process.env.ROOM_FORFEIT_MS;
+      server.close();
+    }
+    const ping = await P(a.token, `/rooms/${code}/ping`).expect(200);
+    expect(typeof ping.body.t).toBe('number');
+  });
+});
+
+describe('ghost replays (SOC-011)', () => {
+  it('SOC-011: a challenge on a ghost-capable game hands the challenger\'s verified run to whoever accepts it', async () => {
+    const a = await guest(app); const b = await guest(app);
+    const { start } = await playVerifiedGlowworm(a.token, 'practice');
+    const ch = (await request(app).post('/api/v1/challenges').set('x-h5-client', 'web').set(auth(a.token)).send({ sessionId: start.sessionId }).expect(201)).body;
+    const code = ch.code ?? ch.path.split('/').pop();
+    const s = (await request(app).post('/api/v1/game-sessions').set('x-h5-client', 'web').set(auth(b.token)).send({ gameSlug: 'glowworm', challengeCode: code }).expect(201)).body;
+    expect(s.seed).toBe(start.seed);
+    expect(s.ghost).toMatchObject({ name: expect.any(String), replay: { turns: expect.any(Array), ticks: expect.any(Number) } });
+    const plain = (await request(app).post('/api/v1/game-sessions').set('x-h5-client', 'web').set(auth(b.token)).send({ gameSlug: 'glowworm', mode: 'practice' }).expect(201)).body;
+    expect(plain.ghost).toBeUndefined();
   });
 });

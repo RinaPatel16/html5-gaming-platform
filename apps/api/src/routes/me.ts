@@ -215,6 +215,7 @@ export function meRoutes(db: pg.Pool) {
       consent: await q('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
       analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
       newsletter: await q(`SELECT status, consent_text, created_at, confirmed_at, unsubscribed_at FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)`),
+      roomGames: await q(`SELECT rr.code, g.slug AS game, rr.winner, rr.reason, array_position(rr.players, $1) - 1 AS my_seat, rr.finished_at FROM room_results rr JOIN games g ON g.id=rr.game_id WHERE $1 = ANY(rr.players) ORDER BY rr.finished_at`),
       friends: await q(`SELECT u.username, f.created_at FROM friendships f JOIN users u ON u.id=f.friend_id WHERE f.user_id=$1`),
       blocked: await q(`SELECT u.username, b.created_at FROM blocks b JOIN users u ON u.id=b.blocked_id WHERE b.blocker_id=$1`),
       reportsMade: await q(`SELECT p.reason, p.note, p.status, p.created_at FROM player_reports p WHERE p.reporter_id=$1`),

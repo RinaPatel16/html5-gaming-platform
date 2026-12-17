@@ -3,7 +3,7 @@
  * validated protocol messages to the parent portal and receives host commands.
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
-import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings } from './protocol';
+import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost } from './protocol';
 
 type Handlers = {
   init: (p: HostPayloadMap['HOST_INIT']) => void;
@@ -11,6 +11,7 @@ type Handlers = {
   resume: () => void;
   settings: (p: HostPayloadMap['HOST_SETTINGS']) => void;
   restart: (p: HostPayloadMap['HOST_RESTART']) => void;
+  room: (p: HostPayloadMap['HOST_ROOM']) => void;
 };
 
 type RevealFaces = { index: number; face: number }[];
@@ -33,6 +34,8 @@ export class H5Game {
   /** The variant this mode requires (daily, events and challenges), if any. */
   fixedVariant: string | undefined;
   controls: ControlSettings = {};
+  /** A ghost run to race on this seed, if the host sent one (SOC-011). */
+  ghost: Ghost | undefined;
   private revealSeq = 0;
   private pendingReveals = new Map<number, { resolve: (f: RevealFaces) => void; reject: (e: Error) => void }>();
 
@@ -61,16 +64,17 @@ export class H5Game {
       case 'HOST_INIT': {
         const p = msg.payload as HostPayloadMap['HOST_INIT'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed; this.muted = p.muted; this.reducedMotion = p.reducedMotion;
-        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.applyControls(p.controls ?? {});
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.applyControls(p.controls ?? {});
         this.handlers.init?.(p); break;
       }
       case 'HOST_RESTART': {
         const p = msg.payload as HostPayloadMap['HOST_RESTART'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed;
-        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant;
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost;
         this.failPendingReveals();
         this.handlers.restart?.(p); break;
       }
+      case 'HOST_ROOM': this.handlers.room?.(msg.payload as HostPayloadMap['HOST_ROOM']); break;
       case 'HOST_PAUSE': this.handlers.pause?.(); break;
       case 'HOST_RESUME': this.handlers.resume?.(); break;
       case 'HOST_SETTINGS': {
@@ -107,6 +111,8 @@ export class H5Game {
   save(data: unknown) { this.emit('GAME_SAVE', { data }); }
   error(code: string, message: string, fatal = false) { this.emit('GAME_ERROR', { code, message, fatal }); }
   paused() { this.emit('GAME_PAUSE', {}); }
+  /** Send a move in a live room (SOC-002). The host forwards it to the server, which replies with HOST_ROOM. */
+  move(move: number) { this.emit('GAME_MOVE', { move }); }
   resumed() { this.emit('GAME_RESUME', {}); }
 
   /** Ask the host (and so the server) to reveal a card face, or all unmatched faces for a peek hint. */

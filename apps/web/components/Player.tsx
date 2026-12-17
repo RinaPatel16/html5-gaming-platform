@@ -14,7 +14,7 @@ import { reportLoad, track } from '@/lib/analytics';
 
 type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
 interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean }; featuredBonus?: number; variant?: string; hintPenalty?: number }
-interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string; reveal?: boolean; variant?: string; variants?: string[]; gameVersion?: string | null }
+interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string; reveal?: boolean; variant?: string; variants?: string[]; gameVersion?: string | null; ghost?: { name: string; replay: unknown } }
 
 const LOAD_TIMEOUT_MS = 15_000;
 
@@ -200,7 +200,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     const prefs = readPrefs();
     const reducedMotion = prefs.reducedMotion || prefs.lite || lowMemory || matchMedia('(prefers-reduced-motion: reduce)').matches;
     initSentRef.current = true;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {
@@ -209,7 +209,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     setPhase(loadedRef.current ? 'starting' : 'loading');
     try {
       const s = await startSession(m);
-      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, reveal: !!s.reveal, ...(s.variant ? { variant: s.variant } : {}) }); setPhase('ready'); }
+      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, reveal: !!s.reveal, ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}) }); setPhase('ready'); }
       else if (loadedRef.current) sendInit(s); // the frame finished loading before the session was ready
       // otherwise HOST_INIT is sent from the iframe onLoad handler
     } catch (e) {

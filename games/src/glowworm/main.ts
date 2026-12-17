@@ -15,6 +15,10 @@ let turns: [number, Dir][] = [];
 let queue: Dir[] = [];
 let running = false, paused = false, acc = 0, last = 0, startedAt = 0, pausedMs = 0, pauseStart = 0;
 let reduced = false;
+// Ghost (SOC-011): the challenger's verified run on the same seed, replayed on its own clock.
+let ghost: glowworm.GlowwormState | null = null;
+let ghostTurns = new Map<number, Dir>();
+let ghostTicks = 0, ghostAcc = 0, ghostName = '';
 
 const scoreEl = document.createElement('span');
 scoreEl.className = 'pill';
@@ -25,7 +29,15 @@ sh.hudRight.append(muteBtn, pauseBtn);
 
 function setMuted(m: boolean) { sound.muted = m; muteBtn.textContent = m ? '🔇' : '🔊'; muteBtn.setAttribute('aria-label', m ? 'Unmute sound' : 'Mute sound'); }
 
-function hud() { scoreEl.textContent = `Score ${state.score} · Orbs ${state.orbs}`; }
+function hud() { scoreEl.textContent = `Score ${state.score} · Orbs ${state.orbs}${ghost ? ` · ${ghostName}: ${ghost.score}` : ''}`; }
+
+function setupGhost() {
+  const g = sdk.ghost?.replay as glowworm.GlowwormReplay | undefined;
+  if (!g || !Array.isArray(g.turns) || !Number.isInteger(g.ticks)) { ghost = null; return; }
+  ghost = glowworm.createGlowworm(sdk.seed);
+  ghostTurns = new Map(g.turns.filter((t) => Number.isInteger(t[0]) && glowworm.isDir(t[1])).map((t) => [t[0], t[1]]));
+  ghostTicks = Math.min(g.ticks, glowworm.GLOWWORM_MAX_TICKS); ghostAcc = 0; ghostName = (sdk.ghost?.name ?? 'Ghost').slice(0, 20);
+}
 
 function intro() {
   overlay.show(`${modeTag(sdk.mode)}<h1>Glowworm</h1>${progress.summaryHtml()}<p>Eat light orbs to grow. Don't hit the walls or your own tail. Every fifth orb makes a bonus spark appear for a short time.</p><p><small>Arrow keys / WASD or swipe. P or Space pauses.</small></p>`,
@@ -35,6 +47,8 @@ function intro() {
 function begin() {
   state = glowworm.createGlowworm(sdk.seed);
   turns = []; queue = []; acc = 0; pausedMs = 0; paused = false;
+  setupGhost();
+  if (ghost) sh.announce(`Racing ${ghostName}'s ghost.`);
   running = true;
   overlay.hide();
   sh.canvas.focus();
@@ -81,8 +95,14 @@ function enqueue(d: Dir) {
 
 function loop(now: number) {
   if (!running || paused) return;
-  acc += now - last;
+  const dt = now - last;
+  acc += dt;
   last = now;
+  if (ghost) {
+    ghostAcc += dt;
+    let gi = glowworm.glowwormTickMs(ghost.orbs);
+    while (ghost.alive && ghost.tick < ghostTicks && ghostAcc >= gi) { ghostAcc -= gi; const before = ghost.score; glowworm.stepGlowworm(ghost, ghostTurns.get(ghost.tick)); if (ghost.score !== before) hud(); gi = glowworm.glowwormTickMs(ghost.orbs); }
+  }
   let interval = glowworm.glowwormTickMs(state.orbs);
   while (acc >= interval && state.alive) {
     acc -= interval;
@@ -116,6 +136,12 @@ function draw(now: number) {
     const alpha = Math.min(1, state.bonus.ttl / 10);
     ctx.globalAlpha = alpha;
     star(state.bonus.p.x, state.bonus.p.y, '#7cf3ff');
+    ctx.globalAlpha = 1;
+  }
+  // Ghost: a faint outline of the challenger's worm, drawn under the player's
+  if (ghost && ghost.alive && ghost.tick < ghostTicks) {
+    ctx.globalAlpha = 0.35; ctx.shadowBlur = 0; ctx.fillStyle = '#c9b8ff';
+    ghost.body.forEach((p) => roundRect(p.x * CELL + 5, p.y * CELL + 5, CELL - 10, CELL - 10, 6));
     ctx.globalAlpha = 1;
   }
   // Body: gradient from bright head to dim tail
@@ -155,7 +181,7 @@ window.addEventListener('keydown', (e) => {
 onSwipe(sh.canvas, enqueue);
 onHidden(() => togglePause(true));
 
-sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); draw(0); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); reduced = p.reducedMotion; setMuted(p.muted); sdk.ready(['save', 'pause', 'mute', 'score', 'replay', 'daily', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'ghost']); draw(0); intro(); })
   .on('restart', () => { running = false; intro(); })
   .on('pause', () => togglePause(true))
   .on('resume', () => togglePause(false))

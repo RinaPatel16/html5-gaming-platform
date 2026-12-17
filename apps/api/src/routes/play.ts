@@ -182,8 +182,15 @@ export function playRoutes(db: pg.Pool) {
       if ((e as { code?: string }).code === '23505') throw conflict('Daily attempt already started');
       throw e;
     });
+    // Ghost replay (SOC-011): on a challenge, games that can draw a ghost get the challenger's verified run to race.
+    let ghost: { name: string; replay: unknown } | undefined;
+    if (challengeCode && caps.includes('ghost')) {
+      const gr = (await db.query(`SELECT s.replay, u.display_name, u.username FROM challenges c JOIN game_sessions s ON s.id=c.source_session_id JOIN users u ON u.id=s.user_id
+        WHERE c.code=$1 AND s.integrity='verified' AND s.replay IS NOT NULL`, [challengeCode])).rows[0];
+      if (gr) ghost = { name: (gr.display_name ?? gr.username ?? 'Challenger').slice(0, 40), replay: gr.replay };
+    }
     // Server-reveal games never learn the seed: the layout is revealed card by card (SCR-013).
-    res.status(201).json({ sessionId: ins, nonce: ins, seed: revealMode ? 0 : seed, reveal: revealMode, variant: fixedVariant ?? undefined, variants: game.variants, gameVersion: version, mode, dailyDate, challengeCode, note });
+    res.status(201).json({ sessionId: ins, nonce: ins, seed: revealMode ? 0 : seed, reveal: revealMode, variant: fixedVariant ?? undefined, variants: game.variants, gameVersion: version, mode, dailyDate, challengeCode, note, ghost });
   });
 
   /** Reveal a card face (or all unmatched faces for a Peek hint) for a server-reveal session (SCR-013). */

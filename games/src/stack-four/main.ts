@@ -5,6 +5,7 @@
 import { stackfour } from '@h5/games-core';
 import { iconButton, modeTag, Overlay, Sound, Progress } from '../shared/shell';
 import { H5Game } from '@h5/sdk/client';
+import type { RoomState } from '@h5/sdk/protocol';
 
 type Level = stackfour.Level;
 const { COLS, ROWS } = stackfour;
@@ -40,10 +41,12 @@ const overlay = new Overlay(app);
 let st = stackfour.createStack(1, 'hard');
 let cols: number[] = [];
 let running = false, thinking = false, startedAt = 0, sel = 3;
+/** Live room (SOC-002): the server referees; we only draw its state and send moves. */
+let room: RoomState | null = null;
 const columns = Array.from({ length: COLS }, (_, c) => {
   const b = document.createElement('button');
   for (let r = 0; r < ROWS; r++) b.appendChild(document.createElement('i'));
-  b.addEventListener('click', () => { sel = c; play(c); });
+  b.addEventListener('click', () => { sel = c; if (room) roomMove(c); else play(c); });
   b.addEventListener('focus', () => { sel = c; highlight(); });
   board.appendChild(b);
   return b;
@@ -64,11 +67,13 @@ function render() {
     b.setAttribute('aria-label', `Column ${c + 1}: ${filled === ROWS ? 'full' : `${ROWS - filled} spaces left`}`);
     b.disabled = filled === ROWS || !running;
   });
+  if (room) { info.textContent = roomInfo(); return; }
   info.textContent = `${st.level === 'hard' ? 'Hard' : 'Easy'} · ${thinking ? 'Computer thinking…' : running ? 'Your turn' : ''}`;
 }
 
 function intro() {
   running = false;
+  if (sdk.mode === 'room') { overlay.show('<h1>Stack Four</h1><p>Connecting to the room…</p>', []); return; }
   overlay.show(`${modeTag(sdk.mode)}<h1>Stack Four</h1>${progress.summaryHtml()}<p>Drop your gold discs and line up four in a row, column or diagonal before the computer does. Quicker wins score more.</p>`,
     ([['hard', 'Hard computer'], ['easy', 'Easy computer']] as [Level, string][])
       .filter(([l]) => !sdk.fixedVariant || l === sdk.fixedVariant)
@@ -122,12 +127,50 @@ function finish() {
     sdk.embedded ? [] : [{ label: 'Play again', onClick: () => { sdk.seed = (Math.random() * 2 ** 32) >>> 0; intro(); } }]), 900);
 }
 
+// ---- Live rooms (SOC-002). Seat 0 always plays gold when watching; when playing, your discs are gold. ----
+function roomInfo(): string {
+  if (!room) return '';
+  const opp = room.seat === -1 ? '' : room.names[1 - room.seat] ?? 'opponent';
+  if (room.status === 'waiting') return 'Waiting for an opponent…';
+  if (room.status === 'over') return room.winner === -1 ? 'Draw' : room.seat === -1 ? `${room.names[room.winner!]} wins` : room.winner === room.seat ? 'You win!' : `${opp} wins`;
+  if (room.seat === -1) return `Watching · ${room.names[room.turn]}'s turn`;
+  return room.turn === room.seat ? 'Your turn' : `${opp}'s turn`;
+}
+function applyRoom(p: RoomState) {
+  const prev = room;
+  room = p;
+  overlay.hide();
+  const first = (p.turn + p.moves.length) % 2; // replay order: moves alternate starting with the first seat
+  const me = p.seat === -1 ? 0 : p.seat;
+  st = stackfour.createStack(0, 'easy');
+  for (const m of p.moves) stackfour.drop(st, m);
+  // stackfour numbers discs 1 and 2 by turn order; recolour so "my" discs (or seat 0's, when watching) are gold.
+  if (first !== me) st.board = st.board.map((v) => (v === 1 ? 2 : v === 2 ? 1 : v)) as typeof st.board;
+  running = p.status === 'playing' && p.seat !== -1 && p.turn === p.seat;
+  if (prev && p.moves.length > prev.moves.length) {
+    const last = p.moves[p.moves.length - 1]!;
+    const who = (first + p.moves.length - 1) % 2;
+    live.textContent = `${who === p.seat ? 'You' : p.names[who]} dropped in column ${last + 1}.`;
+    sound.beep(who === p.seat ? 440 : 300, 50, who === p.seat ? 'sine' : 'triangle');
+  }
+  if (p.status === 'over' && prev?.status !== 'over') live.textContent = roomInfo();
+  render();
+  if (running) columns[sel]?.focus();
+}
+function roomMove(c: number) {
+  if (!room || !running) return;
+  if (stackfour.dropRow(st.board, c) < 0) { sound.beep(180, 60, 'square', 0.03); return; }
+  running = false; render(); // wait for the server to confirm
+  sdk.move(c);
+}
+
 window.addEventListener('keydown', (e) => {
   if (!running) return;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); sel = (sel + (e.key === 'ArrowLeft' ? COLS - 1 : 1)) % COLS; columns[sel]!.focus(); highlight(); }
-  else if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); play(sel); }
+  else if ((e.key === 'Enter' || e.key === ' ') && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); if (room) roomMove(sel); else play(sel); }
 });
 
-sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'replay', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements']); intro(); })
+sdk.on('init', (p) => { progress.load(p.save); setMuted(p.muted); sdk.ready(['save', 'mute', 'score', 'replay', 'practice', 'keyboard', 'touch', 'reduced-motion', 'achievements', 'multiplayer']); intro(); })
+  .on('room', (p) => applyRoom(p))
   .on('restart', () => intro())
   .on('settings', (p) => { if (p.muted !== undefined) setMuted(p.muted); });
