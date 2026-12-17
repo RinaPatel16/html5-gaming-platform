@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { RateGame } from '@/components/RateGame';
+import { Reviews } from '@/components/Reviews';
 import { Fragment } from 'react';
 import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
@@ -94,6 +95,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <div><ResetGameProgress slug={g.slug} title={g.title} /></div>
           {g.capabilities.includes('save') && <SaveSlots slug={g.slug} title={g.title} />}
           <div><SaveOffline slug={g.slug} title={g.title} /></div>
+          <Reviews slug={g.slug} />
         </div>
         <aside className="stack">
           <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} variants={g.variants ?? ['standard']} defaultVariant={g.defaultVariant ?? 'standard'} />

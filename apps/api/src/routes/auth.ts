@@ -82,7 +82,7 @@ export function authRoutes(db: pg.Pool) {
         }
         // Under-16s are private on public boards by default (they can change it).
         // Under-16s are also hidden from presence and reachable only by a friend code they choose to share (SOC-021).
-        await tx.query("UPDATE users SET age_band=$2, show_on_leaderboards=$3, presence=CASE WHEN $2='13-15' THEN 'nobody' ELSE presence END, friend_requests=CASE WHEN $2='13-15' THEN 'code-only' ELSE friend_requests END WHERE id=$1", [id, band, band !== '13-15']);
+        await tx.query("UPDATE users SET age_band=$2, show_on_leaderboards=$3, presence=CASE WHEN $2='13-15' THEN 'nobody' ELSE presence END, friend_requests=CASE WHEN $2='13-15' THEN 'code-only' ELSE friend_requests END, share_activity=($2 <> '13-15') WHERE id=$1", [id, band, band !== '13-15']);
         await recordReferral(tx, id, body.ref); // GAM-010: invites only count for new accounts
         const s = await createSession(tx, id, 'player', req.header('user-agent'));
         return { id, s };

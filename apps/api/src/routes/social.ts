@@ -50,7 +50,7 @@ export function socialRoutes(db: pg.Pool) {
   r.get('/me/friends', async (req, res) => {
     const u = requirePlayer(req);
     const code = await friendCodeFor(db, u.id);
-    const me = (await db.query('SELECT presence, friend_requests, age_band FROM users WHERE id=$1', [u.id])).rows[0];
+    const me = (await db.query('SELECT presence, friend_requests, age_band, share_activity FROM users WHERE id=$1', [u.id])).rows[0];
     const friends = await db.query(`SELECT u.id, u.username, u.display_name, u.avatar, u.presence, u.last_seen_at, g.slug, g.title, f.created_at
         FROM friendships f JOIN users u ON u.id=f.friend_id LEFT JOIN games g ON g.id=u.playing_game_id
         WHERE f.user_id=$1 AND u.deleted_at IS NULL ORDER BY u.last_seen_at DESC NULLS LAST`, [u.id]);
@@ -58,7 +58,7 @@ export function socialRoutes(db: pg.Pool) {
     const outgoing = await db.query(`SELECT u.id, u.username, u.display_name, u.avatar, r.created_at FROM friend_requests r JOIN users u ON u.id=r.to_id WHERE r.from_id=$1 AND u.deleted_at IS NULL ORDER BY r.created_at DESC`, [u.id]);
     const now = Date.now();
     res.json({
-      code, settings: { presence: me.presence, requests: me.friend_requests, under16: me.age_band === '13-15' },
+      code, settings: { presence: me.presence, requests: me.friend_requests, shareActivity: me.share_activity, under16: me.age_band === '13-15' },
       friends: friends.rows.map((f) => {
         // Presence is shown only if the friend shares it AND I share mine (no lurking).
         const visible = f.presence === 'friends' && me.presence === 'friends';
@@ -73,10 +73,10 @@ export function socialRoutes(db: pg.Pool) {
 
   r.put('/me/social', async (req, res) => {
     const u = requirePlayer(req);
-    const body = parse(z.object({ presence: z.enum(['friends', 'nobody']), requests: z.enum(['everyone', 'code-only', 'nobody']) }), req.body);
+    const body = parse(z.object({ presence: z.enum(['friends', 'nobody']), requests: z.enum(['everyone', 'code-only', 'nobody']), shareActivity: z.boolean().optional() }), req.body);
     const band = (await db.query('SELECT age_band FROM users WHERE id=$1', [u.id])).rows[0].age_band;
     if (band === '13-15' && body.requests === 'everyone') throw badRequest('Players under 16 can only be added with their friend code');
-    await db.query('UPDATE users SET presence=$2, friend_requests=$3 WHERE id=$1', [u.id, body.presence, body.requests]);
+    await db.query('UPDATE users SET presence=$2, friend_requests=$3, share_activity=COALESCE($4, share_activity) WHERE id=$1', [u.id, body.presence, body.requests, body.shareActivity ?? null]);
     res.json(body);
   });
 

@@ -273,3 +273,20 @@ export const RANKING_RULES: [version: string, description: string, config: { per
   ['v1', 'Each game board gives up to 1000 points: 1000 × (players − your rank + 1) ÷ players, using your best confirmed ranked score without hints in the period. A board needs at least 3 players to count. Your best 5 games are added up.',
     { perGame: 1000, minPlayers: 3, topGames: 5 }, '2026-12-01T00:00:00Z'],
 ];
+
+/** Forum categories (SOC-013). Announcements are staff-only. */
+export const FORUM_CATEGORIES: [slug: string, name: string, description: string, staffOnly: boolean][] = [
+  ['announcements', 'Announcements', 'News from the Joyloop team.', true],
+  ['general', 'General chat', 'Anything about playing on Joyloop.', false],
+  ['game-talk', 'Game talk', 'Strategies, high scores and favourite moments, game by game.', false],
+  ['tips', 'Tips and guides', 'Share how you play better. The best tips show on game pages.', false],
+  ['feedback', 'Feedback and bugs', 'Tell us what to fix or improve.', false],
+];
+
+/** Contributor badges (SOC-015): granted automatically for helping the community. */
+export const CONTRIBUTOR_BADGES: [id: string, name: string, description: string, style: string][] = [
+  ['badge-first-review', 'Critic', 'Wrote a review that other players can read.', '#ffd6a5'],
+  ['badge-helpful-reviewer', 'Helpful reviewer', 'Your reviews were marked helpful 5 times.', '#caffbf'],
+  ['badge-forum-regular', 'Forum regular', 'Wrote 10 forum posts that stayed up.', '#9bf6ff'],
+  ['badge-idea-planned', 'Idea maker', 'One of your ideas made it onto the roadmap.', '#bdb2ff'],
+];

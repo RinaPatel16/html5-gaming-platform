@@ -216,6 +216,12 @@ export function meRoutes(db: pg.Pool) {
       analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
       newsletter: await q(`SELECT status, consent_text, created_at, confirmed_at, unsubscribed_at FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)`),
       items: await q('SELECT item_id, source_ref, granted_at FROM user_items WHERE user_id=$1 ORDER BY granted_at'),
+      forumThreads: await q("SELECT id, category, title, body, status, created_at FROM forum_threads WHERE author_id=$1 AND status <> 'removed' ORDER BY created_at"),
+      forumPosts: await q("SELECT id, thread_id, body, status, created_at FROM forum_posts WHERE author_id=$1 AND status <> 'removed' ORDER BY created_at"),
+      reviews: await q("SELECT g.slug AS game, r.body, r.status, r.helpful, r.created_at FROM game_reviews r JOIN games g ON g.id=r.game_id WHERE r.user_id=$1 AND r.status <> 'removed'"),
+      ideas: await q("SELECT title, body, status, votes, created_at FROM feature_ideas WHERE author_id=$1 AND status <> 'removed'"),
+      pollVotes: await q('SELECT poll_id, option, created_at FROM poll_votes WHERE user_id=$1'),
+      contentReports: await q('SELECT kind, target_id, reason, note, created_at FROM content_reports WHERE reporter_id=$1'),
       seasons: await q('SELECT season_id, points FROM season_points WHERE user_id=$1'),
       seasonClaims: await q('SELECT season_id, kind, ref, claimed_at FROM season_claims WHERE user_id=$1 ORDER BY claimed_at'),
       tournaments: await q('SELECT t.slug, e.seed, e.registered_at FROM tournament_entries e JOIN tournaments t ON t.id=e.tournament_id WHERE e.user_id=$1 ORDER BY e.registered_at'),
@@ -258,7 +264,13 @@ export function meRoutes(db: pg.Pool) {
       await tx.query('DELETE FROM friend_challenges WHERE from_id=$1 OR to_id=$1', [u.id]);
       await tx.query('DELETE FROM player_reports WHERE reporter_id=$1', [u.id]);
       await tx.query('UPDATE users SET friend_code=NULL, playing_game_id=NULL, last_seen_at=NULL, equipped_frame=NULL, equipped_title=NULL WHERE id=$1', [u.id]);
-      for (const t of ['user_items', 'season_points', 'season_claims', 'event_rsvps']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['user_items', 'season_points', 'season_claims', 'event_rsvps', 'poll_votes', 'feature_votes', 'review_votes']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      // Community writing is removed with the account (SOC-013, GD-015, SOC-014).
+      await tx.query("UPDATE forum_threads SET status='removed' WHERE author_id=$1", [u.id]);
+      await tx.query("UPDATE forum_posts SET status='removed' WHERE author_id=$1", [u.id]);
+      await tx.query("UPDATE game_reviews SET status='removed' WHERE user_id=$1", [u.id]);
+      await tx.query("UPDATE feature_ideas SET status='removed' WHERE author_id=$1", [u.id]);
+      await tx.query('DELETE FROM content_reports WHERE reporter_id=$1', [u.id]);
       await tx.query("DELETE FROM tournament_entries e USING tournaments t WHERE t.id=e.tournament_id AND t.status='scheduled' AND e.user_id=$1", [u.id]);
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [u.id]);
       await tx.query('UPDATE users SET email=NULL, username=NULL, display_name=NULL, password_hash=NULL, referral_code=NULL, mfa_secret=NULL, mfa_enabled_at=NULL, country=NULL, age_band=NULL, kind=\'guest\', deleted_at=now() WHERE id=$1', [u.id]);

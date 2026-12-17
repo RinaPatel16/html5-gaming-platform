@@ -14,6 +14,8 @@ const MAIN = [
   ['/leaderboards', '🏆', 'Leaderboards'],
   ['/rankings', '📊', 'Rankings'],
   ['/friends', '🤝', 'Friends'],
+  ['/forums', '💬', 'Forums'],
+  ['/community', '🗳️', 'Polls & ideas'],
   ['/a-z', '🔤', 'A–Z'],
   ['/profile', '⭐', 'My profile'],
 ] as const;

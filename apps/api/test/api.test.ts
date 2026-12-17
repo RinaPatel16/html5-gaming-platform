@@ -2004,7 +2004,7 @@ describe('friends and safety (SOC-001, SOC-004, SOC-005, SOC-021, SOC-022)', () 
     const kid = await reg('kid', new Date().getUTCFullYear() - 14);
     const adult = await reg('adl');
     const ks = (await as(kid.token).get('/me/friends')).body.settings;
-    expect(ks).toEqual({ presence: 'nobody', requests: 'code-only', under16: true });
+    expect(ks).toEqual({ presence: 'nobody', requests: 'code-only', shareActivity: false, under16: true });
     await as(kid.token).put('/me/social', { presence: 'friends', requests: 'everyone' }).expect(400);
     await as(adult.token).post('/friends/requests', { username: kid.username }).expect(404);
     await as(kid.token).post('/friends/requests', { username: adult.username }).expect(404); // and not the other way either
@@ -2381,5 +2381,167 @@ describe('live ops (Phase 4 batch C)', () => {
     expect(rk.me).toMatchObject({ name: a.username, isMe: true });
     await request(app).get('/api/v1/rankings?version=v9').expect(404);
     expect((await request(app).get('/api/v1/rankings?period=season').expect(200)).body.label).toBe('Season 1: Winter Lights');
+  });
+});
+
+describe('community (Phase 4 batch D1)', () => {
+  const H = { 'x-h5-client': 'web' };
+  let adminTok: string;
+  const reg = async (tag: string, birthYear = 1990) => {
+    const id = `${tag}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear, email: `${id}@example.com`, password: 'a long password 123', username: id }).expect(201);
+    return { id: r.body.user.id as string, token: r.body.token as string, username: id };
+  };
+  const as = (t: string) => ({ get: (p: string) => request(app).get(`/api/v1${p}`).set(auth(t)), post: (p: string, b: object = {}) => request(app).post(`/api/v1${p}`).set(H).set(auth(t)).send(b), put: (p: string, b: object) => request(app).put(`/api/v1${p}`).set(H).set(auth(t)).send(b), patch: (p: string, b: object) => request(app).patch(`/api/v1${p}`).set(H).set(auth(t)).send(b), del: (p: string) => request(app).delete(`/api/v1${p}`).set(H).set(auth(t)) });
+  const finished = (userId: string, slug: string) => pool.query(`INSERT INTO game_sessions(user_id,game_id,mode,seed,status,finished_at,score,duration_ms,integrity) SELECT $1, id, 'ranked', 1, 'finished', now(), 5, 60000, 'verified' FROM games WHERE slug=$2`, [userId, slug]);
+  const owns = async (userId: string, item: string) => !!(await pool.query('SELECT 1 FROM user_items WHERE user_id=$1 AND item_id=$2', [userId, item])).rowCount;
+  beforeAll(async () => {
+    adminTok = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+  });
+
+  it('SOC-013: categories, threads, replies, held posts, staff-only announcements, locking, search, blocking, editing and deleting', async () => {
+    const A = as(adminTok);
+    const a = await reg('fo'); const b = await reg('fp'); const kid = await reg('fk', 2012);
+    const g = await guest(app);
+    expect((await request(app).get('/api/v1/forums').expect(200)).body.categories.map((c: { slug: string }) => c.slug)).toEqual(['announcements', 'general', 'game-talk', 'tips', 'feedback']);
+    await as(g.token).post('/forums/general/threads', { title: 'Hello there', body: 'Guest post' }).expect(401);
+    await as(a.token).post('/forums/announcements/threads', { title: 'Big news', body: 'Not staff' }).expect(403);
+    await A.post('/forums/announcements/threads', { title: 'Welcome to the forums', body: 'Be kind.' }).expect(201);
+    const t1 = (await as(a.token).post('/forums/game-talk/threads', { title: 'Glowworm zigzag strategy', body: 'Hug the walls and zigzag through the orbs.', game: 'glowworm' }).expect(201)).body;
+    expect(t1.status).toBe('visible');
+    const held = (await as(a.token).post('/forums/general/threads', { title: 'My channel', body: 'Watch me at www.example.com' }).expect(201)).body;
+    expect(held).toMatchObject({ status: 'pending' });
+    expect(held.note).toContain('link');
+    const kidT = (await as(kid.token).post('/forums/general/threads', { title: 'I love pair bloom', body: 'It is so calm' }).expect(201)).body;
+    expect(kidT.status).toBe('pending');
+    // Held posts: author sees them, others don't.
+    await as(b.token).get(`/threads/${held.id}`).expect(404);
+    expect((await as(a.token).get(`/threads/${held.id}`).expect(200)).body.status).toBe('pending');
+    const listB = (await as(b.token).get('/forums/general').expect(200)).body.threads.map((t: { id: string }) => t.id);
+    expect(listB).not.toContain(held.id);
+    expect((await as(a.token).get('/forums/general').expect(200)).body.threads.map((t: { id: string }) => t.id)).toContain(held.id);
+    expect((await as(b.token).get('/forums/game-talk?game=glowworm').expect(200)).body.threads[0]).toMatchObject({ id: t1.id, game: { slug: 'glowworm' } });
+    // Replies notify the author; search finds threads and posts.
+    const p1 = (await as(b.token).post(`/threads/${t1.id}/posts`, { body: 'Zigzag works, but watch the corners on level three.' }).expect(201)).body;
+    expect((await as(a.token).get(`/threads/${t1.id}`)).body.posts).toHaveLength(1);
+    expect(JSON.stringify((await as(a.token).get('/me/notifications')).body)).toContain('New reply in');
+    expect((await request(app).get('/api/v1/forums/search?q=zigzag').expect(200)).body.results.map((x: { kind: string }) => x.kind).sort()).toEqual(['post', 'thread']);
+    expect((await request(app).get('/api/v1/forums/search?q=channel').expect(200)).body.results).toHaveLength(0); // held stays out of search
+    // Edit and delete own post.
+    await as(a.token).patch(`/posts/${p1.id}`, { body: 'hijack' }).expect(404);
+    expect((await as(b.token).patch(`/posts/${p1.id}`, { body: 'Zigzag works; mind the corners.' }).expect(200)).body.status).toBe('visible');
+    // Blocking hides each other's content.
+    await as(a.token).post('/blocks', { id: b.id }).expect(201);
+    expect((await as(a.token).get(`/threads/${t1.id}`)).body.posts[0]).toMatchObject({ hidden: true, body: '' });
+    await as(b.token).get(`/threads/${t1.id}`).expect(404);
+    await as(b.token).post(`/threads/${t1.id}/posts`, { body: 'Can I still reply?' }).expect(404);
+    await as(a.token).del(`/blocks/${b.id}`).expect(204);
+    await as(b.token).del(`/posts/${p1.id}`).expect(204);
+    expect((await as(a.token).get(`/threads/${t1.id}`)).body.posts).toHaveLength(0);
+    // Locking (staff, audited).
+    await A.post(`/admin/threads/${t1.id}`, { locked: true }).expect(400);
+    await A.post(`/admin/threads/${t1.id}`, { locked: true, reason: 'resolved' }).expect(200);
+    await as(b.token).post(`/threads/${t1.id}/posts`, { body: 'Locked now?' }).expect(409);
+  });
+
+  it('SOC-013/GD-015/ADM-010: reports hide content after three reports (or one child-safety report); the moderation queue approves, hides or removes, audited', async () => {
+    const A = as(adminTok);
+    const a = await reg('ra'); const r1 = await reg('r1'); const r2 = await reg('r2'); const r3 = await reg('r3');
+    const t = (await as(a.token).post('/forums/general/threads', { title: 'Totally normal thread', body: 'Nothing to see here' }).expect(201)).body;
+    await as(a.token).post('/community/report', { kind: 'thread', id: t.id, reason: 'spam' }).expect(400); // own post
+    for (const r of [r1, r2]) await as(r.token).post('/community/report', { kind: 'thread', id: t.id, reason: 'spam' }).expect(201);
+    await as(r1.token).post('/community/report', { kind: 'thread', id: t.id, reason: 'spam' }).expect(201); // repeat ignored
+    expect((await as(r3.token).get(`/threads/${t.id}`).expect(200)).body.status).toBe('visible');
+    await as(r3.token).post('/community/report', { kind: 'thread', id: t.id, reason: 'harassment', note: 'rude' }).expect(201);
+    await as(r3.token).get(`/threads/${t.id}`).expect(404); // hidden pending review
+    const q = (await A.get('/admin/community/queue').expect(200)).body.items.find((x: { id: string }) => x.id === t.id);
+    expect(q.reports).toHaveLength(3);
+    await request(app).get('/api/v1/admin/community/queue').set(auth(a.token)).expect(403);
+    await A.post(`/admin/community/thread/${t.id}/moderate`, { action: 'approve' }).expect(400);
+    await A.post(`/admin/community/thread/${t.id}/moderate`, { action: 'approve', reason: 'reports not upheld' }).expect(200);
+    expect((await as(r3.token).get(`/threads/${t.id}`).expect(200)).body.status).toBe('visible');
+    expect((await pool.query("SELECT count(*)::int AS n FROM content_reports WHERE target_id=$1 AND status='open'", [t.id])).rows[0].n).toBe(0);
+    // One child-safety report hides at once; removal notifies the author.
+    await as(r1.token).post('/community/report', { kind: 'thread', id: t.id, reason: 'child-safety' }).expect(201);
+    await as(r2.token).get(`/threads/${t.id}`).expect(404);
+    await A.post(`/admin/community/thread/${t.id}/moderate`, { action: 'remove', reason: 'asked a child for contact details' }).expect(200);
+    expect(JSON.stringify((await as(a.token).get('/me/notifications')).body)).toContain('A moderator removed something you posted');
+    await as(a.token).get(`/threads/${t.id}`).expect(404);
+    const audit = (await A.get('/admin/audit').expect(200)).body.items.map((x: { action: string }) => x.action);
+    expect(audit).toEqual(expect.arrayContaining(['community.approve', 'community.remove']));
+  });
+
+  it('GD-015/SOC-015: reviews need a finished game, are screened, voted helpful, and earn contributor badges', async () => {
+    const a = await reg('va'); const b = await reg('vb');
+    await as(a.token).put('/games/sprint-sums/review', { body: 'A great quick maths warm-up every morning.' }).expect(403);
+    await finished(a.id, 'sprint-sums');
+    await as(a.token).put('/games/sprint-sums/review', { body: 'Too short' }).expect(400);
+    const rv = (await as(a.token).put('/games/sprint-sums/review', { body: 'A great quick maths warm-up every morning.' }).expect(200)).body;
+    expect(rv).toMatchObject({ status: 'visible', badges: ['badge-first-review'] });
+    const list = (await as(b.token).get('/games/sprint-sums/reviews').expect(200)).body;
+    const mine = list.reviews.find((x: { author: string }) => x.author === a.username);
+    expect(mine).toMatchObject({ helpful: 0, mine: false, voted: false });
+    expect(list.canReview).toBe(false);
+    await as(a.token).post(`/reviews/${mine.id}/helpful`, { helpful: true }).expect(400);
+    expect((await as(b.token).post(`/reviews/${mine.id}/helpful`, { helpful: true }).expect(200)).body.helpful).toBe(1);
+    expect((await as(b.token).post(`/reviews/${mine.id}/helpful`, { helpful: true }).expect(200)).body.helpful).toBe(1); // once
+    for (let i = 0; i < 4; i++) { const v = await reg(`vv${i}`); await as(v.token).post(`/reviews/${mine.id}/helpful`, { helpful: true }).expect(200); }
+    expect(await owns(a.id, 'badge-helpful-reviewer')).toBe(true);
+    // A review with contact details is held; editing replaces it.
+    await finished(b.id, 'sprint-sums');
+    expect((await as(b.token).put('/games/sprint-sums/review', { body: 'Email me at someone@example.com for tips on this game' }).expect(200)).body.status).toBe('pending');
+    expect((await as(a.token).get('/games/sprint-sums/reviews')).body.reviews.some((x: { author: string }) => x.author === b.username)).toBe(false);
+    expect((await as(b.token).get('/games/sprint-sums/reviews')).body.reviews[0]).toMatchObject({ mine: true, status: 'pending' });
+    // Forum regular badge after 10 posts that stayed up.
+    const th = (await as(b.token).post('/forums/general/threads', { title: 'Counting thread', body: 'Post a number' }).expect(201)).body;
+    for (let i = 1; i <= 9; i++) await as(b.token).post(`/threads/${th.id}/posts`, { body: `Number ${i}` }).expect(201);
+    expect(await owns(b.id, 'badge-forum-regular')).toBe(true);
+    expect((await as(b.token).get('/me/cosmetics')).body.items.find((i: { id: string }) => i.id === 'badge-forum-regular').owned).toBe(true);
+  });
+
+  it('SOC-014: polls show results after voting; feature ideas are checked by staff, voted once each, and planned ideas earn a badge', async () => {
+    const A = as(adminTok);
+    const a = await reg('pa'); const b = await reg('pb');
+    const g = await guest(app);
+    await A.post('/admin/polls', { question: 'Which game next?', options: ['Word puzzle'], closesAt: new Date(Date.now() + 86400_000).toISOString(), reason: 'qa' }).expect(400);
+    const { id } = (await A.post('/admin/polls', { question: 'Which game next?', options: ['Word puzzle', 'Endless runner', 'Chess'], closesAt: new Date(Date.now() + 86400_000).toISOString(), reason: 'roadmap' }).expect(201)).body;
+    await as(g.token).post(`/polls/${id}/vote`, { option: 0 }).expect(401);
+    await as(a.token).post(`/polls/${id}/vote`, { option: 5 }).expect(400);
+    await as(a.token).post(`/polls/${id}/vote`, { option: 1 }).expect(201);
+    await as(a.token).post(`/polls/${id}/vote`, { option: 2 }).expect(409);
+    const pa = (await as(a.token).get('/polls')).body.polls.find((p: { id: string }) => p.id === id);
+    expect(pa).toMatchObject({ myVote: 1, total: 1, results: [0, 1, 0], open: true });
+    const pb = (await as(b.token).get('/polls')).body.polls.find((p: { id: string }) => p.id === id);
+    expect(pb).toMatchObject({ myVote: null, total: null, results: null });
+    // Feature ideas.
+    const idea = (await as(a.token).post('/ideas', { title: 'Dark mode for game pages', body: 'Easier on the eyes at night.' }).expect(201)).body;
+    expect(idea.status).toBe('pending');
+    expect((await as(b.token).get('/ideas')).body.ideas.some((i: { id: string }) => i.id === idea.id)).toBe(false);
+    expect((await as(a.token).get('/ideas')).body.ideas.find((i: { id: string }) => i.id === idea.id)).toMatchObject({ status: 'pending', mine: true });
+    await as(b.token).post(`/ideas/${idea.id}/vote`, { vote: true }).expect(409);
+    await A.post(`/admin/community/idea/${idea.id}/moderate`, { action: 'approve', reason: 'fine' }).expect(200);
+    expect((await as(b.token).post(`/ideas/${idea.id}/vote`, { vote: true }).expect(200)).body.votes).toBe(1);
+    expect((await as(b.token).post(`/ideas/${idea.id}/vote`, { vote: true }).expect(200)).body.votes).toBe(1);
+    expect((await as(b.token).get('/ideas?sort=top')).body.ideas.find((i: { id: string }) => i.id === idea.id)).toMatchObject({ votes: 1, voted: true, status: 'open' });
+    await A.post(`/admin/ideas/${idea.id}`, { status: 'planned', staffNote: 'Coming next month.', reason: 'roadmap' }).expect(200);
+    expect(await owns(a.id, 'badge-idea-planned')).toBe(true);
+    expect(JSON.stringify((await as(a.token).get('/me/notifications')).body)).toContain('is now planned');
+  });
+
+  it('SOC-012: friends see each other\'s activity unless sharing is off; under-16s start with it off', async () => {
+    const a = await reg('aa'); const b = await reg('ab'); const kid = await reg('ak', 2012);
+    await pool.query('INSERT INTO friendships(user_id,friend_id) VALUES ($1,$2),($2,$1),($1,$3),($3,$1)', [a.id, b.id, kid.id]);
+    await playVerifiedGlowworm(b.token);
+    await as(b.token).post('/forums/general/threads', { title: 'Who else plays daily?', body: 'Every morning here.' }).expect(201);
+    await playVerifiedGlowworm(kid.token);
+    const feed = (await as(a.token).get('/me/feed').expect(200)).body;
+    const texts = feed.items.map((i: { text: string }) => i.text);
+    expect(texts).toEqual(expect.arrayContaining([expect.stringMatching(new RegExp(`^${b.username} unlocked `)), `${b.username} started a discussion: Who else plays daily?`]));
+    expect(texts.some((t: string) => t.startsWith(kid.username))).toBe(false);
+    expect((await as(kid.token).get('/me/friends')).body.settings.shareActivity).toBe(false);
+    await as(b.token).put('/me/social', { presence: 'friends', requests: 'everyone', shareActivity: false }).expect(200);
+    expect((await as(a.token).get('/me/feed')).body.items).toHaveLength(0);
+    const g = await guest(app);
+    await as(g.token).get('/me/feed').expect(401);
   });
 });

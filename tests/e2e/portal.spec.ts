@@ -129,7 +129,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1059,5 +1059,60 @@ test('live ops: season points, events calendar, community goal, tournament regis
   await expect(page.getByText('Choose a country, or set yours on your profile')).toBeVisible();
   await page.goto('/rankings');
   await expect(page.getByRole('heading', { name: /How points work \(rules v1\)/ })).toBeVisible();
+  await api.dispose();
+});
+
+test('community: forum thread and reply, a review after playing, a poll vote and a feature idea', async ({ page, browser, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await (await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } })).json();
+  const tag = Date.now().toString(36);
+  expect((await api.post('/api/v1/admin/polls', { headers: { Authorization: `Bearer ${admin.token}` }, data: { question: `Favourite puzzle ${tag}?`, options: ['Mine Meadow', 'Pair Bloom'], closesAt: new Date(Date.now() + 86400_000).toISOString(), reason: 'e2e' } })).status()).toBe(201);
+
+  await registerIn(page, 'fa');
+  await page.goto('/forums');
+  await page.getByRole('link', { name: 'General chat' }).click();
+  await page.getByLabel('Title').fill(`Morning routine ${tag}`);
+  await page.getByLabel('Message').fill('Daily challenges with coffee, every day.');
+  await page.getByRole('button', { name: 'Post thread' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Morning routine ${tag}`);
+  const threadUrl = page.url();
+
+  const ctx = await browser.newContext(); const pb = await ctx.newPage();
+  await registerIn(pb, 'fb');
+  await pb.goto(threadUrl);
+  await pb.getByLabel('Your reply').fill('Same here, Sprint Sums first.');
+  await pb.getByRole('button', { name: 'Post reply' }).click();
+  await expect(pb.getByText('Same here, Sprint Sums first.')).toBeVisible();
+  await pb.getByRole('button', { name: 'Report' }).first().click();
+  await expect(pb.getByLabel('Why?')).toBeVisible();
+  await pb.getByRole('button', { name: 'Cancel' }).click();
+  await ctx.close();
+  await page.reload();
+  await expect(page.getByText('Same here, Sprint Sums first.')).toBeVisible();
+  await page.goto('/forums');
+  await page.getByLabel('Search the forums').fill('coffee');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page.getByRole('link', { name: `Morning routine ${tag}` })).toBeVisible();
+
+  // Review after finishing a game (GD-015).
+  const frame = await startGame(page, 'glowworm');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  await page.reload();
+  await page.getByLabel('Write a review').fill('Simple to learn and the daily pattern keeps me coming back.');
+  await page.getByRole('button', { name: 'Post review' }).click();
+  await expect(page.locator('#reviews').getByText('Simple to learn and the daily pattern keeps me coming back.')).toBeVisible();
+
+  // Polls and ideas (SOC-014).
+  await page.goto('/community');
+  const poll = page.locator('fieldset', { hasText: `Favourite puzzle ${tag}?` });
+  await poll.getByRole('button', { name: 'Pair Bloom' }).click();
+  await expect(poll.getByText('Pair Bloom (your vote)')).toBeVisible();
+  await expect(poll.getByText('100%')).toBeVisible();
+  await page.getByLabel('Your idea').fill(`Colour-blind palettes ${tag}`);
+  await page.getByRole('button', { name: 'Suggest' }).click();
+  await expect(page.getByText('The team checks new ideas before they are listed for voting.')).toBeVisible();
+  await expect(page.locator('li', { hasText: `Colour-blind palettes ${tag}` }).getByText('Waiting for the team')).toBeVisible();
   await api.dispose();
 });

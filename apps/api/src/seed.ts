@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, COSMETICS, FEATURE_FLAGS, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES } from './catalogue';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES } from './catalogue';
 import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
@@ -91,6 +91,13 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
     for (const [id, kind, name, description, source, unlockLevel, style] of COSMETICS) {
       await tx.query(`INSERT INTO cosmetic_items(id,kind,name,description,source,unlock_level,style) VALUES ($1,$2,$3,$4,$5,$6,$7)
         ON CONFLICT (id) DO UPDATE SET name=$3, description=$4, unlock_level=$6, style=$7`, [id, kind, name, description, source, unlockLevel, style]);
+    }
+    for (const [id, name, description, style] of CONTRIBUTOR_BADGES) {
+      await tx.query(`INSERT INTO cosmetic_items(id,kind,name,description,source,style) VALUES ($1,'badge',$2,$3,'contributor',$4)
+        ON CONFLICT (id) DO UPDATE SET name=$2, description=$3, style=$4`, [id, name, description, style]);
+    }
+    for (const [i, [slug, name, description, staffOnly]] of FORUM_CATEGORIES.entries()) {
+      await tx.query('INSERT INTO forum_categories(slug,name,description,sort,staff_only) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO UPDATE SET name=$2, description=$3, sort=$4, staff_only=$5', [slug, name, description, i * 10, staffOnly]);
     }
     // Seasons are seeded once; after that admins own them.
     for (const s of SEASONS) {

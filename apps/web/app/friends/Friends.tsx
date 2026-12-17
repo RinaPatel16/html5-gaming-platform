@@ -6,7 +6,7 @@ import type { User } from '@/lib/types';
 
 interface Person { id: string; username: string; name: string; avatar?: string; at?: string }
 interface Friend extends Person { since: string; presence: { online: boolean; lastSeen: string | null; playing: { slug: string; title: string } | null } | null }
-interface Data { code: string; settings: { presence: 'friends' | 'nobody'; requests: 'everyone' | 'code-only' | 'nobody'; under16: boolean }; friends: Friend[]; incoming: Person[]; outgoing: Person[] }
+interface Data { code: string; settings: { presence: 'friends' | 'nobody'; requests: 'everyone' | 'code-only' | 'nobody'; shareActivity: boolean; under16: boolean }; friends: Friend[]; incoming: Person[]; outgoing: Person[] }
 interface Challenge { code: string; from: string; game: { slug: string; title: string }; target: number; myBest: number | null; status: string; at: string }
 
 const STATUS: Record<string, string> = { open: 'Not played yet', tried: 'Not beaten yet', beaten: 'Beaten ✓', expired: 'Ended' };
@@ -108,6 +108,7 @@ export function Friends() {
         )}
       </section>
 
+      <ActivityFeed />
       <Privacy settings={d.settings} onSaved={() => void load()} />
       <ReportPlayer />
       {blocks.length > 0 && (
@@ -123,11 +124,12 @@ export function Friends() {
 function Privacy({ settings, onSaved }: { settings: Data['settings']; onSaved: () => void }) {
   const [s, setS] = useState(settings);
   const [saved, setSaved] = useState(false);
-  async function save(next: typeof s) { setS(next); setSaved(false); await api('/me/social', { method: 'PUT', body: { presence: next.presence, requests: next.requests } }); setSaved(true); onSaved(); }
+  async function save(next: typeof s) { setS(next); setSaved(false); await api('/me/social', { method: 'PUT', body: { presence: next.presence, requests: next.requests, shareActivity: next.shareActivity } }); setSaved(true); onSaved(); }
   return (
     <section className="card stack" aria-labelledby="pv-h">
       <h2 id="pv-h">Friends privacy</h2>
       <label><input type="checkbox" checked={s.presence === 'friends'} onChange={(e) => void save({ ...s, presence: e.target.checked ? 'friends' : 'nobody' })} /> Let friends see when I&apos;m online and what I&apos;m playing (you then see theirs too)</label>
+      <label><input type="checkbox" checked={s.shareActivity} onChange={(e) => void save({ ...s, shareActivity: e.target.checked })} /> Show my achievements, reviews and wins in my friends&apos; activity feed</label>
       <label htmlFor="pv-req">Who can send me friend requests</label>
       <select id="pv-req" value={s.requests} onChange={(e) => void save({ ...s, requests: e.target.value as typeof s.requests })}>
         {!settings.under16 && <option value="everyone">Anyone with my username or code</option>}
@@ -169,6 +171,21 @@ function ReportPlayer() {
         <p className="small muted">They are not told who reported them. A person reviews every report.</p>
         {msg && <p className={msg.ok ? 'notice' : 'error-text'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
       </form>
+    </section>
+  );
+}
+
+interface FeedItem { kind: string; at: string; text: string; link: string }
+/** Friends' activity (SOC-012): only friends who share it; never free text from strangers. */
+function ActivityFeed() {
+  const [items, setItems] = useState<FeedItem[] | null>(null);
+  useEffect(() => { api<{ items: FeedItem[] }>('/me/feed').then((r) => setItems(r.items)).catch(() => setItems([])); }, []);
+  return (
+    <section className="card" aria-labelledby="feed-h">
+      <h2 id="feed-h">Friends&apos; activity</h2>
+      {!items ? <div className="skeleton" style={{ height: 60 }} /> : items.length === 0 ? <p className="muted small">Nothing new from your friends in the last two weeks.</p> : (
+        <ul className="list">{items.map((i, n) => <li key={n} className="small" style={{ padding: '4px 0' }}><Link href={i.link}>{i.text}</Link> <span className="muted">· {new Date(i.at).toLocaleDateString()}</span></li>)}</ul>
+      )}
     </section>
   );
 }
