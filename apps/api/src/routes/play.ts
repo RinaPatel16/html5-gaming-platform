@@ -175,6 +175,7 @@ export function playRoutes(db: pg.Pool) {
       const s = await tx.query<{ id: string }>(`INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,challenge_code,variant,fixed_variant,game_version,reveal_log)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
         [user.id, game.id, mode, seed, dailyDate, challengeCode, fixedVariant ?? game.default_variant, !!fixedVariant, version, revealMode ? { flips: [], peeks: 0 } : null]);
+      await tx.query('UPDATE users SET last_seen_at=now(), playing_game_id=$2 WHERE id=$1', [user.id, game.id]);
       await tx.query(`INSERT INTO recent_plays(user_id,game_id) VALUES ($1,$2) ON CONFLICT (user_id,game_id) DO UPDATE SET last_played_at=now(), plays=recent_plays.plays+1`, [user.id, game.id]);
       return s.rows[0]!.id;
     }).catch((e) => {

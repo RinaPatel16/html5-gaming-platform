@@ -9,6 +9,7 @@ const MAIN = [
   ['/quests', '🎯', 'Quests & events'],
   ['/collections', '📚', 'Collections'],
   ['/leaderboards', '🏆', 'Leaderboards'],
+  ['/friends', '🤝', 'Friends'],
   ['/a-z', '🔤', 'A–Z'],
   ['/profile', '⭐', 'My profile'],
 ] as const;

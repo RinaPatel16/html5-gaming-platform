@@ -836,14 +836,19 @@ describe('phase 3 engagement', () => {
     expect((await pool.query("SELECT sum(amount)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='quest'", [g.id])).rows[0].n).toBe(total);
     const q2 = await request(app).get('/api/v1/me/quests').set(auth(g.token)).expect(200);
     expect(q2.body.quests.every((q: { claimed: boolean }) => q.claimed)).toBe(true);
-    expect(q2.body.featuredAchievement).toMatchObject({ id: featuredAchievement(new Date().toISOString().slice(0, 10)), unlocked: false });
+    const featuredId = featuredAchievement(new Date().toISOString().slice(0, 10));
+    const has = !!(await pool.query('SELECT 1 FROM user_achievements WHERE user_id=$1 AND achievement_id=$2', [g.id, featuredId])).rowCount;
+    expect(q2.body.featuredAchievement).toMatchObject({ id: featuredId, unlocked: has });
   });
 
   it('GAM-008: the featured achievement pays its bonus once, on the day it is featured', async () => {
     const g = await guest(app);
-    const today = new Date().toISOString().slice(0, 10);
+    // Pick a day whose featured achievement the glowworm run below does not unlock by itself (the choice rotates daily).
+    let today = new Date().toISOString().slice(0, 10);
+    for (let d = 0; featuredAchievement(today).startsWith('glowworm'); d++) today = new Date(Date.now() + d * 86400_000).toISOString().slice(0, 10);
     const featured = featuredAchievement(today);
     const { start } = await playVerifiedGlowworm(g.token);
+    const paidBefore = (await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='featured'", [g.id])).rows[0].n;
     const client = await pool.connect();
     try {
       const first = await grantAchievements(client, g.id, start.sessionId, [featured], today);
@@ -851,7 +856,7 @@ describe('phase 3 engagement', () => {
       const second = await grantAchievements(client, g.id, start.sessionId, [featured], today);
       expect(second).toMatchObject({ unlocked: [], featuredBonus: 0, xp: 0 });
     } finally { client.release(); }
-    expect((await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='featured'", [g.id])).rows[0].n).toBe(1);
+    expect((await pool.query("SELECT count(*)::int AS n FROM reward_ledger WHERE user_id=$1 AND reason='featured'", [g.id])).rows[0].n).toBe(paidBefore + 1);
     const notes = await request(app).get('/api/v1/me/notifications').set(auth(g.token)).expect(200);
     expect(notes.body.items.some((n: { body: string }) => n.body.includes('featured bonus'))).toBe(true);
   });
@@ -1944,5 +1949,98 @@ describe('newsletter (SEO-005)', () => {
     await request(app).post('/api/v1/newsletter/confirm').set(H).send({ token: t }).expect(400);
     const g = await guest(app);
     await request(app).get('/api/v1/admin/newsletter').set(auth(g.token)).expect(401);
+  });
+});
+
+describe('friends and safety (SOC-001, SOC-004, SOC-005, SOC-021, SOC-022)', () => {
+  const H = { 'x-h5-client': 'web' };
+  const reg = async (tag: string, birthYear = 1990) => {
+    const id = `${tag}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`.slice(0, 20);
+    const r = await request(app).post('/api/v1/auth/register').set(H).send({ birthYear, email: `${id}@example.com`, password: 'a long password 123', username: id }).expect(201);
+    return { id: r.body.user.id as string, token: r.body.token as string, username: id };
+  };
+  const as = (t: string) => ({ get: (p: string) => request(app).get(`/api/v1${p}`).set(auth(t)), post: (p: string, b: object = {}) => request(app).post(`/api/v1${p}`).set(H).set(auth(t)).send(b), put: (p: string, b: object) => request(app).put(`/api/v1${p}`).set(H).set(auth(t)).send(b), del: (p: string) => request(app).delete(`/api/v1${p}`).set(H).set(auth(t)) });
+
+  it('SOC-001/SOC-004: requests by name or code, accept, presence only when both share it, remove', async () => {
+    const a = await reg('fa'); const b = await reg('fb');
+    const g = await guest(app);
+    await request(app).get('/api/v1/me/friends').set(auth(g.token)).expect(401);
+    const bf = (await as(b.token).get('/me/friends').expect(200)).body;
+    expect(bf.code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect((await as(a.token).post('/friends/requests', { username: b.username }).expect(201)).body.status).toBe('requested');
+    await as(a.token).post('/friends/requests', { username: 'nobody_here_x' }).expect(404);
+    expect((await as(b.token).get('/me/friends')).body.incoming.map((x: { id: string }) => x.id)).toEqual([a.id]);
+    expect(JSON.stringify((await as(b.token).get('/me/notifications')).body)).toContain('wants to be friends');
+    await as(b.token).post(`/friends/requests/${a.id}/accept`).expect(200);
+    // Presence: B starts a game; A sees it only while both share presence.
+    await as(b.token).post('/game-sessions', { gameSlug: 'glowworm', mode: 'practice' }).expect(201);
+    let af = (await as(a.token).get('/me/friends')).body;
+    expect(af.friends[0]).toMatchObject({ id: b.id, presence: { online: true, playing: { slug: 'glowworm' } } });
+    await as(a.token).put('/me/social', { presence: 'nobody', requests: 'everyone' }).expect(200);
+    af = (await as(a.token).get('/me/friends')).body;
+    expect(af.friends[0].presence).toBeNull(); // no lurking: hiding yours hides theirs too
+    await as(a.token).put('/me/social', { presence: 'friends', requests: 'everyone' }).expect(200);
+    await as(b.token).put('/me/social', { presence: 'nobody', requests: 'everyone' }).expect(200);
+    expect((await as(a.token).get('/me/friends')).body.friends[0].presence).toBeNull();
+    // Code works too, and a mutual request becomes a friendship at once.
+    const c = await reg('fc');
+    await as(c.token).put('/me/social', { presence: 'friends', requests: 'code-only' }).expect(200);
+    await as(a.token).post('/friends/requests', { username: c.username }).expect(404);
+    const cCode = (await as(c.token).get('/me/friends')).body.code;
+    await as(a.token).post('/friends/requests', { code: cCode.toLowerCase() }).expect(201);
+    expect((await as(c.token).post('/friends/requests', { username: a.username }).expect(200)).body.status).toBe('friends');
+    expect((await as(a.token).get('/me/friends')).body.friends).toHaveLength(2);
+    await as(a.token).del(`/friends/${c.id}`).expect(204);
+    expect((await as(c.token).get('/me/friends')).body.friends).toHaveLength(0);
+    // A new code invalidates the old one.
+    const fresh = (await as(c.token).post('/me/friends/code/reset').expect(200)).body.code;
+    expect(fresh).not.toBe(cCode);
+    await as(a.token).post('/friends/requests', { code: cCode }).expect(404);
+  });
+
+  it('SOC-021/SOC-022: under-16s are private by default and reachable only by code; blocking cuts every link; reports reach a moderator', async () => {
+    const kid = await reg('kid', new Date().getUTCFullYear() - 14);
+    const adult = await reg('adl');
+    const ks = (await as(kid.token).get('/me/friends')).body.settings;
+    expect(ks).toEqual({ presence: 'nobody', requests: 'code-only', under16: true });
+    await as(kid.token).put('/me/social', { presence: 'friends', requests: 'everyone' }).expect(400);
+    await as(adult.token).post('/friends/requests', { username: kid.username }).expect(404);
+    await as(kid.token).post('/friends/requests', { username: adult.username }).expect(404); // and not the other way either
+    const kidCode = (await as(kid.token).get('/me/friends')).body.code;
+    await as(adult.token).post('/friends/requests', { code: kidCode }).expect(201);
+    // No messaging exists anywhere: no endpoint takes free text from one player to another.
+    for (const p of ['/messages', `/friends/${kid.id}/messages`, '/chat']) await as(adult.token).post(p, { body: 'hi' }).expect(404);
+    // Block: removes the request and stops future contact both ways, with the same neutral answer.
+    await as(kid.token).post('/blocks', { id: adult.id }).expect(201);
+    expect((await as(kid.token).get('/me/friends')).body.incoming).toHaveLength(0);
+    await as(adult.token).post('/friends/requests', { code: kidCode }).expect(404);
+    expect((await as(kid.token).get('/me/blocks')).body.items.map((b: { id: string }) => b.id)).toEqual([adult.id]);
+    // Report goes to moderators, child-safety first; the reporter hears back.
+    await as(kid.token).post('/players/report', { username: adult.username, reason: 'child-safety', note: 'asked where I live' }).expect(201);
+    const admin = (await request(app).post('/api/v1/auth/login').set(H).send({ email: 'boss@example.com', password: 'admin password 123' })).body.token;
+    await as(kid.token).get('/admin/player-reports').expect(403);
+    const q = (await as(admin).get('/admin/player-reports').expect(200)).body.items;
+    expect(q[0]).toMatchObject({ reason: 'child-safety', reported: { id: adult.id } });
+    expect(JSON.stringify(q[0])).not.toContain(kid.username); // reporter is not shown
+    await as(admin).post(`/admin/player-reports/${q[0].id}/resolve`, { outcome: 'actioned', resolution: 'account suspended' }).expect(200);
+    expect(JSON.stringify((await as(kid.token).get('/me/notifications')).body)).toContain('We reviewed your report');
+    await as(kid.token).del(`/blocks/${adult.id}`).expect(204);
+    const ex = (await as(kid.token).get('/me/export')).body;
+    expect(ex.reportsMade).toHaveLength(1);
+  });
+
+  it('SOC-005: a finished run can be sent to a friend as a challenge and shows its result in their inbox', async () => {
+    const a = await reg('ca'); const b = await reg('cb'); const stranger = await reg('cs');
+    await as(a.token).post('/friends/requests', { username: b.username }).expect(201);
+    await as(b.token).post(`/friends/requests/${a.id}/accept`).expect(200);
+    const sid = (await playVerifiedGlowworm(a.token, 'practice')).start.sessionId;
+    const ch = (await as(a.token).post('/challenges', { sessionId: sid }).expect(201)).body;
+    const code = ch.code ?? ch.path.split('/').pop();
+    await as(a.token).post(`/friends/${stranger.id}/challenges`, { code }).expect(404);
+    expect((await as(a.token).post(`/friends/${b.id}/challenges`, { code }).expect(201)).body.sent).toBe(true);
+    expect((await as(a.token).post(`/friends/${b.id}/challenges`, { code }).expect(201)).body.sent).toBe(false);
+    const inbox = (await as(b.token).get('/me/challenges').expect(200)).body.items;
+    expect(inbox[0]).toMatchObject({ code, game: { slug: 'glowworm' }, status: 'open', myBest: null });
+    expect(JSON.stringify((await as(b.token).get('/me/notifications')).body)).toContain('challenged you in Glowworm');
   });
 });

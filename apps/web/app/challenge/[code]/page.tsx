@@ -5,6 +5,7 @@ import { getJson, NotFoundError } from '@/lib/server-api';
 import type { GameDetail } from '@/lib/types';
 import { Player } from '@/components/Player';
 import { ChallengeBoard, type ChallengeView } from './ChallengeBoard';
+import { SendToFriends } from './SendToFriends';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,6 +42,7 @@ export default async function ChallengePage({ params }: { params: Promise<{ code
       </div>
       <aside className="stack">
         <ChallengeBoard initial={c} />
+        {!c.expired && <SendToFriends code={c.code} />}
         <p className="small muted">Open until {new Date(c.expiresAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. <Link href={`/game/${g.slug}`}>More about {g.title}</Link></p>
       </aside>
     </div>

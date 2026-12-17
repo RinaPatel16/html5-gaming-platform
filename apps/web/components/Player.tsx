@@ -420,6 +420,7 @@ function ChallengeButton({ sessionId, text }: { sessionId: string; text: string 
         {state === 'copied' ? 'Challenge link copied' : state === 'busy' ? 'Creating link…' : 'Challenge a friend'}
       </button>
       {url && <a className="small" style={{ color: '#fff' }} href={url} data-testid="challenge-link">{url.replace(/^https?:\/\//, '')}</a>}
+      {url && <a className="small" style={{ color: '#fff' }} href={`${url.replace(SITE_URL, '')}#send`}>Send to friends on Joyloop</a>}
       {state === 'error' && <span className="small">Couldn&apos;t create a link. Try again.</span>}
     </span>
   );

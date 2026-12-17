@@ -128,7 +128,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 });
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -905,4 +905,61 @@ test('press kit and code of conduct: only true facts, every original listed, con
   await expect(page.locator('main')).not.toContainText(/million|award|#1|best-rated/i);
   await page.goto('/guidelines');
   for (const h of ['Play fair', 'Be kind', 'Keep it safe', 'What happens if rules are broken', 'Appeals']) await expect(page.getByRole('heading', { name: h })).toBeVisible();
+});
+
+async function registerIn(page: Page, tag: string, birthYear = 1990) {
+  const id = `${tag}${Date.now().toString(36)}`.slice(0, 20);
+  await page.goto('/register');
+  await page.getByLabel('Email').fill(`${id}@example.test`);
+  await page.getByLabel('Username').fill(id);
+  await page.getByLabel('Year you were born').fill(String(birthYear));
+  await page.getByLabel('Password').fill('a long test password');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(/\/profile/);
+  return id;
+}
+
+test('friends: add by code, accept, see presence, send a challenge, block', async ({ page, browser }) => {
+  await page.goto('/friends');
+  await expect(page.getByRole('link', { name: 'Create a free account' })).toBeVisible();
+  const a = await registerIn(page, 'fra');
+  const other = await browser.newContext();
+  const pb = await other.newPage();
+  const b = await registerIn(pb, 'frb');
+  await pb.goto('/friends');
+  const code = (await pb.getByTestId('friend-code').textContent())!;
+
+  await page.goto('/friends');
+  await page.getByLabel('Friend code or username').fill(code);
+  await page.getByRole('button', { name: 'Send request' }).click();
+  await expect(page.getByRole('status')).toContainText(`Request sent to ${b}`);
+
+  await pb.reload();
+  await pb.getByRole('button', { name: `Accept ${a}` }).click();
+  await expect(pb.getByRole('status')).toContainText('are friends');
+
+  // B plays; A sees it. A then challenges B from the end of a run.
+  await pb.goto('/game/glowworm');
+  await pb.getByRole('button', { name: '▶ Play now' }).click();
+  await expect(pb.frameLocator('iframe[title$="game"]').getByRole('button', { name: 'Play' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Your friends (1)' })).toBeVisible();
+  await expect(page.getByText('playing Glowworm')).toBeVisible();
+
+  const frame = await startGame(page, 'glowworm', 'Practice');
+  await frame.getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Challenge a friend' }).click();
+  await page.getByRole('link', { name: 'Send to friends on Joyloop' }).click();
+  await page.getByRole('button', { name: `Send to ${b}` }).click();
+  await expect(page.getByText('✓ sent')).toBeVisible();
+
+  await pb.goto('/friends');
+  await expect(pb.getByRole('link', { name: new RegExp(`${a}: beat \\d+ in Glowworm`) })).toBeVisible();
+  await pb.getByText('More').click();
+  await pb.getByRole('button', { name: 'Block' }).click();
+  await expect(pb.getByRole('status')).toContainText('is blocked');
+  await expect(pb.getByRole('heading', { name: 'Your friends (0)' })).toBeVisible();
+  await expect(pb.getByRole('button', { name: `Unblock ${a}` })).toBeVisible();
+  await other.close();
 });
