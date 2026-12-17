@@ -1,7 +1,17 @@
-import { test, expect, type Page, type FrameLocator } from '@playwright/test';
+import { test, expect, type Page, type FrameLocator, type APIRequestContext } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 test.describe.configure({ mode: 'serial' });
+
+/** Admin API login that waits out the per-IP sign-in limit (20 a minute) instead of failing when earlier tests used it up. */
+async function adminLogin(api: APIRequestContext): Promise<{ token: string }> {
+  for (let i = 0; i < 4; i++) {
+    const r = await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } });
+    if (r.status() !== 429) return r.json();
+    await new Promise((res) => setTimeout(res, (Number(r.headers()['retry-after']) || 15) * 1000));
+  }
+  throw new Error('admin login stayed rate limited');
+}
 
 async function startGame(page: Page, slug: string, mode?: 'Ranked' | 'Daily challenge' | 'Practice'): Promise<FrameLocator> {
   await page.goto(`/game/${slug}`);
@@ -172,7 +182,7 @@ test('forgotten password: email link resets the password and old one stops worki
 
   // Read the email from the local outbox as an admin would.
   const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
-  const admin = await (await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } })).json();
+  const admin = await adminLogin(api);
   const box = await (await api.get('/api/v1/admin/outbox?limit=50', { headers: { Authorization: `Bearer ${admin.token}` } })).json();
   const mail = box.items.find((m: { to_addr: string }) => m.to_addr === email);
   const link = /http\S+token=[\w-]+/.exec(mail.body)![0];
@@ -918,7 +928,14 @@ async function registerIn(page: Page, tag: string, birthYear = 1990) {
   await page.getByLabel('Username').fill(id);
   await page.getByLabel('Year you were born').fill(String(birthYear));
   await page.getByLabel('Password').fill('a long test password');
-  await page.getByRole('button', { name: 'Create account' }).click();
+  // The API allows 20 sign-ins and sign-ups a minute per address; a long serial run can use that up, so wait and retry.
+  for (let i = 0; i < 4; i++) {
+    await page.getByRole('button', { name: 'Create account' }).click();
+    const limited = page.getByText('Too many requests, please slow down');
+    await Promise.race([page.waitForURL(/\/profile/, { timeout: 15_000 }), limited.waitFor({ timeout: 15_000 })]).catch(() => undefined);
+    if (!(await limited.isVisible())) break;
+    await page.waitForTimeout(20_000);
+  }
   await expect(page).toHaveURL(/\/profile/);
   return id;
 }
@@ -1010,7 +1027,7 @@ test('live room: two players take turns in Stack Four, a spectator watches, the 
 test('live ops: season points, events calendar, community goal, tournament registration, cosmetics and rankings', async ({ page, browser, playwright }) => {
   const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
   const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
-  const admin = await (await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } })).json();
+  const admin = await adminLogin(api);
   const H = { Authorization: `Bearer ${admin.token}` };
   const tag = Date.now().toString(36);
   const now = Date.now();
@@ -1065,7 +1082,7 @@ test('live ops: season points, events calendar, community goal, tournament regis
 test('community: forum thread and reply, a review after playing, a poll vote and a feature idea', async ({ page, browser, playwright }) => {
   const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
   const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
-  const admin = await (await api.post('/api/v1/auth/login', { data: { email: 'admin@example.test', password: 'dev admin password' } })).json();
+  const admin = await adminLogin(api);
   const tag = Date.now().toString(36);
   expect((await api.post('/api/v1/admin/polls', { headers: { Authorization: `Bearer ${admin.token}` }, data: { question: `Favourite puzzle ${tag}?`, options: ['Mine Meadow', 'Pair Bloom'], closesAt: new Date(Date.now() + 86400_000).toISOString(), reason: 'e2e' } })).status()).toBe(201);
 
@@ -1102,7 +1119,7 @@ test('community: forum thread and reply, a review after playing, a poll vote and
   await page.reload();
   await page.getByLabel('Write a review').fill('Simple to learn and the daily pattern keeps me coming back.');
   await page.getByRole('button', { name: 'Post review' }).click();
-  await expect(page.locator('#reviews').getByText('Simple to learn and the daily pattern keeps me coming back.')).toBeVisible();
+  await expect(page.locator('#reviews').getByRole('paragraph').filter({ hasText: 'Simple to learn and the daily pattern keeps me coming back.' })).toBeVisible();
 
   // Polls and ideas (SOC-014).
   await page.goto('/community');
