@@ -17,7 +17,7 @@
     "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "~1.66.0",
     "esbuild": "^0.28.2",
-    "typescript": "~5.9.3",
+    "typescript": "~7.0.2",
     "vitest": "^3.2.7"
   }
 }
