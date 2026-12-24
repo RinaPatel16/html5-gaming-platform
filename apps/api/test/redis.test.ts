@@ -29,8 +29,9 @@ afterAll(() => { server?.kill(); setRateStore(new MemoryRateStore()); });
 
 describe.skipIf(!available)('FND-015: Redis for more than one API instance', () => {
   it('counts rate limits across instances', async () => {
-    const a = new RedisRateStore(connect(url), `t${Date.now()}:`);
-    const b = new RedisRateStore(connect(url), `t${Date.now()}:`);
+    const prefix = `t${Date.now()}:`; // one prefix: both "instances" must share the same keys
+    const a = new RedisRateStore(connect(url), prefix);
+    const b = new RedisRateStore(connect(url), prefix);
     expect((await a.hit('login:1.2.3.4', 60_000)).n).toBe(1);
     expect((await b.hit('login:1.2.3.4', 60_000)).n).toBe(2);
     const third = await a.hit('login:1.2.3.4', 60_000);
