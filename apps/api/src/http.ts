@@ -62,6 +62,11 @@ let rateStore: RateStore = new MemoryRateStore();
 export function setRateStore(store: RateStore) { rateStore = store; }
 const fallback = new MemoryRateStore();
 
+/** Counts one use of a quota (shared through Redis when set). Unlike rateLimit, tests cannot switch it off: partner quotas are part of the product. */
+export async function hitQuota(key: string, windowMs: number) {
+  return rateStore.hit(key, windowMs).catch(() => fallback.hit(key, windowMs));
+}
+
 export function rateLimit(name: string, max: number, windowMs: number) {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (process.env.H5_DISABLE_RATE_LIMIT === '1') return next();

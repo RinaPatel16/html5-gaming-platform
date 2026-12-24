@@ -45,6 +45,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const locale = await getLocale();
   const t = translator(locale); const h = (p: string) => localePath(locale, p);
   const alternates = await hreflangLinks();
+  // Embeds, TV and kiosk screens (MKT-007, MKT-010) show only the page, without the site header, menus and footer.
+  const bare = /^\/(embed|tv|kiosk)(\/|$)/.test((await headers()).get('x-pathname') ?? '');
   return (
     <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
       <head>
@@ -53,6 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <LocaleProvider locale={locale}>
+        {bare ? <main id="main" className="bare">{children}</main> : <>
         <a className="skip" href="#main">{t('skip')}</a>
         <ServiceWorker />
         <PageViews />
@@ -79,6 +82,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </div>
         <BottomNav />
+        </>}
         </LocaleProvider>
       </body>
     </html>

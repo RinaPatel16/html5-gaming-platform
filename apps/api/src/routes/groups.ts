@@ -12,6 +12,7 @@ import { notify } from '../services/engagement';
 import { cleanMedia, MEDIA_LIMITS } from '../services/media';
 import { isUnder16, screenText } from '../services/moderation';
 import { displayName } from './play';
+import { emitPartnerEvent } from '../services/partners';
 
 const uuid = z.string().uuid();
 const reason = z.string().trim().min(2).max(300);
@@ -43,6 +44,7 @@ export async function markReleased(db: Db, gameId: string) {
   const g = (await db.query<{ slug: string }>('SELECT slug FROM games WHERE id=$1', [gameId])).rows[0];
   if (!g) return 0;
   await db.query("UPDATE upcoming_games SET status='released', game_id=$2, released_at=now() WHERE slug=$1 AND status='announced'", [g.slug, gameId]);
+  await emitPartnerEvent(db, 'game.added', gameId); // MKT-009
   return notifyFollowers(db, gameId, 'release');
 }
 

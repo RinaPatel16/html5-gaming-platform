@@ -208,3 +208,14 @@ body.theatre { overflow: hidden; }
 /* Language selector (DIS-005) */
 .lang-select { display: inline-flex; align-items: center; gap: 6px; margin-block: var(--space-2); }
 .lang-select select { min-height: 36px; }
+
+/* Embeds, TV and kiosk (MKT-007, MKT-010) */
+main.bare { padding: var(--space-4); max-width: none; }
+.embed { max-width: 960px; margin: 0 auto; }
+.big-screen h1 { font-size: clamp(2rem, 4vw, 3.5rem); }
+.big-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--space-4); }
+.big-tile { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: var(--surface); text-decoration: none; color: inherit; font-size: 1.4rem; font-weight: 800; outline-offset: 4px; }
+.big-tile img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; }
+.big-tile:focus-visible, .big-tile:focus { outline: 6px solid var(--brand); transform: scale(1.03); }
+@media (prefers-reduced-motion: reduce) { .big-tile:focus { transform: none; } }
+.big-play .btn { font-size: 1.2rem; }

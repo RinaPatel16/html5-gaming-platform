@@ -13,6 +13,7 @@ import { DATA_LIMITS } from './devservices';
 import { BUILDS_DIR, certifyBuild, checkBuild, confusable, DEFAULT_DEV_RULES, RESERVED_NAMES, storeBuild, type DevRules } from '../services/devbuilds';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { emitPartnerEvent } from '../services/partners';
 
 export const DEV_TERMS_VERSION = 'draft-2026-12';
 const SLUG = z.string().regex(/^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/, 'Use 3 to 40 lowercase letters, digits and dashes');
@@ -126,7 +127,7 @@ export function developerRoutes(db: pg.Pool) {
   r.get('/dev/me', async (req, res) => {
     const { u, d } = await requireDev(req);
     const studios = await db.query(`SELECT s.id, s.slug, s.name, m.role FROM studio_members m JOIN studios s ON s.id=m.studio_id WHERE m.user_id=$1 ORDER BY s.name`, [u.id]);
-    const games = await db.query(`SELECT dg.id, dg.studio_id, g.slug, g.title, g.status, dg.live_build_id, dg.rollout_build_id, dg.rollout_percent,
+    const games = await db.query(`SELECT dg.id, dg.studio_id, g.slug, g.title, g.status, dg.live_build_id, dg.rollout_build_id, dg.rollout_percent, dg.allow_distribution,
         (SELECT json_agg(json_build_object('id', b.id, 'version', b.version, 'status', b.status, 'createdAt', b.created_at, 'rejectionReasons', b.rejection_reasons) ORDER BY b.created_at DESC) FROM dev_builds b WHERE b.dev_game_id=dg.id) AS builds
       FROM dev_games dg JOIN games g ON g.id=dg.game_id WHERE dg.studio_id IN (SELECT studio_id FROM studio_members WHERE user_id=$1) ORDER BY g.title`, [u.id]);
     res.json({ developer: { slug: d.slug, displayName: d.display_name, bio: d.bio, website: d.website, verified: !!d.verified_at, termsVersion: d.agreed_terms_version }, studios: studios.rows, games: games.rows, rules: await devRules(db), rejectionReasons: REJECTION_REASONS });
@@ -268,8 +269,15 @@ export function developerRoutes(db: pg.Pool) {
     const { u } = await requireDev(req);
     const g = await gameOf(parse(z.string().uuid(), req.params.id));
     await needRole(u.id, g.studio_id, 'developer');
-    const b = parse(gameMeta.partial().extend({ aiDisclosure: z.enum(['none', 'assets', 'code', 'assets-and-code']).optional(), aiNotes: z.string().max(600).optional() }), req.body);
+    const b = parse(gameMeta.partial().extend({ aiDisclosure: z.enum(['none', 'assets', 'code', 'assets-and-code']).optional(), aiNotes: z.string().max(600).optional(), allowDistribution: z.boolean().optional() }), req.body);
+    // MKT-006: letting partner sites offer the game is a studio decision (owner or admin).
+    if (b.allowDistribution !== undefined) await needRole(u.id, g.studio_id, 'admin');
     await withTx(db, async (tx) => {
+      if (b.allowDistribution !== undefined) {
+        const was = (await tx.query<{ allow_distribution: boolean }>('SELECT allow_distribution FROM dev_games WHERE id=$1', [g.id])).rows[0]!.allow_distribution;
+        await tx.query('UPDATE dev_games SET allow_distribution=$2 WHERE id=$1', [g.id, b.allowDistribution]);
+        if (was && !b.allowDistribution) await emitPartnerEvent(tx, 'game.removed', g.game_id);
+      }
       await tx.query(`UPDATE games SET title=COALESCE($2,title), short_description=COALESCE($3,short_description), description=COALESCE($4,description), how_to_play=COALESCE($5,how_to_play),
         orientation=COALESCE($6,orientation), devices=COALESCE($7,devices), inputs=COALESCE($8,inputs), session_minutes=COALESCE($9,session_minutes), difficulty=COALESCE($10,difficulty), age_rating=COALESCE($11,age_rating), tags=COALESCE($12,tags), updated_at=now() WHERE id=$1`,
         [g.game_id, b.title ?? null, b.shortDescription ?? null, b.description ?? null, b.howToPlay ?? null, b.orientation ?? null, b.devices ?? null, b.inputs ?? null, b.sessionMinutes ?? null, b.difficulty ?? null, b.ageRating ?? null, b.tags ?? null]);

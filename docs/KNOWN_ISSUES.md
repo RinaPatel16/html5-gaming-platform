@@ -13,6 +13,7 @@
 9. CMP-006 sweepstakes and prize promotions: deferred until a legal review.
 
 ## Technical
+- Publisher portal: the publisher terms are a draft for legal review, like the developer terms; revenue sharing and settlement reports for partners are not built (they need the owner's commercial terms). Embed and QR counts are reported by the embedding page and are not verified. TV mode has been checked with a keyboard in a desktop browser only, not on a real smart TV.
 - Languages (Phase 7): the Hindi, Gujarati, Arabic, Spanish, French and Portuguese text is a first draft and needs review by native speakers before launch. Only the site shell is translated; page bodies, game text, emails and API messages are English. Links inside page bodies go to English addresses and are sent on to the saved language by a redirect.
 - Without REDIS_URL (the localhost default), rate limits, live-room presence and scheduled jobs are per API instance. Run Redis before running more than one instance.
 - Error and trace export works with any OpenTelemetry collector; picking a hosted tracker (Sentry, Grafana Cloud or other) is an owner decision because it may cost money.

@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (Phase 7: global reach)
+- Publisher portal (flag 'publisher-portal', off): businesses sign up, try everything with sandbox keys, and get live keys once staff verify them. They pick games whose rights allow distribution (developers opt in per game), list the sites allowed to embed, and get embed code, QR launch codes, signed webhooks and daily counts. Partner API for the catalogue and counts, with per-key limits. Integration guide at /publishers/docs.
+- Embeds: one game or a publisher's whole list, framed only by that publisher's allowed sites. TV mode (/tv) for remotes and keyboards and kiosk mode (/kiosk) for shared screens, which resets after 3 idle minutes.
 - Languages: English, Hindi, Gujarati, Arabic (right to left), Spanish, French and Portuguese at /hi/..., /ar/... and so on. The header, navigation and footer are translated; page bodies are still English and marked so. A footer selector remembers the choice. Every page has hreflang links and a canonical in its own language; the sitemap lists the language versions. Game pages list the languages a game is in; staff set them.
 
 ## Phase 6: developer platform

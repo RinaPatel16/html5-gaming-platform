@@ -9,7 +9,7 @@ import { api, ApiError, getMe } from '@/lib/client-api';
 import { API_URL } from '@/lib/config';
 
 interface Build { id: string; version: string; status: string; createdAt: string; rejectionReasons: string[] }
-interface DevGame { id: string; studio_id: string; slug: string; title: string; status: string; live_build_id: string | null; rollout_build_id: string | null; rollout_percent: number; builds: Build[] | null }
+interface DevGame { id: string; studio_id: string; slug: string; title: string; status: string; live_build_id: string | null; rollout_build_id: string | null; rollout_percent: number; allow_distribution?: boolean; builds: Build[] | null }
 interface Me { developer: { slug: string; displayName: string; bio: string; verified: boolean }; studios: { id: string; slug: string; name: string; role: string }[]; games: DevGame[]; rules: Record<string, number>; rejectionReasons: Record<string, string> }
 interface Finding { level: 'fail' | 'warn' | 'info'; code: string; message: string; file?: string }
 interface BuildDetail { id: string; version: string; status: string; checkReport: { ok: boolean; findings: Finding[]; files: number; sizeBytes: number } | null; certReport: { ok: boolean; checks: { id: string; ok: boolean; detail: string }[] } | null;
@@ -149,6 +149,7 @@ function GameCardDev({ g, run }: { g: DevGame; run: (f: () => Promise<unknown>, 
     <article className="card stack" aria-label={g.title} data-testid={`dev-game-${g.slug}`}>
       <h3>{g.title} <span className="badge">{g.status === 'published' ? 'Published' : 'Draft'}</span></h3>
       {g.status === 'published' && <p className="small"><Link href={`/game/${g.slug}`}>Game page</Link>{g.rollout_build_id && ` · Staged release at ${g.rollout_percent}%`}</p>}
+      <label className="row small"><input type="checkbox" checked={!!g.allow_distribution} onChange={(e) => void run(() => api(`/dev/games/${g.id}`, { method: 'PATCH', body: { allowDistribution: e.target.checked } }), e.target.checked ? 'Partner sites may now offer this game.' : 'Partner sites can no longer offer this game.')} /> Let verified partner sites offer this game (embeds and the partner API). Studio owners and admins only.</label>
       <form className="row" style={{ flexWrap: 'wrap' }} onSubmit={(e) => { e.preventDefault(); void run(upload, 'Build uploaded and checked.'); }}>
         <div className="field"><label htmlFor={`up-v-${g.id}`}>Version</label><input id={`up-v-${g.id}`} required placeholder="1.0.0" pattern="\d+\.\d+\.\d+" value={version} onChange={(e) => setVersion(e.target.value)} /></div>
         <div className="field"><label htmlFor={`up-n-${g.id}`}>What changed</label><input id={`up-n-${g.id}`} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>

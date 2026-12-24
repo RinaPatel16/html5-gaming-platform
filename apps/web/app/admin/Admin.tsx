@@ -22,6 +22,7 @@ import { AdminDevelopers } from './AdminDevelopers';
 import { AdminCreations } from './AdminCreations';
 import { AdminMarketplace } from './AdminMarketplace';
 import { AdminLanguages } from './AdminLanguages';
+import { AdminPublishers } from './AdminPublishers';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string; languages?: string[] }
@@ -73,6 +74,7 @@ export function Admin() {
               </td></tr>))}</tbody></table>
       </section>
       <AdminLanguages />
+      <AdminPublishers isAdmin={me.role === 'admin'} />
       <AdminConfig isAdmin={me.role === 'admin'} onChange={() => void load()} />
       <AdminDiscovery isAdmin={me.role === 'admin'} />
       <AdminAnalytics isAdmin={me.role === 'admin'} />

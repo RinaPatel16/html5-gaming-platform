@@ -19,7 +19,26 @@ const WEB_ORIGIN = process.env.PLAYER_SITE_ORIGIN ?? 'http://localhost:3000';
 const ADMIN_SITE = process.env.ADMIN_SITE === '1';
 const ADMIN_PATHS = /^\/(admin|login|profile|offline)(\/|$)/;
 
-export function proxy(request: NextRequest) {
+/**
+ * Embeds (MKT-007): /embed/<publisher>/... may be framed only by that publisher's allowed sites, read from the API and
+ * kept for a minute. Every other page refuses framing.
+ */
+const API_INTERNAL = process.env.API_INTERNAL_URL ?? API;
+const embedCache = new Map<string, { at: number; origins: string[] }>();
+async function embedAncestors(publisher: string): Promise<string[]> {
+  const hit = embedCache.get(publisher);
+  if (hit && Date.now() - hit.at < 60_000) return hit.origins;
+  let origins: string[] = [];
+  try {
+    const r = await fetch(`${API_INTERNAL}/api/v1/embed/${publisher}`, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    if (r.ok) origins = ((await r.json()) as { allowedOrigins?: string[] }).allowedOrigins?.filter((o) => /^https?:\/\/[a-z0-9.:-]+$/i.test(o)) ?? [];
+  } catch { /* API down: refuse framing */ }
+  if (embedCache.size > 500) embedCache.clear();
+  embedCache.set(publisher, { at: Date.now(), origins });
+  return origins;
+}
+
+export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (ADMIN_ORIGIN && !ADMIN_SITE && path.startsWith('/admin')) return NextResponse.redirect(new URL(path + request.nextUrl.search, ADMIN_ORIGIN));
   if (ADMIN_SITE && !ADMIN_PATHS.test(path)) return NextResponse.redirect(new URL(path === '/' ? '/admin' : path + request.nextUrl.search, path === '/' ? ADMIN_ORIGIN || request.url : WEB_ORIGIN));
@@ -35,6 +54,8 @@ export function proxy(request: NextRequest) {
     }
   }
   if (!isLocale(locale)) locale = DEFAULT_LOCALE;
+  const embed = /^\/embed\/([a-z0-9-]{3,40})(\/|$)/.exec(split.path);
+  const ancestors = embed ? await embedAncestors(embed[1]!) : [];
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const isDev = process.env.NODE_ENV === 'development';
   const csp = [
@@ -51,7 +72,7 @@ export function proxy(request: NextRequest) {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-ancestors 'none'",
+    `frame-ancestors ${ancestors.length ? ancestors.join(' ') : "'none'"}`,
   ].join('; ');
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);

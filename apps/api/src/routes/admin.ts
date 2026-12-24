@@ -7,6 +7,7 @@ import { ApiError, notFound, pagination, parse } from '../http';
 import { saveSetting } from './adminTools';
 import { markReleased } from './groups';
 import { badgeRules, badgeRulesSchema, loadSettings, rewardRules, rewardRulesSchema } from '../services/settings';
+import { emitPartnerEvent } from '../services/partners';
 
 /** Admin API (charter §26). Every write is audited; nothing is simulated. */
 /** Languages a game can declare (GD-005): the site's languages plus other common ones. */
@@ -62,6 +63,10 @@ export function adminRoutes(db: pg.Pool) {
         quarantine_reason=CASE WHEN COALESCE($2,status) = 'quarantined' THEN quarantine_reason END, quarantined_at=CASE WHEN COALESCE($2,status) = 'quarantined' THEN quarantined_at END
         WHERE slug=$1 RETURNING slug, status, featured, languages`, [req.params.slug, body.status ?? null, body.featured ?? null, body.languages ? [...new Set(body.languages)] : null]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'game.update',$2,$3)", [actor.id, `game:${req.params.slug}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
+      // MKT-009: partners offering the game hear about it.
+      const gid = (await tx.query<{ id: string }>('SELECT id FROM games WHERE slug=$1', [req.params.slug])).rows[0]!.id;
+      if (before.rows[0].status === 'published' && after.rows[0].status !== 'published') await emitPartnerEvent(tx, 'game.removed', gid);
+      else if (after.rows[0].status === 'published' && before.rows[0].status === 'published' && body.languages) await emitPartnerEvent(tx, 'game.updated', gid);
       if (before.rows[0].status === 'draft' && after.rows[0].status === 'published') {
         await markReleased(tx, (await tx.query<{ id: string }>('SELECT id FROM games WHERE slug=$1', [req.params.slug])).rows[0]!.id);
       }

@@ -32,6 +32,7 @@ import { devTestingRoutes } from './routes/devtesting';
 import { creationRoutes } from './routes/creations';
 import { marketplaceRoutes } from './routes/marketplace';
 import { pushRoutes } from './routes/push';
+import { publisherRoutes } from './routes/publishers';
 import { handleWebhook, WebhookError } from './services/payments';
 import { familyRoutes } from './routes/family';
 import { roomRoutes } from './routes/rooms';
@@ -127,6 +128,7 @@ export function createApp(db: pg.Pool) {
   v1.use(creationRoutes(db));
   v1.use(marketplaceRoutes(db));
   v1.use(pushRoutes(db));
+  v1.use(publisherRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

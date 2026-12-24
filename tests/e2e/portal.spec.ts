@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/publishers', '/publishers/docs', '/tv', '/kiosk', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1802,4 +1802,85 @@ test('languages: Hindi and Arabic pages, the selector remembers the choice, href
   await expect(page).toHaveURL(/\/daily$/);
   const sm = await (await page.request.get('/sitemap.xml')).text();
   expect(sm).toContain('hreflang="gu"');
+});
+
+test('publisher portal: sandbox key, allowed site, embed on that site only, verification, QR launch, TV and kiosk modes (MKT-006, MKT-007, MKT-009, MKT-010, FND-017)', async ({ page, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const auth = { Authorization: `Bearer ${(await adminLogin(api)).token}` };
+  await api.patch('/api/v1/admin/flags/publisher-portal', { headers: auth, data: { enabled: true, reason: 'e2e publisher portal' } });
+  const { createServer } = await import('node:http');
+  // A partner page on another origin that embeds one game.
+  const partner = createServer((req, res) => { res.writeHead(200, { 'content-type': 'text/html' }).end(`<!doctype html><title>Partner</title><h1>Partner site</h1><iframe id="w" src="http://localhost:3000${req.url}" width="800" height="600" title="Embedded game"></iframe>`); });
+  await new Promise<void>((r) => partner.listen(0, '127.0.0.1', () => r()));
+  const port = (partner.address() as { port: number }).port;
+  try {
+    const name = await registerIn(page, 'pub');
+    const slug = `p-${name.slice(-10)}`.replace(/[^a-z0-9-]/g, '');
+    await page.goto('/publishers');
+    await page.getByLabel('Business or site name').fill('E2E Arcade');
+    await page.getByLabel('Short name (used in embed addresses)').fill(slug);
+    await page.getByLabel('Website').fill('https://e2e-arcade.example');
+    await page.getByLabel(/I agree to the publisher terms/).check();
+    await page.getByRole('button', { name: 'Create publisher account' }).click();
+    await expect(page.getByTestId('publisher-status')).toContainText('Waiting for verification');
+    // Sandbox key, shown once.
+    await page.getByRole('textbox', { name: 'Name' }).fill('test key');
+    await page.getByRole('button', { name: 'Create key' }).click();
+    await expect(page.getByTestId('new-key')).toHaveText(/^jl_sandbox_[0-9a-f]{12}_/);
+    const key = (await page.getByTestId('new-key').textContent())!;
+    // Allowed site and one game.
+    await page.getByLabel('Allowed sites').fill(`http://127.0.0.1:${port}`);
+    await page.getByRole('button', { name: 'Save sites' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Allowed sites saved.' })).toBeVisible();
+    await page.getByRole('button', { name: 'Offer Glowworm' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'Glowworm added.' })).toBeVisible();
+    await expect(page.getByRole('cell', { name: new RegExp(`/embed/${slug}/glowworm`) })).toBeVisible();
+    const partnerApi = await api.get('/api/v1/partner/v1/games', { headers: { 'X-Api-Key': key } });
+    expect((await partnerApi.json()).items.map((g: { slug: string }) => g.slug)).toEqual(['glowworm']);
+
+    // The embed works on the allowed site and is refused elsewhere (frame-ancestors).
+    await page.goto(`http://127.0.0.1:${port}/embed/${slug}/glowworm`);
+    const frame = page.frameLocator('#w');
+    await frame.getByRole('button', { name: /Play now/ }).click({ timeout: 20_000 });
+    await expect(frame.locator('iframe').first()).toBeVisible({ timeout: 20_000 }); // the game itself, inside our embed page
+    const own = await page.request.get(`/embed/${slug}/glowworm`);
+    expect(own.headers()['content-security-policy']).toContain(`frame-ancestors http://127.0.0.1:${port}`);
+    const other = await page.request.get('/embed/nobody-here/glowworm');
+    expect(other.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+
+    // QR launch opens the game and is counted; staff verification enables live keys.
+    await page.goto(`/launch/${slug}/glowworm`);
+    await expect(page).toHaveURL(/\/game\/glowworm\?ref=/);
+    const pubs = (await (await api.get('/api/v1/admin/publishers', { headers: auth })).json()).items as { id: string; slug: string }[];
+    const id = pubs.find((p) => p.slug === slug)!.id;
+    expect((await api.post(`/api/v1/admin/publishers/${id}/verify`, { headers: auth, data: { reason: 'e2e verified' } })).status()).toBe(200);
+    await page.goto('/publishers');
+    await expect(page.getByTestId('publisher-status')).toContainText('Verified');
+    await expect(page.getByRole('cell', { name: 'QR launches' })).toBeVisible();
+
+    // TV mode: arrow keys move between big tiles; kiosk mode has no sign-in or menus.
+    await page.goto('/tv');
+    const tiles = page.locator('.big-tile');
+    await expect(tiles.first()).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(tiles.nth(1)).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/tv\/play\//);
+    await expect(page.getByRole('link', { name: '← All games' })).toBeVisible();
+    await page.goto('/kiosk');
+    await expect(page.getByRole('heading', { name: 'Play a game' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+    // A kiosk game returns to the start after 3 minutes without input, ready for the next visitor.
+    await page.clock.install();
+    await page.locator('.big-tile').first().click();
+    await expect(page).toHaveURL(/\/kiosk\/play\//);
+    await expect(page.getByText('Returns to all games after 3 minutes without play.')).toBeVisible();
+    await page.clock.fastForward(181_000);
+    await expect(page).toHaveURL(/\/kiosk$/);
+  } finally {
+    partner.close();
+    await api.patch('/api/v1/admin/flags/publisher-portal', { headers: auth, data: { enabled: false, reason: 'e2e done' } });
+  }
 });
