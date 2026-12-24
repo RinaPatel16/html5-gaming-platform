@@ -13,6 +13,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 /** Public developer profile (DEV-001): name, verification badge and published games. */
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const p = await load((await params).slug);
+  const cols = await getJson<{ items: { slug: string; title: string; description: string; games: number }[] }>(`/developers/${encodeURIComponent(p.slug)}/collections`, 0).then((r) => r.items).catch(() => []);
   return (
     <div className="stack">
       <h1>{p.displayName} {p.verified && <span className="badge" title="Identity checked by staff">Verified developer</span>}</h1>
@@ -22,6 +23,10 @@ export default async function Page({ params }: { params: Promise<{ slug: string 
       {p.games.length === 0 ? <p className="muted">No published games yet.</p> : (
         <ul className="grid">{p.games.map((g) => <li key={g.slug} className="card"><Link href={`/game/${g.slug}`}><strong>{g.title}</strong></Link><p className="small muted">{g.shortDescription}</p></li>)}</ul>
       )}
+      {cols.length > 0 && <>
+        <h2>Collections</h2>
+        <ul>{cols.map((c) => <li key={c.slug}><Link href={`/developers/${p.slug}/c/${c.slug}`}>{c.title}</Link> <span className="small muted">({c.games} games)</span>{c.description && <span className="small"> · {c.description}</span>}</li>)}</ul>
+      </>}
     </div>
   );
 }

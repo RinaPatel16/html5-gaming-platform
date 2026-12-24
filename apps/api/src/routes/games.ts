@@ -38,7 +38,9 @@ export const GAME_COLUMNS = `g.id, g.slug, g.title, g.short_description, g.devel
   (SELECT count(*) FILTER (WHERE value=1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS likes,
   (SELECT count(*) FILTER (WHERE value=-1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS dislikes,
   COALESCE((SELECT array_agg(gc.category_slug ORDER BY gc.category_slug) FROM game_categories gc WHERE gc.game_id=g.id), '{}') AS categories,
-  (SELECT count(*)::int FROM game_sessions s WHERE s.game_id=g.id AND s.status='finished' AND s.finished_at > now() - interval '7 days') AS plays_7d`;
+  (SELECT count(*)::int FROM game_sessions s WHERE s.game_id=g.id AND s.status='finished' AND s.finished_at > now() - interval '7 days') AS plays_7d,
+  COALESCE((SELECT dg.ai_disclosure FROM dev_games dg WHERE dg.game_id=g.id), g.ai_disclosure) AS ai_disclosure,
+  (SELECT json_build_object('id', t.id, 'path', t.path_b) FROM thumb_tests t JOIN dev_games dg ON dg.id=t.dev_game_id WHERE dg.game_id=g.id AND t.status='running') AS thumb_test`;
 
 /** Ratings are shown only once enough players have voted, so a single vote can't look like a verdict. */
 export const MIN_RATINGS = 5;
@@ -67,6 +69,10 @@ export function toCard(r: Record<string, any>) {
     // PRV-007: the provider's own embed shows ads; we say so and never add our own ads on top.
     providerAds: !!r.provider_ads,
     subscriberOnly: !!r.subscriber_only,
+    // GD-020: the statement about AI use (developers set theirs; our originals say they were made with AI tools); null when unknown.
+    aiDisclosure: r.ai_disclosure ?? null,
+    // DEV-019: a running thumbnail test; the browser shows picture A or B and reports views and clicks.
+    thumbTest: r.thumb_test ? { id: r.thumb_test.id, urlB: `${config.gamesOrigin}${r.thumb_test.path}` } : null,
     // Badges are derived from data with automatic expiry (GAP-P05); thresholds are admin-configurable (DIS-034).
     badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= rules.trendingMinPlays7d ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : []), ...(r.provider_ads ? ['provider-ads'] : []), ...(r.subscriber_only ? ['premium'] : [])],
   };

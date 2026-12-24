@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1524,9 +1524,42 @@ test('developer portal (off by default): sign up, upload, certify, review, relea
     const game = page.frameLocator('iframe[title$="game"]');
     await expect(game.getByText(/^Player p_[A-Za-z0-9_-]{22}$/)).toBeVisible({ timeout: 20_000 });
     await expect(game.getByText('Saved value 1')).toBeVisible();
+    await expect(page.getByTestId('quality-score')).toContainText('Not enough plays yet');
     await page.getByRole('link', { name: `Studio ${id}` }).click();
     await expect(page).toHaveURL(new RegExp(`/developers/studio-${id}`));
     await expect(page.getByRole('link', { name: `Tap ${id}` })).toBeVisible();
+
+    // Devlog (DEV-012), collection (DIS-029) and a jam entry (DEV-015) from the dashboard.
+    const jamSlug = `jam-${id}`;
+    const now = Date.now();
+    expect((await api.post('/api/v1/admin/jams', { headers: auth, data: { slug: jamSlug, title: `Jam ${id}`, theme: 'Lights', submitFrom: new Date(now - 60_000).toISOString(), submitUntil: new Date(now + 3_600_000).toISOString(), voteUntil: new Date(now + 7_200_000).toISOString(), publish: true, reason: 'e2e jam' } })).ok()).toBe(true);
+    await page.goto('/developers');
+    const card2 = page.getByTestId(`dev-game-${slug}`);
+    await card2.getByText('Write a devlog').click();
+    await card2.getByLabel('Title').fill('Version 1.0 is out');
+    await card2.getByLabel('Post').fill('Thanks for playing! More levels are coming soon.');
+    await card2.getByRole('button', { name: 'Post' }).click();
+    await expect(page.getByText('Devlog posted. Followers were told.')).toBeVisible();
+    await page.getByText('Make a collection of games you recommend').click();
+    await page.getByLabel('Title', { exact: true }).last().fill('Bright picks');
+    await page.locator('#col-s').fill(`picks-${id}`);
+    await page.getByLabel('Game addresses (separated by commas)').fill(`${slug}, pair-bloom`);
+    await page.getByRole('button', { name: 'Save collection' }).click();
+    await expect(page.getByText('Collection saved. It is on your profile.')).toBeVisible();
+    const jamForm = page.getByRole('form', { name: 'Enter a jam' });
+    await jamForm.getByLabel('Jam').selectOption(jamSlug);
+    await jamForm.getByLabel('Game').selectOption({ label: `Tap ${id}` });
+    await jamForm.getByRole('button', { name: 'Enter' }).click();
+    await expect(page.getByText('Entered.')).toBeVisible();
+    await page.goto(`/game/${slug}`);
+    await expect(page.locator('#devlog').getByRole('heading', { name: 'Version 1.0 is out' })).toBeVisible();
+    await page.goto(`/developers/studio-${id}/c/picks-${id}`);
+    await expect(page.getByRole('heading', { name: 'Bright picks' })).toBeVisible();
+    await expect(page.locator('.game-card')).toHaveCount(2);
+    await expect(page.locator('.game-card').nth(1).getByText('✦ AI-assisted')).toBeVisible(); // our original says it was made with AI tools
+    await page.goto(`/jams/${jamSlug}`);
+    await expect(page.getByText('Theme:')).toBeVisible();
+    await expect(page.locator('.game-card')).toHaveCount(1);
   } finally {
     await flag(false);
     await api.dispose();
@@ -1545,4 +1578,19 @@ test('SDK inspector: frames a build, logs every message, simulates the host and 
   await page.getByLabel('Game address').fill('ftp://example.com/game');
   await page.getByRole('button', { name: 'Load' }).click();
   await expect(page.getByText('Use https:// or a localhost address')).toBeVisible();
+});
+
+test('developer academy: the starter downloads exist and the starter game runs in the inspector', async ({ page, request }) => {
+  await page.goto('/developers/academy');
+  for (const id of ['starter-plain', 'starter-phaser']) {
+    const href = await page.getByTestId(id).getAttribute('href');
+    const res = await request.get(href!);
+    expect(res.ok(), href!).toBe(true);
+    expect(res.headers()['content-type']).toMatch(/zip/);
+  }
+  await page.goto('/developers/inspector');
+  await page.getByLabel('Game address').fill('http://localhost:4100/starters/plain-js/index.html');
+  await page.getByRole('button', { name: 'Load' }).click();
+  await expect(page.getByTestId('inspector-findings').getByText('Ready. Capabilities: pause, score, touch')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('inspector-log').getByText(/← GAME_START/)).toBeVisible();
 });

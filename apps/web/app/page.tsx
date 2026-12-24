@@ -21,6 +21,8 @@ export default async function Home() {
   try { sections = (await getJson<{ sections: HomeSection[] }>('/home')).sections; } catch { failed = true; }
   const banners = await getJson<{ items: Banner[] }>('/banners', 10).then((r) => r.items).catch(() => [] as Banner[]);
   const featured = sections.find((s) => s.key === 'featured')?.games[0];
+  // DIS-025: developers picked by staff (verified only); hidden when there are none.
+  const devs = await getJson<{ items: { slug: string; displayName: string; bio: string; games: number }[] }>('/developers?featured=true', 60).then((r) => r.items).catch(() => []);
   return (
     <>
       <Banners initial={banners} />
@@ -62,6 +64,12 @@ export default async function Home() {
       {sections.filter((s) => s.kind !== 'continue' && s.kind !== 'game-of-the-day').map((s) => (
         <Rail key={s.key} title={s.title} games={s.games} href={s.kind === 'daily' ? '/daily' : s.kind === 'collection' ? '/collections' : s.kind === 'top-rated' ? '/games?sort=rating' : '/games'} />
       ))}
+      {devs.length > 0 && (
+        <section className="section" aria-labelledby="feat-devs">
+          <div className="section-head"><h2 id="feat-devs">Featured developers</h2></div>
+          <ul className="grid">{devs.map((d) => <li key={d.slug} className="card"><Link href={`/developers/${d.slug}`}><strong>{d.displayName}</strong></Link><p className="small muted">{d.bio || `${d.games} game${d.games === 1 ? '' : 's'}`}</p></li>)}</ul>
+        </section>
+      )}
     </>
   );
 }

@@ -170,12 +170,14 @@ async function certifyNow(entryUrl: string, gamesOrigin: string): Promise<CertRe
     page.on('request', (r) => { const u = new URL(r.url()); if (u.host !== gameHost && u.host !== `127.0.0.1:${port}` && !u.protocol.startsWith('data') && !u.protocol.startsWith('blob')) outside.push(u.origin); });
     page.on('response', async (r) => { if (new URL(r.url()).host === gameHost) bytes += Number(r.headers()['content-length'] ?? 0) || (await r.body().catch(() => Buffer.alloc(0))).length; });
     await page.goto(`http://127.0.0.1:${port}/`);
-    const ready = await page.waitForFunction(() => (window as unknown as { log: { type: string; at: number }[] }).log.find((m) => m.type === 'GAME_READY'), null, { timeout: 10_000 }).then(() => true).catch(() => false);
-    if (ready) readyMs = Math.round(await page.evaluate(() => { const w = window as unknown as { log: { type: string; at: number }[] }; return w.log.find((m) => m.type === 'GAME_READY')!.at; }));
-    checks.push({ id: 'sdk-ready', ok: ready, detail: ready ? `Reported ready after ${readyMs} ms` : 'The game did not report ready within 10 seconds (is the SDK included, and does it call ready() after init?)' });
+    const ready = await page.waitForFunction(() => (window as unknown as { log: { type: string; at: number }[] }).log.find((m) => m.type === 'GAME_READY' && (m as unknown as { data: { nonce?: string } }).data?.nonce === 'cert'), null, { timeout: 10_000 }).then(() => true).catch(() => false);
+    if (ready) readyMs = Math.round(await page.evaluate(() => { const w = window as unknown as { log: { type: string; at: number }[] }; return w.log.find((m) => m.type === 'GAME_READY' && (m as unknown as { data: { nonce?: string } }).data?.nonce === 'cert')!.at; }));
+    checks.push({ id: 'sdk-ready', ok: ready, detail: ready ? `Reported ready after ${readyMs} ms` : 'The game did not report ready for the session within 10 seconds. Include the SDK and call ready() inside your init handler, after the platform starts the session.' });
     const msgs = await page.evaluate(() => (window as unknown as { log: { data: unknown }[] }).log.map((m) => m.data));
     const malformed = msgs.filter((m) => !m || typeof m !== 'object' || (m as { protocol?: string }).protocol !== 'h5p').length;
-    checks.push({ id: 'protocol', ok: malformed === 0, detail: malformed ? `${malformed} messages were not valid SDK messages` : `${msgs.length} SDK messages, all valid` });
+    // The player drops anything sent before the session starts (it carries no session nonce), so a game that does that looks broken to players.
+    const early = msgs.filter((m) => m && typeof m === 'object' && (m as { protocol?: string }).protocol === 'h5p' && (m as { nonce?: string }).nonce !== 'cert').length;
+    checks.push({ id: 'protocol', ok: malformed === 0 && early === 0, detail: malformed ? `${malformed} messages were not valid SDK messages` : early ? `${early} messages were sent before the session started; the player ignores them. Wait for init before calling the SDK.` : `${msgs.length} SDK messages, all valid` });
     // Pause and resume must not break the game.
     await page.evaluate((o) => { const f = document.getElementById('f') as HTMLIFrameElement; f.contentWindow!.postMessage({ protocol: 'h5p', v: 1, type: 'HOST_PAUSE', payload: {} }, o); f.contentWindow!.postMessage({ protocol: 'h5p', v: 1, type: 'HOST_RESUME', payload: {} }, o); }, gamesOrigin);
     await page.waitForTimeout(500);

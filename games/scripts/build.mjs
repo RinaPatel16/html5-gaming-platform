@@ -55,3 +55,20 @@ writeFileSync(join(root, 'dist', 'perf.json'), JSON.stringify({ builtAt: new Dat
 mkdirSync(join(root, 'dist', 'sdk'), { recursive: true });
 await build({ entryPoints: [join(root, '..', 'packages', 'sdk', 'src', 'client.ts')], bundle: true, minify: true, format: 'iife', globalName: 'JoyloopSDK', target: ['es2020'], outfile: join(root, 'dist', 'sdk', 'h5-sdk-v1.js'), legalComments: 'none' });
 console.log('Built games:\n  ' + report.join('\n  '));
+
+// Starter games for the developer academy (DEV-014), zipped ready to upload: the SDK (and Phaser for the Phaser one)
+// are copied in, because builds can't load outside scripts. They are also unpacked under dist/starters for the inspector.
+{
+  const { zipSync } = await import('fflate');
+  const sdkFile = readFileSync(join(root, 'dist', 'sdk', 'h5-sdk-v1.js'));
+  const phaser = readFileSync(join(root, 'node_modules', 'phaser', 'dist', 'phaser.min.js'));
+  for (const name of ['plain-js', 'phaser']) {
+    const dir = join(root, 'starters', name);
+    const files = Object.fromEntries(readdirSync(dir).map((f) => [f, new Uint8Array(readFileSync(join(dir, f)))]));
+    files['sdk/h5-sdk-v1.js'] = new Uint8Array(sdkFile);
+    if (name === 'phaser') files['lib/phaser.min.js'] = new Uint8Array(phaser);
+    const out = join(root, 'dist', 'starters', name);
+    for (const [f, data] of Object.entries(files)) { mkdirSync(dirname(join(out, f)), { recursive: true }); writeFileSync(join(out, f), data); }
+    writeFileSync(join(root, 'dist', 'starters', `${name}.zip`), zipSync(files, { level: 9 }));
+  }
+}

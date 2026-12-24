@@ -9,6 +9,8 @@ import { hashPassword } from '../src/security';
 import { config } from '../src/config';
 import { createGamesApp } from '../src/gamesServer';
 import { checkBuild, confusable, zipEntries } from '../src/services/devbuilds';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 let pool: pg.Pool;
 let app: Express;
@@ -233,4 +235,23 @@ describe('DEV-003/004/005/011/013/016, CMP-001: from upload to staged launch', (
     await upload(p.token, gameId, '1.0.2', goodZip()).expect(403);
     await as(adminTok).post('/admin/developers/launch-lab/reinstate', { reason: 'test over' }).expect(200);
   }, 60_000);
+});
+
+describe('DEV-014: academy starter games', () => {
+  it('the plain JavaScript and Phaser starters pass the file checks and browser certification as shipped', async () => {
+    await pool.query("UPDATE feature_flags SET enabled=true WHERE key='developer-portal'");
+    const p = await player('academy');
+    await as(p.token).post('/dev/register', { slug: 'academy-lab', displayName: 'Academy Lab', agreeTerms: true }).expect(201);
+    const studio = (await as(p.token).get('/dev/me').expect(200)).body.studios[0].id;
+    for (const name of ['plain-js', 'phaser']) {
+      const zipFile = readFileSync(join(__dirname, '..', '..', '..', 'games', 'dist', 'starters', `${name}.zip`));
+      const check = checkBuild(new Uint8Array(zipFile)).report;
+      expect(check, name).toMatchObject({ ok: true, sdk: true, thumbnail: 'thumb.svg' });
+      const gameId = (await as(p.token).post(`/dev/studios/${studio}/games`, { ...GAME, slug: `starter-${name}`, title: `Starter ${name}` }).expect(201)).body.id;
+      const b = (await upload(p.token, gameId, '1.0.0', zipFile).expect(201)).body;
+      expect(b.status, name).toBe('ready');
+      const cert = (await as(p.token).post(`/dev/builds/${b.id}/certify`).expect(200)).body;
+      expect(cert.checks.filter((c: { ok: boolean }) => !c.ok), name).toEqual([]);
+    }
+  }, 120_000);
 });

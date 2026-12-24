@@ -1,6 +1,10 @@
 import Link from 'next/link';
 import type { GameCard as Game } from '@/lib/types';
 import { FavButton } from './FavButton';
+import { ThumbTestImg } from './ThumbTestImg';
+
+/** GD-020: what the AI-use statement means, in plain words. */
+export const AI_TEXT = { none: 'No AI-generated content', assets: 'Some art, sound or text made with AI tools', code: 'Some code written with AI tools', 'assets-and-code': 'Art, sound, text and code partly made with AI tools' } as const;
 
 const DEVICE_ICON: Record<string, string> = { desktop: '🖥', mobile: '📱', tablet: '📲' };
 
@@ -11,7 +15,7 @@ export function GameCard({ game, priority = false }: { game: Game; priority?: bo
       <Link href={`/game/${game.slug}`} style={{ textDecoration: 'none' }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <span className="thumb-wrap">
-          <img className="thumb" src={game.thumbnailUrl} alt="" width={400} height={300} loading={priority ? 'eager' : 'lazy'} decoding="async" />
+          {game.thumbTest ? <ThumbTestImg test={game.thumbTest} urlA={game.thumbnailUrl} priority={priority} /> : <img className="thumb" src={game.thumbnailUrl} alt="" width={400} height={300} loading={priority ? 'eager' : 'lazy'} decoding="async" />}
           {/* Hover/focus preview (DIS-031): a real screenshot of the game, loaded lazily. */}
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {game.previewUrl && <img className="thumb preview" src={game.previewUrl} alt="" width={400} height={300} loading="lazy" decoding="async" />}
@@ -23,6 +27,7 @@ export function GameCard({ game, priority = false }: { game: Game; priority?: bo
             <span aria-label={`Works on ${game.devices.join(', ')}`}>{game.devices.map((d) => DEVICE_ICON[d]).join(' ')}</span>
             {game.orientation !== 'any' && <span>{game.orientation === 'portrait' ? '▯ portrait' : '▭ landscape'}</span>}
             {game.verification === 'replay' && <span title="Scores are verified by replay">✓ fair scores</span>}
+            {game.aiDisclosure && game.aiDisclosure !== 'none' && <span title={AI_TEXT[game.aiDisclosure]}>✦ AI-assisted</span>}
             {game.rating?.likedPercent != null && <span title={`${game.rating.total} player ratings`}>👍 {game.rating.likedPercent}%</span>}
           </span>
           {(game.reason || game.note) && <span className="small muted reason">{game.reason ?? game.note}</span>}

@@ -39,6 +39,7 @@ export function DevPortal() {
       <h1>Developer portal</h1>
       {msg && <p className={msg.ok ? 'notice' : 'error-text'} role={msg.ok ? 'status' : 'alert'}>{msg.text}</p>}
       {state === 'loading' && <p className="muted">Loading…</p>}
+      <p className="small"><Link href="/developers/academy">New here? The developer academy has starter games and guides.</Link></p>
       {state === 'signed-out' && <p>Developers need a full account. <Link href="/login?next=/developers">Sign in</Link> or <Link href="/register">create an account</Link> first.</p>}
       {state === 'closed' && <p className="muted">The developer portal is not open yet. Check back soon.</p>}
       {state === 'register' && <Register onDone={(t) => run(async () => t, 'Welcome! Your developer profile and studio are ready.')} />}
@@ -69,7 +70,7 @@ function Dashboard({ me, run }: { me: Me; run: (f: () => Promise<unknown>, ok: s
     <>
       <section className="card">
         <h2>{me.developer.displayName} {me.developer.verified && <span className="badge" title="Checked by staff">Verified</span>}</h2>
-        <p className="small"><Link href={`/developers/${me.developer.slug}`}>Public profile</Link> · <a href="/developers/inspector">SDK inspector</a> · Uploads up to {me.rules.maxZipMB} MB and {me.rules.maxFiles} files · Wait {me.rules.resubmitCooldownHours} h after a rejection before submitting again</p>
+        <p className="small"><Link href={`/developers/${me.developer.slug}`}>Public profile</Link> · <a href="/developers/inspector">SDK inspector</a> · <Link href="/developers/academy">Academy</Link> · Uploads up to {me.rules.maxZipMB} MB and {me.rules.maxFiles} files · Wait {me.rules.resubmitCooldownHours} h after a rejection before submitting again</p>
         {me.studios.length > 1 && <div className="field"><label htmlFor="dev-studio">Studio</label><select id="dev-studio" value={studio} onChange={(e) => setStudio(e.target.value)}>{me.studios.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.role})</option>)}</select></div>}
         <StudioMembers studioId={studio} role={me.studios.find((s) => s.id === studio)?.role ?? 'viewer'} run={run} />
       </section>
@@ -79,6 +80,8 @@ function Dashboard({ me, run }: { me: Me; run: (f: () => Promise<unknown>, ok: s
         {me.games.length === 0 && !newGame && <p className="muted">No games yet.</p>}
         {me.games.map((g) => <GameCardDev key={g.id} g={g} run={run} />)}
       </section>
+      <CollectionForm run={run} />
+      <JamEntry games={me.games.filter((g) => g.status === 'published')} run={run} />
     </>
   );
 }
@@ -164,6 +167,8 @@ function GameCardDev({ g, run }: { g: DevGame; run: (f: () => Promise<unknown>, 
       {health && <ul className="small">{health.builds.map((b) => <li key={b.id}>{b.version}: {b.ok} loaded, {b.failed} failed</li>)}</ul>}
       <Analytics gameId={g.id} />
       <ServerKeys gameId={g.id} run={run} />
+      <DevlogForm gameId={g.id} run={run} />
+      <ThumbTest gameId={g.id} run={run} />
     </article>
   );
 }
@@ -205,6 +210,7 @@ function BuildPanel({ id, gameId, run, percent, setPercent }: { id: string; game
         {b.status !== 'failed_checks' && <button className="btn ghost" onClick={() => act(async () => setKey(await api(`/dev/builds/${id}/keys`, { method: 'POST', body: { label: 'Playtest', days: 7, maxUses: 50 } })), 'Playtest link made. It works for 7 days and 50 players.')}>Make playtest link</button>}
       </div>
       {key && <p className="small">Playtest link (copy it now): <code data-testid="playtest-link">{`${location.origin}${key.link}`}</code></p>}
+      {b.status === 'approved' && <AudienceTest buildId={id} run={act} />}
       {(b.status === 'approved' || b.status === 'live') && (
         <form className="row" onSubmit={(e) => { e.preventDefault(); void act(() => api(`/dev/games/${gameId}/release`, { method: 'POST', body: { buildId: id, percent: Number(percent) } }), 'Released.'); }}>
           <div className="field"><label htmlFor="rel-pct">Share of players</label><select id="rel-pct" value={percent} onChange={(e) => setPercent(e.target.value)}><option value="5">5%</option><option value="25">25%</option><option value="50">50%</option><option value="100">Everyone</option></select></div>
@@ -249,5 +255,101 @@ function ServerKeys({ gameId, run }: { gameId: string; run: (f: () => Promise<un
       <ul className="small">{(items ?? []).map((k) => <li key={k.id}>{k.label}: {k.revoked_at ? 'revoked' : k.last_used_at ? `last used ${String(k.last_used_at).slice(0, 10)}` : 'not used yet'} {!k.revoked_at && <button className="btn ghost small" onClick={() => run(async () => { await api(`/dev/api-keys/${k.id}`, { method: 'DELETE' }); await load(); }, 'Key revoked.')}>Revoke</button>}</li>)}</ul>
       <button className="btn ghost small" onClick={() => run(async () => { setFresh((await api<{ key: string }>(`/dev/games/${gameId}/api-keys`, { method: 'POST', body: { label: 'Server' } })).key); await load(); }, 'Server key created.')}>Create a server key</button>
     </details>
+  );
+}
+
+/** DEV-012: post a devlog. Followers of the game are told; posts with links or contact details wait for a moderator. */
+function DevlogForm({ gameId, run }: { gameId: string; run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [f, setF] = useState({ title: '', body: '' });
+  return (
+    <details><summary>Write a devlog</summary>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ status: string; note?: string }>(`/dev/games/${gameId}/devlogs`, { method: 'POST', body: f }); if (r.note) throw new Error(r.note); setF({ title: '', body: '' }); }, 'Devlog posted. Followers were told.'); }}>
+        <div className="field"><label htmlFor={`dl-t-${gameId}`}>Title</label><input id={`dl-t-${gameId}`} required minLength={3} maxLength={120} value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+        <div className="field"><label htmlFor={`dl-b-${gameId}`}>Post</label><textarea id={`dl-b-${gameId}`} required minLength={10} maxLength={8000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></div>
+        <button className="btn small">Post</button>
+      </form>
+    </details>
+  );
+}
+
+interface ThumbRes { status: string; minViews: number; a: { views: number; clicks: number; ctrPct: number }; b: { views: number; clicks: number; ctrPct: number }; pValue: number | null; better: 'a' | 'b' | null; pathB: string }
+/** DEV-019: test a second thumbnail against the current one. */
+function ThumbTest({ gameId, run }: { gameId: string; run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [res, setRes] = useState<ThumbRes | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const load = async () => setRes(await api<ThumbRes>(`/dev/games/${gameId}/thumb-test`).catch(() => null));
+  return (
+    <details onToggle={(e) => { if ((e.target as HTMLDetailsElement).open) void load(); }}><summary>Thumbnail test</summary>
+      {res && (
+        <div className="small stack">
+          <p>Current picture: {res.a.views} views, {res.a.ctrPct}% clicked. New picture: {res.b.views} views, {res.b.ctrPct}% clicked.</p>
+          <p>{res.better ? `The ${res.better === 'b' ? 'new' : 'current'} picture does better (p = ${res.pValue}).` : `No clear winner yet (needs ${res.minViews} views of each and a clear difference).`}</p>
+          {res.status === 'running' && <div className="row"><button className="btn ghost small" onClick={() => run(async () => { await api(`/dev/games/${gameId}/thumb-test/end`, { method: 'POST', body: { keep: 'a' } }); await load(); }, 'Kept the current picture.')}>Keep current</button><button className="btn ghost small" onClick={() => run(async () => { await api(`/dev/games/${gameId}/thumb-test/end`, { method: 'POST', body: { keep: 'b' } }); await load(); }, 'Switched to the new picture.')}>Use new</button></div>}
+        </div>
+      )}
+      {(!res || res.status !== 'running') && (
+        <form className="row" onSubmit={(e) => { e.preventDefault(); void run(async () => {
+          if (!file) throw new Error('Choose a PNG, JPEG or WebP picture');
+          const r = await fetch(`${API_URL}/api/v1/dev/games/${gameId}/thumb-test`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type || 'image/png', 'x-h5-client': 'web' }, body: file });
+          if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error?.message ?? 'Upload failed');
+          await load();
+        }, 'Test started. Half of players now see the new picture.'); }}>
+          <div className="field"><label htmlFor={`tt-${gameId}`}>New thumbnail (PNG, JPEG or WebP, 300 KB max)</label><input id={`tt-${gameId}`} type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></div>
+          <button className="btn small">Start test</button>
+        </form>
+      )}
+    </details>
+  );
+}
+
+interface Aud { status: string; cohort: number; thresholds: { minFinishPct: number; maxFailPct: number; minLikePct: number }; funnel: { offered: number; opened: number; loaded: number; failed: number; finished: number; finishPct: number; failPct: number; likePct: number } }
+/** DEV-018: try an approved build with a cohort of opted-in players before release. */
+function AudienceTest({ buildId, run }: { buildId: string; run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [t, setT] = useState<Aud | null>(null);
+  const [cohort, setCohort] = useState('20');
+  useEffect(() => { void api<Aud>(`/dev/builds/${buildId}/audience-test`).then(setT).catch(() => setT(null)); }, [buildId]);
+  if (t) return (
+    <div className="small" data-testid="audience-test">
+      <strong>Audience test: {t.status}</strong> ({t.funnel.opened} of {t.cohort} testers)
+      <p>Offered {t.funnel.offered} · opened {t.funnel.opened} · loaded {t.funnel.loaded} · failed {t.funnel.failed} · finished {t.funnel.finished}</p>
+      <p>Finished {t.funnel.finishPct}% (need {t.thresholds.minFinishPct}%) · failed to load {t.funnel.failPct}% (max {t.thresholds.maxFailPct}%) · liked {t.funnel.likePct}% (need {t.thresholds.minLikePct}%)</p>
+    </div>
+  );
+  return (
+    <form className="row" onSubmit={(e) => { e.preventDefault(); void run(async () => setT(await api<Aud>(`/dev/builds/${buildId}/audience-test`, { method: 'POST', body: { cohort: Number(cohort) } })), 'Audience test started.'); }}>
+      <div className="field"><label htmlFor={`aud-${buildId}`}>Audience test with</label><select id={`aud-${buildId}`} value={cohort} onChange={(e) => setCohort(e.target.value)}><option value="10">10 players</option><option value="20">20 players</option><option value="50">50 players</option></select></div>
+      <button className="btn ghost small">Start audience test</button>
+    </form>
+  );
+}
+
+/** DIS-029: a collection of games you recommend, shown on your profile. */
+function CollectionForm({ run }: { run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [f, setF] = useState({ slug: '', title: '', description: '', games: '' });
+  return (
+    <details className="card"><summary>Make a collection of games you recommend</summary>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void run(async () => { const r = await api<{ note?: string }>('/dev/collections', { method: 'POST', body: { ...f, games: f.games.split(/[\s,]+/).filter(Boolean) } }); if (r.note) throw new Error(r.note); }, 'Collection saved. It is on your profile.'); }}>
+        <div className="field"><label htmlFor="col-t">Title</label><input id="col-t" required value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+        <div className="field"><label htmlFor="col-s">Address</label><input id="col-s" required pattern="[a-z0-9-]{2,60}" value={f.slug} onChange={(e) => setF({ ...f, slug: e.target.value })} /></div>
+        <div className="field"><label htmlFor="col-d">Description</label><input id="col-d" maxLength={600} value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+        <div className="field"><label htmlFor="col-g">Game addresses (separated by commas)</label><input id="col-g" required value={f.games} onChange={(e) => setF({ ...f, games: e.target.value })} /></div>
+        <button className="btn small">Save collection</button>
+      </form>
+    </details>
+  );
+}
+
+/** DEV-015: enter a released game in a jam that is taking entries. */
+function JamEntry({ games, run }: { games: DevGame[]; run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [jams, setJams] = useState<{ slug: string; title: string; phase: string }[]>([]);
+  const [pick, setPick] = useState({ jam: '', game: '' });
+  useEffect(() => { void api<{ items: { slug: string; title: string; phase: string }[] }>('/jams').then((r) => setJams(r.items.filter((j) => j.phase === 'submissions'))).catch(() => undefined); }, []);
+  if (!jams.length || !games.length) return null;
+  return (
+    <form className="card row" aria-label="Enter a jam" onSubmit={(e) => { e.preventDefault(); void run(() => api(`/jams/${pick.jam}/entries`, { method: 'POST', body: { devGameId: pick.game } }), 'Entered.'); }}>
+      <div className="field"><label htmlFor="je-j">Jam</label><select id="je-j" value={pick.jam} onChange={(e) => setPick({ ...pick, jam: e.target.value })}><option value="">Choose</option>{jams.map((j) => <option key={j.slug} value={j.slug}>{j.title}</option>)}</select></div>
+      <div className="field"><label htmlFor="je-g">Game</label><select id="je-g" value={pick.game} onChange={(e) => setPick({ ...pick, game: e.target.value })}><option value="">Choose</option>{games.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}</select></div>
+      <button className="btn small">Enter</button>
+    </form>
   );
 }

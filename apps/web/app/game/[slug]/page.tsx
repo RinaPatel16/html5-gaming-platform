@@ -13,7 +13,8 @@ import type { GameDetail } from '@/lib/types';
 import { Player } from '@/components/Player';
 
 /** The developer's own statement about AI use (charter: AI-generated content is labelled). */
-const AI_LABEL = { none: 'No AI-generated content', assets: 'Some art, sound or text made with AI tools', code: 'Some code written with AI tools', 'assets-and-code': 'Art, sound, text and code partly made with AI tools' } as const;
+import { AI_TEXT as AI_LABEL } from '@/components/GameCard';
+import { Devlogs, QualityScore } from './DevExtras';
 import { AdSlot, InterstitialAds, RewardedOffer } from '@/components/Ads';
 import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
@@ -101,6 +102,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
             </section>
           )}
           {g.capabilities.includes('multiplayer') && <RoomLauncher slug={g.slug} title={g.title} />}
+          {g.source === 'developer' && <Devlogs slug={g.slug} />}
           {guideFor(g.slug) && <p><Link href={`/guides/${g.slug}`}>How to play {g.title}: rules, scoring and tips</Link></p>}
           <p><Link href={`/forums/tips?game=${g.slug}`}>Tips from other players</Link> · <Link href={`/forums/game-talk?game=${g.slug}`}>Talk about {g.title}</Link></p>
           <ReportForm slug={g.slug} />
@@ -115,12 +117,13 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <InterstitialAds game={g.slug} />
           <RewardedOffer game={g.slug} />
           <AdSlot format="native" game={g.slug} />
+          <QualityScore slug={g.slug} />
           <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} variants={g.variants ?? ['standard']} defaultVariant={g.defaultVariant ?? 'standard'} />
           <section className="card">
             <h2>Game info</h2>
             <dl className="kv">
               <dt>Developer</dt><dd>{g.developerInfo?.profileSlug ? <Link href={`/developers/${g.developerInfo.profileSlug}`}>{g.developer}</Link> : g.developer}</dd>
-              {g.developerInfo && <><dt>AI use</dt><dd data-testid="ai-disclosure">{AI_LABEL[g.developerInfo.aiDisclosure]}{g.developerInfo.aiNotes ? `: ${g.developerInfo.aiNotes}` : ''}</dd></>}
+              {g.aiDisclosure && <><dt>AI use</dt><dd data-testid="ai-disclosure">{AI_LABEL[g.aiDisclosure]}{g.developerInfo?.aiNotes ? `: ${g.developerInfo.aiNotes}` : ''}</dd></>}
               <dt>Released</dt><dd>{g.releaseDate}</dd>
               <dt>Session</dt><dd>About {g.sessionMinutes} min</dd>
               <dt>Difficulty</dt><dd>{g.difficulty}</dd>

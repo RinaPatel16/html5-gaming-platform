@@ -43,11 +43,11 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
       );
       const res = await tx.query<{ id: string }>(
         `INSERT INTO games(slug,title,short_description,description,how_to_play,controls,developer,release_date,status,source,entry_path,thumbnail_path,
-           orientation,devices,inputs,session_minutes,difficulty,moods,accessibility,tags,capabilities,verification,min_duration_ms,size_kb,featured,licence_id)
-         VALUES ($1,$2,$3,$4,$5,$6,'H5 Platform Studio',$7,'published','original',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)
+           orientation,devices,inputs,session_minutes,difficulty,moods,accessibility,tags,capabilities,verification,min_duration_ms,size_kb,featured,licence_id,ai_disclosure)
+         VALUES ($1,$2,$3,$4,$5,$6,'H5 Platform Studio',$7,'published','original',$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,'assets-and-code')
          ON CONFLICT (slug) DO UPDATE SET title=$2, short_description=$3, description=$4, how_to_play=$5, controls=$6, entry_path=$8, thumbnail_path=$9,
            orientation=$10, devices=$11, inputs=$12, session_minutes=$13, difficulty=$14, moods=$15, accessibility=$16, tags=$17, capabilities=$18,
-           verification=$19, min_duration_ms=$20, size_kb=$21, licence_id=COALESCE(games.licence_id,$23),
+           verification=$19, min_duration_ms=$20, size_kb=$21, licence_id=COALESCE(games.licence_id,$23), ai_disclosure='assets-and-code',
            -- "Updated" badge must mean a real change: only bump updated_at when game content or build size changed.
            -- featured is left alone so an editor's choice survives restarts.
            updated_at = CASE WHEN (games.title, games.short_description, games.description, games.how_to_play, games.controls, games.capabilities, games.size_kb)

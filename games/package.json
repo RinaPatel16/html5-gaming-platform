@@ -11,5 +11,9 @@
   "dependencies": {
     "@h5/games-core": "workspace:*",
     "@h5/sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.4",
+    "phaser": "^3.90.0"
   }
 }

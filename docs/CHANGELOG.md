@@ -7,6 +7,10 @@
 - Admin: developer accounts (verify, suspend), build review queue, appeals.
 - Developer services through the SDK (the game never gets a portal token): signed per-game identity tokens that a developer's server checks with a server key; per-player game data with quotas (in the data export, deleted with the account); relay rooms for developer multiplayer games where both players must agree on the result; developer analytics with small numbers hidden, also as an API.
 - SDK inspector at /developers/inspector: frames a local build, logs and validates every message, simulates the host, ads, identity, data and failures, and checks runs.
+- Community: devlogs (screened, sent to game followers, reportable, moderated); game jams with trust-weighted votes from players who played, results hidden until enough votes, no cash prizes; featured verified developers on the home page; creator collections; AI-use labels on every card and game page (our originals say AI-assisted); a public quality score shown only with enough data.
+- Testing tools: community review by trusted reviewers who played the build (advice only; staff decide); audience tests with opted-in playtesters aged 16+; thumbnail A/B tests that report a winner only when the difference is significant.
+- Developer academy at /developers/academy: build rules, SDK reference, plain JavaScript and Phaser starter games (both pass file checks and certification in the tests), and Construct and Unity WebGL guides marked as not yet tested with those tools.
+- Certification now also fails games that call the SDK before the session starts, because the player ignores those messages.
 
 ## 0.7.0 (2026-12-24): Phase 5 (monetization framework, all off by default)
 - Provider operations: sync history and versions with restore, link health checks with automatic quarantine, licence records with territories and dates enforced on every listing and game start, quality reports, publisher-ads badge.

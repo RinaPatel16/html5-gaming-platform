@@ -29,7 +29,7 @@ function rolloutBucket(): number {
 }
 export interface BuildChoice { buildId: string | null; rollout: { buildId: string; percent: number; entryUrl: string } | null }
 
-export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel, build, previewToken }: {
+export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel, build, previewToken, onLoadResult }: {
   slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode; startLevel?: number;
   /** Developer games: the live build and any staged rollout. */
   build?: BuildChoice | null;
@@ -37,6 +37,8 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
   previewToken?: string;
   /** Play a friend's Challenge Link: same seed as their run, scored on the challenge board only. */
   challengeCode?: string;
+  /** Called once when the game loads or fails to load (audience tests, DEV-018). */
+  onLoadResult?: (ok: boolean) => void;
 }) {
   const choiceRef = useRef<{ entryUrl: string; buildId: string | null } | null>(null);
   const chooseBuild = () => {
@@ -137,7 +139,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     switch (msg.type) {
       case 'GAME_READY':
         setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); declaredRef.current = (msg.payload as PayloadMap['GAME_READY']).capabilities; setPhase('ready');
-        if (loadStartRef.current) { reportLoad(slug, true, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; }
+        if (loadStartRef.current) { reportLoad(slug, true, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; onLoadResult?.(true); }
         break;
       case 'GAME_START': setPhase('playing'); setLiveScore(0); track('game_start', { game: slug, mode: sessionRef.current?.mode ?? 'ranked' }); break;
       case 'GAME_REQUEST': {
@@ -235,7 +237,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
   useEffect(() => {
     if (phase !== 'loading') return;
     const t = setTimeout(() => {
-      if (loadStartRef.current) { reportLoad(slug, false, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; }
+      if (loadStartRef.current) { reportLoad(slug, false, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; onLoadResult?.(false); }
       setError('The game is taking too long to load.'); setPhase('error');
     }, LOAD_TIMEOUT_MS);
     return () => clearTimeout(t);

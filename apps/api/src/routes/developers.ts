@@ -7,6 +7,7 @@ import { config } from '../config';
 import { withTx } from '../db';
 import { ApiError, badRequest, conflict, forbidden, notFound, parse, rateLimit } from '../http';
 import { notify } from '../services/engagement';
+import { markReleased, notifyFollowers } from './groups';
 import { verifyIdentity } from '../services/identity';
 import { DATA_LIMITS } from './devservices';
 import { BUILDS_DIR, certifyBuild, checkBuild, confusable, DEFAULT_DEV_RULES, RESERVED_NAMES, storeBuild, type DevRules } from '../services/devbuilds';
@@ -183,7 +184,7 @@ export function developerRoutes(db: pg.Pool) {
       const ins = await tx.query('INSERT INTO studio_members(studio_id,user_id,role) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING', [id, t.user_id, b.role]);
       if (!ins.rowCount) throw conflict('Already a member');
       await audit(tx, u.id, 'studio.member.add', `studio:${id}`, { user: t.user_id, role: b.role });
-      await notify(tx, t.user_id, { kind: 'studio', title: 'You were added to a studio', link: '/developers/dashboard', dedupeKey: `studio:${id}:${t.user_id}` });
+      await notify(tx, t.user_id, { kind: 'studio', title: 'You were added to a studio', link: '/developers', dedupeKey: `studio:${id}:${t.user_id}` });
     });
     res.status(201).json({ ok: true });
   });
@@ -229,7 +230,7 @@ export function developerRoutes(db: pg.Pool) {
       await tx.query("UPDATE studio_members SET role='admin' WHERE studio_id=$1 AND user_id=$2", [id, u.id]);
       await tx.query("UPDATE studio_members SET role='owner' WHERE studio_id=$1 AND user_id=$2", [id, t.user_id]);
       await audit(tx, u.id, 'studio.transfer', `studio:${id}`, { to: t.user_id });
-      await notify(tx, t.user_id, { kind: 'studio', title: 'You are now the owner of a studio', link: '/developers/dashboard', dedupeKey: `studio-owner:${id}:${t.user_id}:${Date.now()}` });
+      await notify(tx, t.user_id, { kind: 'studio', title: 'You are now the owner of a studio', link: '/developers', dedupeKey: `studio-owner:${id}:${t.user_id}:${Date.now()}` });
     });
     res.json({ ok: true });
   });
@@ -424,6 +425,9 @@ export function developerRoutes(db: pg.Pool) {
       }
       await audit(tx, u.id, 'dev.release', `game:${g.slug}`, { build: build.id, version: build.version, percent: b.percent });
     });
+    // Followers hear about the first release and every full update (GD-018).
+    if (!g.live_build_id) await markReleased(db, g.game_id);
+    else if (b.percent === 100 && g.live_build_id !== build.id) await notifyFollowers(db, g.game_id, 'update', `Version ${build.version}`);
     res.json({ ok: true, percent: g.live_build_id ? b.percent : 100 });
   });
 
@@ -461,7 +465,7 @@ export function developerRoutes(db: pg.Pool) {
 
   r.get('/admin/developers', async (req, res) => {
     staffAdmin(req);
-    res.json({ items: (await db.query(`SELECT d.user_id, d.slug, d.display_name, d.status, d.verified_at, d.created_at, u.username,
+    res.json({ items: (await db.query(`SELECT d.user_id, d.slug, d.display_name, d.status, d.verified_at, d.featured_at, d.created_at, u.username,
         (SELECT count(*) FROM dev_games dg JOIN studio_members m ON m.studio_id=dg.studio_id WHERE m.user_id=d.user_id)::int AS games
       FROM developers d JOIN users u ON u.id=d.user_id ORDER BY d.created_at DESC LIMIT 200`)).rows });
   });
@@ -515,7 +519,7 @@ export function developerRoutes(db: pg.Pool) {
       }
       await audit(tx, a.id, `dev.build.${body.decision}`, `build:${b.id}`, { reason: body.notes || body.reasons.join(', '), reasons: body.reasons });
       const members = await tx.query<{ user_id: string }>("SELECT user_id FROM studio_members WHERE studio_id=$1 AND role IN ('owner','admin','developer')", [b.studio_id]);
-      for (const m of members.rows) await notify(tx, m.user_id, { kind: 'developer', title: body.decision === 'approve' ? `Version ${b.version} of ${b.slug} was approved` : `Version ${b.version} of ${b.slug} needs changes`, link: '/developers/dashboard', dedupeKey: `review:${b.id}:${m.user_id}` });
+      for (const m of members.rows) await notify(tx, m.user_id, { kind: 'developer', title: body.decision === 'approve' ? `Version ${b.version} of ${b.slug} was approved` : `Version ${b.version} of ${b.slug} needs changes`, link: '/developers', dedupeKey: `review:${b.id}:${m.user_id}` });
     });
     res.json({ status: body.decision === 'approve' ? 'approved' : 'rejected' });
   });
@@ -635,7 +639,7 @@ export async function recordBuildLoad(db: pg.Pool, buildId: string, ok: boolean)
     await db.query('UPDATE dev_games SET rollout_build_id=NULL, rollout_percent=0 WHERE id=$1', [s.id]);
     await db.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES (NULL,'dev.rollout.auto-stop',$1,$2)", [`build:${buildId}`, { reason: `failed to load ${s.failed} of ${s.ok + s.failed} times`, ok: s.ok, failed: s.failed }]);
     const owners = await db.query<{ user_id: string }>("SELECT m.user_id FROM dev_games dg JOIN studio_members m ON m.studio_id=dg.studio_id WHERE dg.id=$1 AND m.role IN ('owner','admin')", [s.id]);
-    for (const o of owners.rows) await notify(db, o.user_id, { kind: 'developer', title: 'A staged release was stopped because the new version kept failing to load', link: '/developers/dashboard', dedupeKey: `autostop:${buildId}:${o.user_id}` });
+    for (const o of owners.rows) await notify(db, o.user_id, { kind: 'developer', title: 'A staged release was stopped because the new version kept failing to load', link: '/developers', dedupeKey: `autostop:${buildId}:${o.user_id}` });
   }
 }
 

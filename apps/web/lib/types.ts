@@ -1,4 +1,7 @@
+export type AiDisclosure = 'none' | 'assets' | 'code' | 'assets-and-code';
 export interface GameCard {
+  aiDisclosure?: AiDisclosure | null;
+  thumbTest?: { id: string; urlB: string } | null;
   id: string; slug: string; title: string; shortDescription: string; developer: string; releaseDate: string; source: string;
   categories: string[]; tags: string[]; thumbnailUrl: string; orientation: 'portrait' | 'landscape' | 'any'; devices: string[]; inputs: string[];
   sessionMinutes: number; difficulty: string; ageRating: string; moods: string[]; accessibility: string[]; capabilities: string[];

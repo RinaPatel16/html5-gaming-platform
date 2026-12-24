@@ -23,6 +23,9 @@
 - Dependabot npm updates failed on their first run (GitHub Actions updates work; 4 Dependabot PRs for action versions are open and not merged).
 - Developer builds: malware scanning is pattern-based (executables, miners, EICAR, outside scripts); a real antivirus engine (for example ClamAV) needs a hosting decision. Unreleased builds are served from the games origin at an unguessable address so reviewers and certification can open them.
 - Developer terms are a draft (version draft-2026-12) waiting for legal review; the developer portal stays off until the owner approves them.
+- The Construct and Unity WebGL guides in the developer academy have not been tried with real exports from those tools.
+- A thumbnail test's winning image is replaced if the developer releases a new build with its own thumbnail.
+- Trust scores and the quality score use simple fixed weights; they have not been tuned on real players yet.
 - Build certification runs one build at a time on a fixed local port (CERT_PORT, default 4199).
 - Rate limiting is in-memory (single instance); needs shared store before horizontal scale.
 - Prism Breaker and Reflex Lab use plausibility checks, not full replay; scores labelled accordingly.
