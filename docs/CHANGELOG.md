@@ -8,6 +8,7 @@
 - Phone as controller (SOC-010): the big-screen player shows a QR code; one phone pairs and its buttons play the game.
 - Co-play recommendations (REC-003): trained daily, used only when there is enough data and they beat most-played. Licensed retro collections (DIS-027, /retro), swipe feed (DIS-042, /swipe), React Native readiness (PRF-006, docs/mobile/REACT_NATIVE.md).
 - Fix: changing one field of a collection no longer resets its visibility, sort and kind.
+- Fix: two shop purchases at the same moment could deadlock on the player row (found by CI); coin spending now takes a lock that does not clash with the purchase rows.
 
 ## Phase 7: global reach
 - Publisher portal (flag 'publisher-portal', off): businesses sign up, try everything with sandbox keys, and get live keys once staff verify them. They pick games whose rights allow distribution (developers opt in per game), list the sites allowed to embed, and get embed code, QR launch codes, signed webhooks and daily counts. Partner API for the catalogue and counts, with per-key limits. Integration guide at /publishers/docs.

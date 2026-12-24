@@ -35,7 +35,7 @@ export async function coinBalance(db: Db, userId: string) {
  */
 export async function awardCoins(tx: pg.PoolClient, userId: string, amount: number, reason: string, key: string): Promise<number> {
   if (amount <= 0 || !(await flag(tx, 'coins'))) return 0;
-  const u = (await tx.query<{ kind: string }>('SELECT kind FROM users WHERE id=$1 FOR UPDATE', [userId])).rows[0];
+  const u = (await tx.query<{ kind: string }>('SELECT kind FROM users WHERE id=$1 FOR NO KEY UPDATE', [userId])).rows[0];
   if (!u || u.kind === 'guest') return 0;
   const rules = await economyRules(tx);
   const today = Number((await tx.query<{ n: string }>("SELECT coalesce(sum(amount),0) AS n FROM coin_ledger WHERE user_id=$1 AND amount > 0 AND origin='earned' AND created_at >= date_trunc('day', now())", [userId])).rows[0]!.n);
@@ -47,7 +47,8 @@ export async function awardCoins(tx: pg.PoolClient, userId: string, amount: numb
 
 /** Spend coins atomically (earned coins first). Throws 'insufficient' when the balance is too low. */
 export async function spendCoins(tx: pg.PoolClient, userId: string, amount: number, reason: string, key: string) {
-  await tx.query('SELECT 1 FROM users WHERE id=$1 FOR UPDATE', [userId]);
+  // FOR NO KEY UPDATE, not FOR UPDATE: concurrent purchases already hold a key-share lock on this row from their own inserts, and FOR UPDATE would deadlock with them.
+  await tx.query('SELECT 1 FROM users WHERE id=$1 FOR NO KEY UPDATE', [userId]);
   const bal = await coinBalance(tx, userId);
   if (bal.total < amount) throw new Error('insufficient');
   const fromEarned = Math.min(amount, bal.earned);
