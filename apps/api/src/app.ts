@@ -25,6 +25,7 @@ import { adRoutes } from './routes/ads';
 import { premiumRoutes } from './routes/premium';
 import { economyRoutes } from './routes/economy';
 import { developerRoutes } from './routes/developers';
+import { devServiceRoutes } from './routes/devservices';
 import { handleWebhook, WebhookError } from './services/payments';
 import { familyRoutes } from './routes/family';
 import { roomRoutes } from './routes/rooms';
@@ -114,6 +115,7 @@ export function createApp(db: pg.Pool) {
   v1.use(premiumRoutes(db));
   v1.use(economyRoutes(db));
   v1.use(developerRoutes(db));
+  v1.use(devServiceRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

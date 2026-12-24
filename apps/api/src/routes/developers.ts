@@ -7,6 +7,8 @@ import { config } from '../config';
 import { withTx } from '../db';
 import { ApiError, badRequest, conflict, forbidden, notFound, parse, rateLimit } from '../http';
 import { notify } from '../services/engagement';
+import { verifyIdentity } from '../services/identity';
+import { DATA_LIMITS } from './devservices';
 import { BUILDS_DIR, certifyBuild, checkBuild, confusable, DEFAULT_DEV_RULES, RESERVED_NAMES, storeBuild, type DevRules } from '../services/devbuilds';
 import { rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -552,6 +554,73 @@ export function developerRoutes(db: pg.Pool) {
     res.json(rules);
   });
 
+  /* ---------- Developer services (Phase 6 C) ---------- */
+
+  /** Server API keys for the developer's own backend (DEV-006 analytics API, DEV-007 identity checks). */
+  r.post('/dev/games/:id/api-keys', async (req, res) => {
+    const { u } = await requireDev(req);
+    const g = await gameOf(parse(z.string().uuid(), req.params.id));
+    await needRole(u.id, g.studio_id, 'admin');
+    const b = parse(z.object({ label: z.string().trim().min(2).max(60) }), req.body);
+    if ((await db.query('SELECT count(*)::int AS n FROM dev_api_keys WHERE dev_game_id=$1 AND revoked_at IS NULL', [g.id])).rows[0].n >= 5) throw conflict('A game can have at most 5 active keys. Revoke one first.');
+    const key = `dk_${randomBytes(24).toString('base64url')}`;
+    const row = (await db.query('INSERT INTO dev_api_keys(dev_game_id,key_hash,label,created_by) VALUES ($1,$2,$3,$4) RETURNING id', [g.id, createHash('sha256').update(key).digest('hex'), b.label, u.id])).rows[0];
+    await db.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'dev.api-key.create',$2,$3)", [u.id, g.slug, { label: b.label, reason: 'developer created a server key' }]);
+    res.status(201).json({ id: row.id, key, note: 'Keep this key on your server only. Never put it in your game files. It is not shown again.' });
+  });
+  r.get('/dev/games/:id/api-keys', async (req, res) => {
+    const { u } = await requireDev(req);
+    const g = await gameOf(parse(z.string().uuid(), req.params.id));
+    await needRole(u.id, g.studio_id, 'viewer');
+    res.json({ items: (await db.query('SELECT id, label, created_at, last_used_at, revoked_at FROM dev_api_keys WHERE dev_game_id=$1 ORDER BY created_at DESC', [g.id])).rows });
+  });
+  r.delete('/dev/api-keys/:id', async (req, res) => {
+    const { u } = await requireDev(req);
+    const k = (await db.query('SELECT k.id, dg.studio_id, g.slug FROM dev_api_keys k JOIN dev_games dg ON dg.id=k.dev_game_id JOIN games g ON g.id=dg.game_id WHERE k.id=$1', [parse(z.string().uuid(), req.params.id)])).rows[0];
+    if (!k) throw notFound('Key');
+    await needRole(u.id, k.studio_id, 'admin');
+    await db.query('UPDATE dev_api_keys SET revoked_at=now() WHERE id=$1 AND revoked_at IS NULL', [k.id]);
+    await db.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'dev.api-key.revoke',$2,$3)", [u.id, k.slug, { key: k.id, reason: 'developer revoked a server key' }]);
+    res.status(204).end();
+  });
+
+  r.get('/dev/games/:id/analytics', async (req, res) => {
+    const { u } = await requireDev(req);
+    const g = await gameOf(parse(z.string().uuid(), req.params.id));
+    await needRole(u.id, g.studio_id, 'viewer');
+    const q = parse(z.object({ days: z.coerce.number().int().min(1).max(90).default(30) }), req.query);
+    res.json(await gameAnalytics(db, g.game_id, g.id, q.days));
+  });
+  r.get('/dev/games/:id/data-usage', async (req, res) => {
+    const { u } = await requireDev(req);
+    const g = await gameOf(parse(z.string().uuid(), req.params.id));
+    await needRole(u.id, g.studio_id, 'viewer');
+    const row = (await db.query("SELECT count(DISTINCT user_id)::int AS players, count(*)::int AS keys, coalesce(sum(bytes),0)::int AS bytes FROM game_data WHERE game_id=$1 AND scope='live'", [g.game_id])).rows[0];
+    res.json({ ...row, limits: { maxKeys: DATA_LIMITS.maxKeys, maxValueBytes: DATA_LIMITS.maxValueBytes, maxTotalBytes: DATA_LIMITS.maxTotalBytes } });
+  });
+
+  /* Server-to-server API, authenticated with a game's server key (Authorization: Bearer dk_...). */
+  const keyGame = async (req: Request) => {
+    const raw = req.header('authorization')?.replace(/^Bearer\s+/, '') ?? '';
+    if (!raw.startsWith('dk_')) throw new ApiError(401, 'unauthorized', 'Send your server key as Authorization: Bearer dk_...');
+    const k = (await db.query(`UPDATE dev_api_keys k SET last_used_at=now() FROM dev_games dg JOIN games g ON g.id=dg.game_id
+      WHERE k.key_hash=$1 AND k.revoked_at IS NULL AND dg.id=k.dev_game_id RETURNING dg.id AS dev_game_id, dg.game_id, g.slug`, [createHash('sha256').update(raw).digest('hex')])).rows[0];
+    if (!k) throw new ApiError(401, 'unauthorized', 'Unknown or revoked server key');
+    return k as { dev_game_id: string; game_id: string; slug: string };
+  };
+  r.post('/dev-api/identity/verify', rateLimit('dev-api', 600, 60_000), async (req, res) => {
+    const k = await keyGame(req);
+    const b = parse(z.object({ token: z.string().min(10).max(2000) }), req.body);
+    const v = verifyIdentity(b.token, k.slug);
+    if (!v.ok) { res.status(400).json({ valid: false, reason: v.reason }); return; }
+    res.json({ valid: true, claims: v.claims });
+  });
+  r.get('/dev-api/analytics', rateLimit('dev-api', 600, 60_000), async (req, res) => {
+    const k = await keyGame(req);
+    const q = parse(z.object({ days: z.coerce.number().int().min(1).max(90).default(30) }), req.query);
+    res.json(await gameAnalytics(db, k.game_id, k.dev_game_id, q.days));
+  });
+
   return r;
 }
 
@@ -572,3 +641,29 @@ export async function recordBuildLoad(db: pg.Pool, buildId: string, ok: boolean)
 
 /** Removes a stored build's files (used when a build is retired by staff). */
 export function deleteBuildFiles(buildId: string) { rmSync(join(BUILDS_DIR, buildId), { recursive: true, force: true }); }
+
+/** Below this many players a number is hidden, so a developer can't single out a player (DEV-006). */
+export const MIN_COHORT = 5;
+/**
+ * Developer analytics (DEV-006): plays, players, finishes, play time and load health per day.
+ * Player counts under MIN_COHORT are shown as null. There is no revenue yet: revenue share is not switched on.
+ */
+export async function gameAnalytics(db: pg.Pool, gameId: string, devGameId: string, days: number) {
+  const daysRows = (await db.query(`SELECT d::date AS day,
+      (SELECT count(*) FROM game_sessions s WHERE s.game_id=$1 AND NOT s.preview AND s.started_at >= d AND s.started_at < d + interval '1 day')::int AS plays,
+      (SELECT count(DISTINCT user_id) FROM game_sessions s WHERE s.game_id=$1 AND NOT s.preview AND s.started_at >= d AND s.started_at < d + interval '1 day')::int AS players,
+      (SELECT count(*) FROM game_sessions s WHERE s.game_id=$1 AND NOT s.preview AND s.status='finished' AND s.started_at >= d AND s.started_at < d + interval '1 day')::int AS finished,
+      (SELECT coalesce(round(avg(duration_ms))::int, 0) FROM game_sessions s WHERE s.game_id=$1 AND NOT s.preview AND s.status='finished' AND s.started_at >= d AND s.started_at < d + interval '1 day') AS avg_ms,
+      (SELECT coalesce(sum(l.ok),0) FROM build_loads l JOIN dev_builds b ON b.id=l.build_id WHERE b.dev_game_id=$2 AND l.day=d::date)::int AS loads_ok,
+      (SELECT coalesce(sum(l.failed),0) FROM build_loads l JOIN dev_builds b ON b.id=l.build_id WHERE b.dev_game_id=$2 AND l.day=d::date)::int AS loads_failed
+    FROM generate_series(current_date - ($3::int - 1), current_date, interval '1 day') AS d ORDER BY d`, [gameId, devGameId, days])).rows;
+  const total = (await db.query(`SELECT count(*)::int AS plays, count(DISTINCT user_id)::int AS players, count(*) FILTER (WHERE status='finished')::int AS finished
+    FROM game_sessions WHERE game_id=$1 AND NOT preview AND started_at > now() - make_interval(days => $2)`, [gameId, days])).rows[0];
+  const hide = (n: number) => (n > 0 && n < MIN_COHORT ? null : n);
+  return {
+    days, minCohort: MIN_COHORT,
+    totals: { plays: total.plays, players: hide(total.players), finishRate: total.plays ? Math.round((total.finished / total.plays) * 100) : null },
+    daily: daysRows.map((d) => ({ day: d.day, plays: d.plays, players: hide(d.players), finished: d.finished, avgSeconds: Math.round(d.avg_ms / 1000), loadsOk: d.loads_ok, loadsFailed: d.loads_failed })),
+    revenue: { enabled: false, note: 'Revenue share is not switched on yet, so there is no revenue to report.' },
+  };
+}

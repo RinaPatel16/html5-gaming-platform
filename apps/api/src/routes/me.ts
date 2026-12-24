@@ -232,6 +232,7 @@ export function meRoutes(db: pg.Pool) {
       analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
       newsletter: await q(`SELECT status, consent_text, created_at, confirmed_at, unsubscribed_at FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)`),
       items: await q('SELECT item_id, source_ref, granted_at FROM user_items WHERE user_id=$1 ORDER BY granted_at'),
+      gameData: await q("SELECT g.slug AS game, d.key, d.value, d.updated_at FROM game_data d JOIN games g ON g.id=d.game_id WHERE d.user_id=$1 AND d.scope='live' ORDER BY g.slug, d.key"),
       forumThreads: await q("SELECT id, category, title, body, status, created_at FROM forum_threads WHERE author_id=$1 AND status <> 'removed' ORDER BY created_at"),
       forumPosts: await q("SELECT id, thread_id, body, status, created_at FROM forum_posts WHERE author_id=$1 AND status <> 'removed' ORDER BY created_at"),
       reviews: await q("SELECT g.slug AS game, r.body, r.status, r.helpful, r.created_at FROM game_reviews r JOIN games g ON g.id=r.game_id WHERE r.user_id=$1 AND r.status <> 'removed'"),
@@ -304,7 +305,7 @@ export function meRoutes(db: pg.Pool) {
           await tx.query('UPDATE groups SET owner_id=$2 WHERE id=$1', [g.id, next.user_id]);
         } else await tx.query("UPDATE groups SET status='removed' WHERE id=$1", [g.id]);
       }
-      for (const t of ['group_members', 'follows', 'wishlists']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['group_members', 'follows', 'wishlists', 'game_data']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM playlists WHERE owner_id=$1', [u.id]);
       await tx.query('UPDATE ad_views SET user_id=NULL WHERE user_id=$1', [u.id]);
       // Nothing renews for a deleted account; payment records are kept (without the account link) for accounting.

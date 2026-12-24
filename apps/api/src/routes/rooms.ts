@@ -6,14 +6,14 @@ import { randomBytes } from 'node:crypto';
 import { requireUser, type AuthUser } from '../auth';
 import { withTx } from '../db';
 import { ApiError, badRequest, forbidden, notFound, parse, rateLimit } from '../http';
-import { ROOM_ENGINES } from '../services/rooms';
+import { engineFor, ROOM_ENGINES } from '../services/rooms';
 import { isBlockedEitherWay } from './social';
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const code = z.string().trim().toUpperCase().regex(/^[A-Z2-9]{6}$/);
 const forfeitMs = () => Number(process.env.ROOM_FORFEIT_MS ?? 60_000);
 
-interface Room { code: string; game_id: string; slug: string; kind: string; pool: string; status: 'waiting' | 'playing' | 'over'; players: string[]; moves: number[]; first_seat: number; winner: number | null; end_reason: string | null; rematch: number[]; games_played: number; family_id: string | null }
+interface Room { code: string; game_id: string; slug: string; kind: string; pool: string; status: 'waiting' | 'playing' | 'over'; players: string[]; moves: number[]; first_seat: number; winner: number | null; end_reason: string | null; rematch: number[]; games_played: number; family_id: string | null; reports?: (number | null)[] }
 interface Sub { res: Response; userId: string }
 
 /**
@@ -39,7 +39,7 @@ export function roomRoutes(db: pg.Pool) {
   };
   async function view(room: Room, userId: string) {
     const seat = room.players.indexOf(userId);
-    const st = ROOM_ENGINES[room.slug]!.replay(room.moves, room.first_seat)!;
+    const st = engineFor(room.slug).replay(room.moves, room.first_seat)!;
     const watchers = [...(subs.get(room.code) ?? [])].filter((s) => !room.players.includes(s.userId));
     return {
       code: room.code, game: room.slug, kind: room.kind, seat, names: await names(room), connected: room.players.map((_, i) => connected(room, i)),
@@ -62,8 +62,10 @@ export function roomRoutes(db: pg.Pool) {
     throw new Error('Could not allocate a room code');
   }
   async function gameFor(tx: pg.PoolClient, slug: string) {
-    const g = (await tx.query("SELECT id FROM games WHERE slug=$1 AND status='published'", [slug])).rows[0];
-    if (!g || !ROOM_ENGINES[slug]) throw badRequest('This game has no two-player rooms');
+    const g = (await tx.query("SELECT id, source, capabilities FROM games WHERE slug=$1 AND status='published'", [slug])).rows[0];
+    // Our own games have a referee; developer games that declare 'multiplayer' get relay rooms (DEV-010).
+    const relay = g?.source === 'developer' && (g.capabilities as string[]).includes('multiplayer');
+    if (!g || (!ROOM_ENGINES[slug] && !relay)) throw badRequest('This game has no two-player rooms');
     return g.id as string;
   }
   // Quick match keeps under-16s, adults and guests in separate pools (SOC-021).
@@ -73,7 +75,7 @@ export function roomRoutes(db: pg.Pool) {
     return (await db.query('SELECT age_band FROM users WHERE id=$1', [u.id])).rows[0]?.age_band === '13-15' ? 'u16' : 'adult';
   }
   async function finish(tx: pg.PoolClient, room: Room, winner: number, reason: string) {
-    await tx.query("UPDATE rooms SET status='over', winner=$2, end_reason=$3, rematch='{}', updated_at=now() WHERE code=$1", [room.code, winner, reason]);
+    await tx.query("UPDATE rooms SET status='over', winner=$2, end_reason=$3, rematch='{}', reports='{null,null}', updated_at=now() WHERE code=$1", [room.code, winner, reason]);
     await tx.query('INSERT INTO room_results(code,game_id,players,winner,reason,moves) VALUES ($1,$2,$3,$4,$5,$6)', [room.code, room.game_id, room.players, winner, reason, room.moves]);
   }
 
@@ -159,13 +161,37 @@ export function roomRoutes(db: pg.Pool) {
       if (room.status !== 'playing') throw new ApiError(409, 'not_playing', 'The game is not in progress');
       // n is the number of moves the sender has seen; a stale or duplicate send is refused, never applied twice.
       if (body.n !== room.moves.length) throw new ApiError(409, 'stale', 'The board changed. Try again.');
-      const engine = ROOM_ENGINES[room.slug]!;
+      const engine = engineFor(room.slug);
       if (engine.replay(room.moves, room.first_seat)!.turn !== seat) throw new ApiError(409, 'not_your_turn', 'It is not your turn');
       const moves = [...room.moves, body.move];
       const next = engine.replay(moves, room.first_seat);
       if (!next) throw badRequest('That move is not allowed');
       await tx.query('UPDATE rooms SET moves=$2, turn_started_at=now(), updated_at=now() WHERE code=$1', [c, moves]);
-      if (next.winner !== null) await finish(tx, { ...room, moves }, next.winner, next.winner === -1 ? 'draw' : 'four');
+      if (next.winner !== null) await finish(tx, { ...room, moves }, next.winner, !ROOM_ENGINES[room.slug] ? 'move-limit' : next.winner === -1 ? 'draw' : 'four');
+    });
+    await broadcast(c);
+    res.json({ ok: true });
+  });
+
+  /** Relay rooms (DEV-010): each player reports who won (seat, or -1 for a draw). Matching reports end the game; a mismatch is a disputed draw. */
+  r.post('/rooms/:code/report', rateLimit('room-move', 240, 60_000), async (req, res) => {
+    const u = requireUser(req);
+    const c = parse(code, req.params.code);
+    const body = parse(z.object({ winner: z.number().int().min(-1).max(1) }), req.body);
+    await withTx(db, async (tx) => {
+      const room = await load(tx, c, true);
+      if (!room) throw noRoom();
+      if (ROOM_ENGINES[room.slug]) throw badRequest('The server decides the result in this game');
+      const seat = room.players.indexOf(u.id);
+      if (seat < 0) throw new ApiError(403, 'forbidden', 'Spectators cannot report results');
+      if (room.status !== 'playing') throw new ApiError(409, 'not_playing', 'The game is not in progress');
+      const reports = [...(room.reports ?? [null, null])];
+      reports[seat] = body.winner;
+      await tx.query('UPDATE rooms SET reports=$2, updated_at=now() WHERE code=$1', [c, reports]);
+      if (reports[0] !== null && reports[1] !== null) {
+        if (reports[0] === reports[1]) await finish(tx, room, reports[0]!, 'agreed');
+        else await finish(tx, room, -1, 'disputed');
+      }
     });
     await broadcast(c);
     res.json({ ok: true });

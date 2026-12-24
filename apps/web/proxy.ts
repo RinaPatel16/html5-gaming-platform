@@ -18,7 +18,8 @@ export function proxy(request: NextRequest) {
     `img-src 'self' data: blob: ${GAMES} ${API}`, // API serves moderated player screenshots (SOC-016)
     `media-src 'self' blob: ${GAMES} ${API}`,
     `connect-src 'self' ${API}${isDev ? ' ws:' : ''}`,
-    `frame-src ${GAMES}`,
+    // The SDK inspector (DEV-008) frames a developer's own build from their machine or an https address.
+    `frame-src ${GAMES}${request.nextUrl.pathname.startsWith('/developers/inspector') ? ' http://localhost:* http://127.0.0.1:* https:' : ''}`,
     "worker-src 'self'",
     "manifest-src 'self'",
     "object-src 'none'",

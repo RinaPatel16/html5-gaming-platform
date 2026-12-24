@@ -8,14 +8,15 @@ import { api, ensureUser } from '@/lib/client-api';
 import { readPrefs } from '@/components/PrefsMenu';
 
 interface Room extends RoomState { code: string; game: string; kind: string; rematch: number[]; gamesPlayed: number }
-type Game = { title: string; entryUrl: string; gamesOrigin: string };
+type Game = { title: string; entryUrl: string; gamesOrigin: string; relay: boolean };
 
 /**
  * Live room host (SOC-002, SOC-008, SOC-009). The game runs in the usual sandboxed frame; this page relays its moves
  * to the server and the server's state back to it. Updates arrive over Server-Sent Events, which reconnect by
  * themselves; the full state is resent on every reconnect, so nothing is lost.
  */
-export function RoomPlayer({ code, games }: { code: string; games: Record<string, Game> }) {
+export function RoomPlayer({ code, games: preloaded }: { code: string; games: Record<string, Game> }) {
+  const [games, setGames] = useState(preloaded);
   const [room, setRoom] = useState<Room | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [online, setOnline] = useState(true);
@@ -27,6 +28,13 @@ export function RoomPlayer({ code, games }: { code: string; games: Record<string
   const roomRef = useRef<Room | null>(null);
   const readyRef = useRef(false);
   const game = room ? games[room.game] : undefined;
+  // A developer game's room: fetch its details (relay room, the players report the result).
+  useEffect(() => {
+    if (!room || games[room.game]) return;
+    void api<{ title: string; entryUrl: string; gamesOrigin: string; build?: { buildId: string | null } | null }>(`/games/${room.game}`)
+      .then((g) => setGames((m) => ({ ...m, [room.game]: { title: g.title, entryUrl: g.entryUrl, gamesOrigin: g.gamesOrigin, relay: true } })))
+      .catch((e) => setErr((e as Error).message));
+  }, [room, games]);
 
   const push = useCallback((r: Room) => {
     if (!readyRef.current) return;
@@ -74,6 +82,12 @@ export function RoomPlayer({ code, games }: { code: string; games: Record<string
       api(`/rooms/${code}/move`, { method: 'POST', body: { move: (m.payload as { move: number }).move, n: r.moves.length } })
         .catch((e) => { setErr((e as Error).message); push(r); }); // put the game back in step with the server
     }
+    if (m.type === 'GAME_REQUEST') {
+      const p = m.payload as { requestId: number; op: string; value?: unknown };
+      const reply = (ok: boolean, result?: unknown, error?: string) => bridgeRef.current?.send('HOST_RESPONSE', { requestId: p.requestId, ok, ...(result !== undefined ? { result } : {}), ...(error ? { error } : {}) });
+      if (p.op !== 'room.result') { reply(false, undefined, 'Only room results are available in a live room'); return; }
+      api(`/rooms/${code}/report`, { method: 'POST', body: { winner: p.value } }).then(() => reply(true, true)).catch((e) => reply(false, undefined, (e as Error).message));
+    }
   }, [code, push]);
 
   useEffect(() => {
@@ -94,7 +108,7 @@ export function RoomPlayer({ code, games }: { code: string; games: Record<string
   const me = room.seat;
   const opp = me >= 0 ? 1 - me : -1;
   const status = room.status === 'waiting' ? 'Waiting for someone to join'
-    : room.status === 'over' ? (room.winner === -1 ? 'Draw' : me < 0 ? `${room.names[room.winner!]} won` : room.winner === me ? 'You won' : `${room.names[opp]} won`) + (room.reason === 'left' ? ' (the other player left)' : room.reason === 'disconnected' ? ' (the other player lost connection)' : '')
+    : room.status === 'over' ? (room.winner === -1 ? 'Draw' : me < 0 ? `${room.names[room.winner!]} won` : room.winner === me ? 'You won' : `${room.names[opp]} won`) + (room.reason === 'left' ? ' (the other player left)' : room.reason === 'disconnected' ? ' (the other player lost connection)' : room.reason === 'disputed' ? ' (the players reported different results)' : room.reason === 'move-limit' ? ' (move limit reached)' : '')
     : me < 0 ? `${room.names[room.turn]} to play` : room.turn === me ? 'Your turn' : `${room.names[opp]}'s turn`;
   const canClaim = oppGoneAt !== null && now - oppGoneAt >= 60_000;
   const quality = rtt === null ? 'unknown' : rtt < 150 ? 'good' : rtt < 400 ? 'fair' : 'poor';

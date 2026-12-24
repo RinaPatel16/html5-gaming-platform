@@ -18,3 +18,17 @@ const stackFour: RoomEngine = {
 };
 
 export const ROOM_ENGINES: Record<string, RoomEngine> = { 'stack-four': stackFour };
+
+/** The most moves a relay game may have before it ends as a draw. */
+export const RELAY_MAX_MOVES = 500;
+/**
+ * Relay rooms for developer games (DEV-010). The server can't know the rules, so it only keeps turns, passes moves on
+ * and stores them for reconnects. The result counts only when both players report the same one, and never gives rewards.
+ */
+export const RELAY_ENGINE: RoomEngine = {
+  replay(moves, firstSeat) {
+    const turn = moves.length % 2 === 0 ? firstSeat : 1 - firstSeat;
+    return { turn, winner: moves.length >= RELAY_MAX_MOVES ? -1 : null };
+  },
+};
+export const engineFor = (slug: string): RoomEngine => ROOM_ENGINES[slug] ?? RELAY_ENGINE;

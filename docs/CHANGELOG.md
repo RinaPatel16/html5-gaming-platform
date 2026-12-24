@@ -5,6 +5,8 @@
 - Build pipeline: zip upload with size, file and zip-bomb limits; file checks (paths, types, disguised executables, outside scripts, miner and EICAR patterns); certification in headless Chromium (SDK handshake, errors, outside requests, 360 px fit, load size); human review with rights and content gates, fixed rejection reasons with advice, appeals to a second reviewer, resubmission cooldown and daily limits.
 - Release: owner previews and expiring playtest links (practice only, no rewards), staged rollout to 5–100% of players with automatic stop when loads fail, release history and rollback, load health per build. Game pages show the studio and its AI-use statement.
 - Admin: developer accounts (verify, suspend), build review queue, appeals.
+- Developer services through the SDK (the game never gets a portal token): signed per-game identity tokens that a developer's server checks with a server key; per-player game data with quotas (in the data export, deleted with the account); relay rooms for developer multiplayer games where both players must agree on the result; developer analytics with small numbers hidden, also as an API.
+- SDK inspector at /developers/inspector: frames a local build, logs and validates every message, simulates the host, ads, identity, data and failures, and checks runs.
 
 ## 0.7.0 (2026-12-24): Phase 5 (monetization framework, all off by default)
 - Provider operations: sync history and versions with restore, link health checks with automatic quarantine, licence records with territories and dates enforced on every listing and game start, quality reports, publisher-ads badge.

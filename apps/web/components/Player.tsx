@@ -67,6 +67,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
   const [log, setLog] = useState<InspectorEntry[]>([]);
   const [inspector, setInspector] = useState(false);
   const [declared, setDeclared] = useState<string[] | null>(null);
+  const declaredRef = useRef<string[]>([]);
   const loadStartRef = useRef(0);
   const [theatre, setTheatre] = useState(false);
   const [showControls, setShowControls] = useState(false);
@@ -135,10 +136,29 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
   const onEvent = useCallback(async (msg: GameMessage) => {
     switch (msg.type) {
       case 'GAME_READY':
-        setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); setPhase('ready');
+        setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); declaredRef.current = (msg.payload as PayloadMap['GAME_READY']).capabilities; setPhase('ready');
         if (loadStartRef.current) { reportLoad(slug, true, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; }
         break;
       case 'GAME_START': setPhase('playing'); setLiveScore(0); track('game_start', { game: slug, mode: sessionRef.current?.mode ?? 'ranked' }); break;
+      case 'GAME_REQUEST': {
+        // Platform services (DEV-007 identity, DEV-009 data), answered for the current session only.
+        const p = msg.payload as PayloadMap['GAME_REQUEST'];
+        const reply = (ok: boolean, result?: unknown, error?: string) => bridgeRef.current?.send('HOST_RESPONSE', { requestId: p.requestId, ok, ...(result !== undefined ? { result } : {}), ...(error ? { error } : {}) });
+        const sid = sessionRef.current?.sessionId;
+        const need = p.op === 'identity' ? 'identity' : p.op.startsWith('data.') ? 'data' : null;
+        if (!sid || !need) { reply(false, undefined, 'Not available here'); break; }
+        if (!declaredRef.current.includes(need)) { reply(false, undefined, `Declare the '${need}' capability in ready() first`); break; }
+        const base = `/game-sessions/${sid}`;
+        const k = p.key ? `/data/${encodeURIComponent(p.key)}` : '/data';
+        const call: Promise<unknown> =
+          p.op === 'identity' ? api<{ token: string; playerId: string; name: string | null; guest: boolean }>(`${base}/identity`, { method: 'POST' }).then(({ token, playerId, name, guest }) => ({ token, playerId, name, guest }))
+          : p.op === 'data.get' ? api<{ value: unknown }>(`${base}${k}`).then((x) => x.value)
+          : p.op === 'data.set' ? api(`${base}${k}`, { method: 'PUT', body: { value: p.value } }).then(() => true)
+          : p.op === 'data.delete' ? api(`${base}${k}`, { method: 'DELETE' }).then(() => true)
+          : api<{ keys: string[] }>(`${base}/data`).then((x) => x.keys);
+        call.then((v) => reply(true, v)).catch((e) => reply(false, undefined, (e as Error).message));
+        break;
+      }
       case 'GAME_SAVE': {
         if (!usesSave || saveStateRef.current === 'conflict') break;
         pendingSaveRef.current = { data: (msg.payload as PayloadMap['GAME_SAVE']).data };

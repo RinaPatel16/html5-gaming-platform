@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1519,6 +1519,11 @@ test('developer portal (off by default): sign up, upload, certify, review, relea
     await expect(page.getByText('Released.')).toBeVisible();
     await page.goto(`/game/${slug}`);
     await expect(page.getByTestId('ai-disclosure')).toHaveText('Some art, sound or text made with AI tools');
+    // The game asks the platform who is playing and stores a value, through the host (DEV-007, DEV-009).
+    await page.getByRole('button', { name: '▶ Play now' }).click();
+    const game = page.frameLocator('iframe[title$="game"]');
+    await expect(game.getByText(/^Player p_[A-Za-z0-9_-]{22}$/)).toBeVisible({ timeout: 20_000 });
+    await expect(game.getByText('Saved value 1')).toBeVisible();
     await page.getByRole('link', { name: `Studio ${id}` }).click();
     await expect(page).toHaveURL(new RegExp(`/developers/studio-${id}`));
     await expect(page.getByRole('link', { name: `Tap ${id}` })).toBeVisible();
@@ -1526,4 +1531,18 @@ test('developer portal (off by default): sign up, upload, certify, review, relea
     await flag(false);
     await api.dispose();
   }
+});
+
+test('SDK inspector: frames a build, logs every message, simulates the host and checks the run', async ({ page }) => {
+  await page.goto('/developers/inspector');
+  await page.getByLabel('Game address').fill('http://localhost:4100/pair-bloom/index.html');
+  await page.getByRole('button', { name: 'Load' }).click();
+  await expect(page.getByTestId('inspector-findings').getByText(/Ready\. Capabilities: .*pause/)).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('inspector-log').getByText(/→ HOST_INIT/).first()).toBeVisible();
+  await expect(page.getByTestId('inspector-log').getByText(/← GAME_READY/).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByTestId('inspector-log').getByText(/→ HOST_PAUSE/)).toBeVisible();
+  await page.getByLabel('Game address').fill('ftp://example.com/game');
+  await page.getByRole('button', { name: 'Load' }).click();
+  await expect(page.getByText('Use https:// or a localhost address')).toBeVisible();
 });

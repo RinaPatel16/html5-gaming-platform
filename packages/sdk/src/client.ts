@@ -3,7 +3,10 @@
  * validated protocol messages to the parent portal and receives host commands.
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
-import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost } from './protocol';
+import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp } from './protocol';
+
+/** token is null when the game runs on its own, outside the platform. */
+export interface Identity { token: string | null; playerId: string; name: string | null; guest: boolean }
 
 type Handlers = {
   init: (p: HostPayloadMap['HOST_INIT']) => void;
@@ -42,6 +45,10 @@ export class H5Game {
   startLevel: number | undefined;
   private revealSeq = 0;
   private pendingReveals = new Map<number, { resolve: (f: RevealFaces) => void; reject: (e: Error) => void }>();
+  private requestSeq = 0;
+  private pendingRequests = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+  /** Standalone (not embedded) runs keep data in memory so a game can be tested without the platform. */
+  private localData = new Map<string, unknown>();
 
   constructor(opts: SdkOptions = {}) {
     this.win = opts.win ?? window;
@@ -94,6 +101,14 @@ export class H5Game {
         if (p.controls) this.applyControls(p.controls);
         this.handlers.settings?.(p); break;
       }
+      case 'HOST_RESPONSE': {
+        const p = msg.payload as HostPayloadMap['HOST_RESPONSE'];
+        const pending = this.pendingRequests.get(p.requestId);
+        if (!pending) break;
+        this.pendingRequests.delete(p.requestId);
+        if (p.ok) pending.resolve(p.result); else pending.reject(new Error(p.error ?? 'request failed'));
+        break;
+      }
       case 'HOST_REVEAL': {
         const p = msg.payload as HostPayloadMap['HOST_REVEAL'];
         const pending = this.pendingReveals.get(p.requestId);
@@ -124,6 +139,38 @@ export class H5Game {
   /** Send a move in a live room (SOC-002). The host forwards it to the server, which replies with HOST_ROOM. */
   move(move: number) { this.emit('GAME_MOVE', { move }); }
   resumed() { this.emit('GAME_RESUME', {}); }
+
+  private request(op: RequestOp, key?: string, value?: unknown): Promise<unknown> {
+    if (!this.embedded) {
+      if (op === 'identity') return Promise.resolve({ token: null, playerId: 'standalone', name: null, guest: true });
+      if (op === 'data.get') return Promise.resolve(this.localData.get(key!) ?? null);
+      if (op === 'data.set') { this.localData.set(key!, value); return Promise.resolve(true); }
+      if (op === 'data.delete') { this.localData.delete(key!); return Promise.resolve(true); }
+      if (op === 'room.result') return Promise.resolve(true);
+      return Promise.resolve([...this.localData.keys()]);
+    }
+    const requestId = ++this.requestSeq;
+    return new Promise((resolve, reject) => {
+      this.pendingRequests.set(requestId, { resolve, reject });
+      this.emit('GAME_REQUEST', { requestId, op, ...(key !== undefined ? { key } : {}), ...(value !== undefined ? { value } : {}) });
+      setTimeout(() => { if (this.pendingRequests.delete(requestId)) reject(new Error('request timed out')); }, 10_000);
+    });
+  }
+  /**
+   * A signed identity token for this player and this game only (DEV-007). Send it to your own server and check it
+   * with the platform's verify endpoint; never trust a player id the browser sends on its own.
+   */
+  identity(): Promise<Identity> { return this.request('identity') as Promise<Identity>; }
+  /** Small per-player values stored by the platform for this game (DEV-009): 50 keys, 4 KB each, 64 KB in all. */
+  readonly data = {
+    get: <T = unknown>(key: string) => this.request('data.get', key) as Promise<T | null>,
+    set: (key: string, value: unknown) => this.request('data.set', key, value) as Promise<true>,
+    delete: (key: string) => this.request('data.delete', key) as Promise<true>,
+    list: () => this.request('data.list') as Promise<string[]>,
+  };
+
+  /** Relay rooms (DEV-010): report who won (seat 0 or 1, or -1 for a draw). The result stands only if both players agree. */
+  reportResult(winner: -1 | 0 | 1): Promise<true> { return this.request('room.result', undefined, winner) as Promise<true>; }
 
   /** Ask the host (and so the server) to reveal a card face, or all unmatched faces for a peek hint. */
   reveal(variant: string, action: 'flip' | 'peek', index?: number): Promise<RevealFaces> {
@@ -168,5 +215,7 @@ export class H5Game {
   private failPendingReveals() {
     for (const p of this.pendingReveals.values()) p.reject(new Error('session restarted'));
     this.pendingReveals.clear();
+    for (const p of this.pendingRequests.values()) p.reject(new Error('session restarted'));
+    this.pendingRequests.clear();
   }
 }

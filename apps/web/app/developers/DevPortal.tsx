@@ -69,7 +69,7 @@ function Dashboard({ me, run }: { me: Me; run: (f: () => Promise<unknown>, ok: s
     <>
       <section className="card">
         <h2>{me.developer.displayName} {me.developer.verified && <span className="badge" title="Checked by staff">Verified</span>}</h2>
-        <p className="small"><Link href={`/developers/${me.developer.slug}`}>Public profile</Link> · Uploads up to {me.rules.maxZipMB} MB and {me.rules.maxFiles} files · Wait {me.rules.resubmitCooldownHours} h after a rejection before submitting again</p>
+        <p className="small"><Link href={`/developers/${me.developer.slug}`}>Public profile</Link> · <a href="/developers/inspector">SDK inspector</a> · Uploads up to {me.rules.maxZipMB} MB and {me.rules.maxFiles} files · Wait {me.rules.resubmitCooldownHours} h after a rejection before submitting again</p>
         {me.studios.length > 1 && <div className="field"><label htmlFor="dev-studio">Studio</label><select id="dev-studio" value={studio} onChange={(e) => setStudio(e.target.value)}>{me.studios.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.role})</option>)}</select></div>}
         <StudioMembers studioId={studio} role={me.studios.find((s) => s.id === studio)?.role ?? 'viewer'} run={run} />
       </section>
@@ -162,6 +162,8 @@ function GameCardDev({ g, run }: { g: DevGame; run: (f: () => Promise<unknown>, 
         <button className="btn ghost small" onClick={async () => setHealth(await api(`/dev/games/${g.id}/health`))}>Load health (7 days)</button>
       </div>
       {health && <ul className="small">{health.builds.map((b) => <li key={b.id}>{b.version}: {b.ok} loaded, {b.failed} failed</li>)}</ul>}
+      <Analytics gameId={g.id} />
+      <ServerKeys gameId={g.id} run={run} />
     </article>
   );
 }
@@ -210,5 +212,42 @@ function BuildPanel({ id, gameId, run, percent, setPercent }: { id: string; game
         </form>
       )}
     </div>
+  );
+}
+
+interface Stats { days: number; minCohort: number; totals: { plays: number; players: number | null; finishRate: number | null }; daily: { day: string; plays: number; players: number | null; avgSeconds: number; loadsOk: number; loadsFailed: number }[]; revenue: { enabled: boolean; note: string } }
+/** DEV-006: plays, players and load health for the last 30 days. Small player counts are hidden to protect privacy. */
+function Analytics({ gameId }: { gameId: string }) {
+  const [s, setS] = useState<Stats | null>(null);
+  const [usage, setUsage] = useState<{ players: number; keys: number; bytes: number } | null>(null);
+  return (
+    <details onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !s) { void api<Stats>(`/dev/games/${gameId}/analytics?days=30`).then(setS); void api<{ players: number; keys: number; bytes: number }>(`/dev/games/${gameId}/data-usage`).then(setUsage); } }}>
+      <summary>Analytics (30 days)</summary>
+      {s && (
+        <div className="stack small" data-testid="dev-analytics">
+          <p>{s.totals.plays} plays · {s.totals.players === null ? `fewer than ${s.minCohort}` : s.totals.players} players · {s.totals.finishRate === null ? 'no runs yet' : `${s.totals.finishRate}% finished`}</p>
+          <table className="table"><thead><tr><th>Day</th><th>Plays</th><th>Players</th><th>Avg time</th><th>Loads (failed)</th></tr></thead>
+            <tbody>{s.daily.filter((d) => d.plays || d.loadsOk || d.loadsFailed).slice(-14).map((d) => <tr key={d.day}><td>{String(d.day).slice(0, 10)}</td><td>{d.plays}</td><td>{d.players ?? `<${s.minCohort}`}</td><td>{d.avgSeconds} s</td><td>{d.loadsOk} ({d.loadsFailed})</td></tr>)}</tbody></table>
+          <p className="muted">{s.revenue.note} The same numbers are available to your server at GET /api/v1/dev-api/analytics.</p>
+          {usage && <p>Player data stored: {usage.keys} values from {usage.players} players ({Math.round(usage.bytes / 1024)} KB).</p>}
+        </div>
+      )}
+    </details>
+  );
+}
+
+/** Server keys for the developer's own backend: identity checks (DEV-007) and the analytics API (DEV-006). */
+function ServerKeys({ gameId, run }: { gameId: string; run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [items, setItems] = useState<{ id: string; label: string; created_at: string; last_used_at: string | null; revoked_at: string | null }[] | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
+  const load = async () => setItems((await api<{ items: NonNullable<typeof items> }>(`/dev/games/${gameId}/api-keys`)).items);
+  return (
+    <details onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !items) void load(); }}>
+      <summary>Server keys</summary>
+      <p className="small muted">For your own server only, never inside game files. Your server checks a player&apos;s identity token with POST /api/v1/dev-api/identity/verify.</p>
+      {fresh && <p className="small">New key (copy it now, it is not shown again): <code data-testid="server-key">{fresh}</code></p>}
+      <ul className="small">{(items ?? []).map((k) => <li key={k.id}>{k.label}: {k.revoked_at ? 'revoked' : k.last_used_at ? `last used ${String(k.last_used_at).slice(0, 10)}` : 'not used yet'} {!k.revoked_at && <button className="btn ghost small" onClick={() => run(async () => { await api(`/dev/api-keys/${k.id}`, { method: 'DELETE' }); await load(); }, 'Key revoked.')}>Revoke</button>}</li>)}</ul>
+      <button className="btn ghost small" onClick={() => run(async () => { setFresh((await api<{ key: string }>(`/dev/games/${gameId}/api-keys`, { method: 'POST', body: { label: 'Server' } })).key); await load(); }, 'Server key created.')}>Create a server key</button>
+    </details>
   );
 }

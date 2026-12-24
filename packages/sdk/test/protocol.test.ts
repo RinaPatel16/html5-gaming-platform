@@ -136,3 +136,27 @@ describe('level deep links (PLY-028)', () => {
     for (const bad of [0, -1, 1.5, 1001, '3']) expect(validateHostMessage(init({ startLevel: bad })).ok).toBe(false);
   });
 });
+
+describe('platform services (DEV-007, DEV-009, DEV-010)', () => {
+  it('accepts identity, data and room-result requests within limits, and rejects the rest', () => {
+    const ok = (p: unknown) => validateGameMessage(msg('GAME_REQUEST', p)).ok;
+    expect(ok({ requestId: 1, op: 'identity' })).toBe(true);
+    expect(ok({ requestId: 2, op: 'data.list' })).toBe(true);
+    expect(ok({ requestId: 3, op: 'data.get', key: 'progress' })).toBe(true);
+    expect(ok({ requestId: 4, op: 'data.set', key: 'progress.v2', value: { level: 3 } })).toBe(true);
+    expect(ok({ requestId: 5, op: 'data.delete', key: 'a_b-c' })).toBe(true);
+    expect(ok({ requestId: 6, op: 'room.result', value: -1 })).toBe(true);
+    expect(ok({ requestId: 7, op: 'room.result', value: 2 })).toBe(false);
+    expect(ok({ requestId: 8, op: 'data.get' })).toBe(false);
+    expect(ok({ requestId: 9, op: 'data.get', key: '../etc' })).toBe(false);
+    expect(ok({ requestId: 10, op: 'data.set', key: 'k' })).toBe(false);
+    expect(ok({ requestId: 11, op: 'data.set', key: 'k', value: 'x'.repeat(5000) })).toBe(false);
+    expect(ok({ requestId: 12, op: 'tokens.steal' })).toBe(false);
+    expect(validateGameMessage(msg('GAME_READY', { capabilities: ['identity', 'data', 'multiplayer'] })).ok).toBe(true);
+    const host = (p: unknown) => validateHostMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_RESPONSE', payload: p }).ok;
+    expect(host({ requestId: 1, ok: true, result: { token: 't' } })).toBe(true);
+    expect(host({ requestId: 1, ok: false, error: 'quota' })).toBe(true);
+    expect(host({ requestId: -1, ok: true })).toBe(false);
+    expect(host({ requestId: 1, ok: 'yes' })).toBe(false);
+  });
+});
