@@ -226,7 +226,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
       else if (loadedRef.current) sendInit(s); // the frame finished loading before the session was ready
       // otherwise HOST_INIT is sent from the iframe onLoad handler
     } catch (e) {
-      setError((e as Error).message);
+      setError((e as { code?: string }).code === 'premium_required' ? 'premium' : (e as Error).message);
       setPhase('error');
     }
   }
@@ -344,7 +344,17 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
             </div>
           </div>
         )}
-        {phase === 'error' && (
+        {phase === 'error' && error === 'premium' && (
+          <div className="player-overlay" role="alert">
+            <h2 style={{ margin: 0 }}>A Premium game</h2>
+            <p>{title} is included with Premium.</p>
+            <div className="row" style={{ justifyContent: 'center' }}>
+              <a className="btn" href="/premium">See Premium</a>
+              <a className="btn secondary" href="/surprise">Play something else</a>
+            </div>
+          </div>
+        )}
+        {phase === 'error' && error !== 'premium' && (
           <div className="player-overlay" role="alert">
             <h2 style={{ margin: 0 }}>Something went wrong</h2>
             <p>{error}</p>

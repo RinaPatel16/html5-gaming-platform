@@ -6,7 +6,8 @@ import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '../config';
 import { withTx } from '../db';
-import { badRequest, notFound, parse, rateLimit } from '../http';
+import { ApiError, badRequest, notFound, parse, rateLimit } from '../http';
+import { saveSlotLimit } from './premium';
 import { verifyPassword } from '../security';
 import { levelForXp } from '../services/rewards';
 import { rewardRules } from '../services/settings';
@@ -82,7 +83,10 @@ export function meRoutes(db: pg.Pool) {
     const a = await db.query<{ slot: number }>('SELECT slot FROM save_active_slot WHERE user_id=$1 AND game_id=$2', [userId, gid]);
     return a.rows[0]?.slot ?? 1;
   }
-  const slotQuery = z.object({ slot: z.coerce.number().int().min(1).max(3).optional() });
+  const assertSlot = async (userId: string, slot: number) => {
+    if (slot > await saveSlotLimit(db, userId)) throw new ApiError(403, 'premium_required', 'Save slots 4 to 6 are a Premium benefit. Your saves there are kept.');
+  };
+  const slotQuery = z.object({ slot: z.coerce.number().int().min(1).max(6).optional() });
   async function saveGame(slug: string) {
     const g = await db.query<{ id: string; capabilities: string[]; title: string }>("SELECT id, capabilities, title FROM games WHERE slug=$1 AND status='published'", [parse(slugParam, slug)]);
     if (!g.rows[0]) throw notFound('Game');
@@ -101,10 +105,11 @@ export function meRoutes(db: pg.Pool) {
 
   r.put('/me/saves/:slug', rateLimit('save', 30, 60_000), async (req, res) => {
     const u = requireUser(req);
-    const body = parse(z.object({ data: z.unknown(), expectedVersion: z.number().int().min(0), slot: z.number().int().min(1).max(3).optional() }), req.body);
+    const body = parse(z.object({ data: z.unknown(), expectedVersion: z.number().int().min(0), slot: z.number().int().min(1).max(6).optional() }), req.body);
     if (JSON.stringify(body.data ?? null).length > 16 * 1024) throw badRequest('Save too large (16 KB max)');
     const gid = (await saveGame(req.params.slug as string)).id;
     const slot = body.slot ?? await activeSlot(u.id, gid);
+    await assertSlot(u.id, slot);
     const data = JSON.stringify(body.data ?? null);
     const out = body.expectedVersion === 0
       ? await db.query('INSERT INTO saves(user_id,game_id,slot,data,version) VALUES ($1,$2,$3,$4,1) ON CONFLICT DO NOTHING RETURNING version', [u.id, gid, slot, data])
@@ -123,15 +128,19 @@ export function meRoutes(db: pg.Pool) {
     const gid = (await saveGame(req.params.slug as string)).id;
     const rows = await db.query<{ slot: number; label: string | null; version: number; updated_at: string }>('SELECT slot, label, version, updated_at FROM saves WHERE user_id=$1 AND game_id=$2', [u.id, gid]);
     const active = await activeSlot(u.id, gid);
-    res.json({ active, slots: [1, 2, 3].map((n) => {
+    const limit = await saveSlotLimit(db, u.id);
+    const shown = Math.max(limit, ...rows.rows.map((x) => x.slot));
+    // Slots 4 to 6 are a Premium benefit. Saves kept there after Premium ends stay readable and exportable, but locked.
+    res.json({ active, limit, slots: Array.from({ length: shown }, (_, i) => i + 1).map((n) => {
       const s = rows.rows.find((x) => x.slot === n);
-      return { slot: n, label: s?.label ?? null, used: !!s, updatedAt: s?.updated_at ?? null, version: s?.version ?? 0 };
+      return { slot: n, label: s?.label ?? null, used: !!s, updatedAt: s?.updated_at ?? null, version: s?.version ?? 0, locked: n > limit };
     }) });
   });
 
   r.put('/me/saves/:slug/active', async (req, res) => {
     const u = requireUser(req);
-    const body = parse(z.object({ slot: z.number().int().min(1).max(3) }), req.body);
+    const body = parse(z.object({ slot: z.number().int().min(1).max(6) }), req.body);
+    await assertSlot(u.id, body.slot);
     const gid = (await saveGame(req.params.slug as string)).id;
     await db.query('INSERT INTO save_active_slot(user_id,game_id,slot) VALUES ($1,$2,$3) ON CONFLICT (user_id,game_id) DO UPDATE SET slot=$3', [u.id, gid, body.slot]);
     res.json({ active: body.slot });
@@ -139,7 +148,8 @@ export function meRoutes(db: pg.Pool) {
 
   r.patch('/me/saves/:slug/slots/:slot', async (req, res) => {
     const u = requireUser(req);
-    const slot = parse(z.coerce.number().int().min(1).max(3), req.params.slot);
+    const slot = parse(z.coerce.number().int().min(1).max(6), req.params.slot);
+    await assertSlot(u.id, slot);
     const body = parse(z.object({ label: z.string().trim().max(40).nullable() }), req.body);
     const gid = (await saveGame(req.params.slug as string)).id;
     const out = await db.query('UPDATE saves SET label=$4 WHERE user_id=$1 AND game_id=$2 AND slot=$3', [u.id, gid, slot, body.label || null]);
@@ -163,11 +173,12 @@ export function meRoutes(db: pg.Pool) {
     const u = requireUser(req);
     const slug = req.params.slug as string;
     const body = parse(z.object({
-      slot: z.number().int().min(1).max(3),
-      file: z.object({ format: z.literal('joyloop-save'), v: z.literal(1), game: z.string(), slots: z.array(z.object({ slot: z.number().int().min(1).max(3), label: z.string().max(40).nullable().optional(), data: z.unknown() })).min(1).max(3) }),
-      fromSlot: z.number().int().min(1).max(3).optional(),
+      slot: z.number().int().min(1).max(6),
+      file: z.object({ format: z.literal('joyloop-save'), v: z.literal(1), game: z.string(), slots: z.array(z.object({ slot: z.number().int().min(1).max(6), label: z.string().max(40).nullable().optional(), data: z.unknown() })).min(1).max(6) }),
+      fromSlot: z.number().int().min(1).max(6).optional(),
     }), req.body);
     if (body.file.game !== slug) throw badRequest('This file is a save for a different game');
+    await assertSlot(u.id, body.slot);
     const src = body.file.slots.find((s) => s.slot === (body.fromSlot ?? body.file.slots[0]!.slot));
     if (!src) throw badRequest('That slot is not in the file');
     const data = JSON.stringify(src.data ?? null);
@@ -296,6 +307,9 @@ export function meRoutes(db: pg.Pool) {
       for (const t of ['group_members', 'follows', 'wishlists']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM playlists WHERE owner_id=$1', [u.id]);
       await tx.query('UPDATE ad_views SET user_id=NULL WHERE user_id=$1', [u.id]);
+      // Nothing renews for a deleted account; payment records are kept (without the account link) for accounting.
+      await tx.query("UPDATE subscriptions SET status='canceled', canceled_at=now() WHERE user_id=$1 AND status IN ('pending','active','past_due')", [u.id]);
+      await tx.query('DELETE FROM entitlements WHERE user_id=$1', [u.id]);
       // Family (UX-008): child profiles go with the parent account; trusted devices stop working.
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);
       await tx.query('DELETE FROM family_settings WHERE user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);

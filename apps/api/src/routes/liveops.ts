@@ -55,7 +55,9 @@ export function liveOpsRoutes(db: pg.Pool) {
     const b = parse(z.object({ frame: z.string().max(40).nullable().optional(), title: z.string().max(40).nullable().optional() }), req.body);
     for (const [kind, id] of [['frame', b.frame], ['title', b.title]] as const) {
       if (!id) continue;
-      const ok = await db.query('SELECT 1 FROM user_items ui JOIN cosmetic_items c ON c.id=ui.item_id WHERE ui.user_id=$1 AND ui.item_id=$2 AND c.kind=$3', [u.id, id, kind]);
+      const ok = await db.query(`SELECT 1 FROM cosmetic_items c WHERE c.id=$2 AND c.kind=$3 AND (
+          EXISTS (SELECT 1 FROM user_items ui WHERE ui.user_id=$1 AND ui.item_id=c.id)
+          OR (c.source='premium' AND EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id=$1 AND e.benefit='premium-cosmetics' AND e.starts_at <= now() AND (e.ends_at IS NULL OR e.ends_at > now()))))`, [u.id, id, kind]);
       if (!ok.rowCount) throw badRequest(`You don't have that ${kind} yet`);
     }
     if (b.frame !== undefined) await db.query('UPDATE users SET equipped_frame=$2 WHERE id=$1', [u.id, b.frame]);

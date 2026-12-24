@@ -11,6 +11,7 @@ import { enforceLicenceExpiry, runHealthChecks } from './providers/ops';
 import { registeredAdapters } from './providers/registry';
 import { startProviderSyncJob } from './providers/sync';
 import { purgeAdViews } from './routes/ads';
+import { expireSubscriptions, renewTestSubscriptions } from './services/payments';
 
 const pool = createPool();
 
@@ -22,6 +23,8 @@ async function main() {
   if (process.env.RETENTION_JOB !== '0') startRetentionJob(pool);
   // LIC-002/PRV-004: daily rights enforcement and provider game health checks.
   if (process.env.RIGHTS_JOB !== '0') {
+    const hourlyBilling = () => { renewTestSubscriptions(pool).then(() => expireSubscriptions(pool)).catch((e) => captureError(e, { job: 'billing' })); };
+    setInterval(hourlyBilling, 3_600_000).unref(); hourlyBilling();
     const daily = () => { purgeAdViews(pool).catch((e) => captureError(e, { job: 'ad-retention' })); enforceLicenceExpiry(pool).catch((e) => captureError(e, { job: 'licence-expiry' })); runHealthChecks(pool).catch((e) => captureError(e, { job: 'provider-health' })); };
     daily();
     setInterval(daily, 24 * 3600_000).unref();

@@ -29,10 +29,15 @@ export async function syncEarnedItems(tx: pg.PoolClient, userId: string): Promis
 }
 
 export async function inventory(db: Db, userId: string) {
+  // Premium items are usable while the premium-cosmetics benefit lasts; when it ends they are taken off.
+  const premium = (await db.query("SELECT 1 FROM entitlements WHERE user_id=$1 AND benefit='premium-cosmetics' AND starts_at <= now() AND (ends_at IS NULL OR ends_at > now())", [userId])).rowCount! > 0;
+  if (!premium) {
+    await db.query("UPDATE users SET equipped_frame=CASE WHEN equipped_frame IN (SELECT id FROM cosmetic_items WHERE source='premium') THEN NULL ELSE equipped_frame END, equipped_title=CASE WHEN equipped_title IN (SELECT id FROM cosmetic_items WHERE source='premium') THEN NULL ELSE equipped_title END WHERE id=$1", [userId]);
+  }
   const all = await db.query(`SELECT c.*, ui.granted_at, ui.source_ref FROM cosmetic_items c LEFT JOIN user_items ui ON ui.item_id=c.id AND ui.user_id=$1 ORDER BY c.kind, c.source, c.unlock_level NULLS FIRST, c.id`, [userId]);
   const eq = await db.query<{ equipped_frame: string | null; equipped_title: string | null }>('SELECT equipped_frame, equipped_title FROM users WHERE id=$1', [userId]);
   return {
-    items: all.rows.map((r) => ({ ...toItem(r), owned: !!r.granted_at, grantedAt: r.granted_at ?? null })),
+    items: all.rows.map((r) => ({ ...toItem(r), owned: !!r.granted_at || (r.source === 'premium' && premium), grantedAt: r.granted_at ?? null })),
     equipped: { frame: eq.rows[0]?.equipped_frame ?? null, title: eq.rows[0]?.equipped_title ?? null },
   };
 }

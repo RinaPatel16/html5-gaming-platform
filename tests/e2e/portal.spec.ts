@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1353,6 +1353,59 @@ test('ads (off by default): labelled house ads, rewarded XP for watching, ad con
   } finally {
     await api.put('/api/v1/admin/ads/rules', { headers: auth, data: { ...rules, reason: 'restore after e2e' } });
     await api.patch('/api/v1/admin/flags/ads', { headers: auth, data: { enabled: false, reason: 'e2e ads check done' } });
+    await api.dispose();
+  }
+});
+
+test('premium (off by default): test checkout, benefits, receipt, cancel, and the admin payments view', async ({ page, playwright }) => {
+  test.setTimeout(150_000);
+  await page.goto('/premium');
+  await expect(page.getByText('Premium is not available yet.')).toBeVisible();
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await adminLogin(api);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const plan = { name: 'Premium (monthly)', period: 'month', currency: 'INR', benefits: ['ad-free', 'extra-save-slots', 'premium-cosmetics', 'detailed-stats', 'subscriber-games'] };
+  try {
+    expect((await api.patch('/api/v1/admin/flags/subscriptions', { headers: auth, data: { enabled: true, reason: 'e2e premium check' } })).ok()).toBe(true);
+    expect((await api.put('/api/v1/admin/plans/premium-monthly', { headers: auth, data: { ...plan, priceMinor: 9900, active: true, reason: 'e2e test price' } })).ok()).toBe(true);
+
+    await page.goto('/register');
+    const id = Date.now().toString(36);
+    await page.getByLabel('Email').fill(`prem-${id}@example.test`);
+    await page.getByLabel('Username').fill(`prem_${id}`.slice(0, 20));
+    await page.getByLabel('Year you were born').fill('1990');
+    await page.getByLabel('Password').fill('a long test password');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page).toHaveURL(/\/profile/);
+
+    await page.goto('/premium');
+    await expect(page.getByText('Test mode: payments go to a test provider and no money is charged.')).toBeVisible();
+    await expect(page.getByText('₹99.00')).toBeVisible();
+    await page.getByRole('button', { name: 'Choose Premium (monthly)' }).click();
+    await expect(page).toHaveURL(/\/checkout\/test\//);
+    await page.getByRole('button', { name: 'Pay (test)' }).click();
+    await expect(page.getByText('Payment complete. Premium is on.')).toBeVisible();
+    await page.getByRole('link', { name: 'Back to Premium' }).click();
+    const mine = page.getByTestId('my-premium');
+    await expect(mine.getByText(/renews on/)).toBeVisible();
+    await expect(mine.getByText('No ads anywhere on the site')).toBeVisible();
+    await expect(page.getByTestId('detailed-stats')).toBeVisible();
+    await page.getByRole('button', { name: /^Receipt JL-/ }).click();
+    await expect(page.getByTestId('receipt')).toContainText('TEST MODE: no money was charged.');
+    await mine.getByRole('button', { name: 'Cancel Premium' }).click();
+    await expect(mine.getByText(/cancelled\. Benefits last until/)).toBeVisible();
+
+    await page.context().clearCookies();
+    await adminSignIn(page);
+    await page.goto('/admin');
+    const panel = page.locator('section', { has: page.getByRole('heading', { name: 'Premium and payments' }) });
+    await expect(panel.getByText('Premium is on')).toBeVisible();
+    await expect(panel.getByTestId('revenue-reconciliation').getByText('(test)').first()).toBeVisible();
+    await expect(panel.getByRole('cell', { name: `prem_${id}`.slice(0, 20) })).toBeVisible();
+  } finally {
+    await api.put('/api/v1/admin/plans/premium-monthly', { headers: auth, data: { ...plan, priceMinor: null, active: false, reason: 'e2e done' } });
+    await api.patch('/api/v1/admin/flags/subscriptions', { headers: auth, data: { enabled: false, reason: 'e2e premium check done' } });
     await api.dispose();
   }
 });

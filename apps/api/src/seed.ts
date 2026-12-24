@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, EDITORIAL, HOUSE_ADS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, EDITORIAL, HOUSE_ADS, PLANS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
 import { markReleased } from './routes/groups';
 import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -88,6 +88,9 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
     }
     for (const [key, title, kind, cfg, sort] of HOMEPAGE_SECTIONS) {
       await tx.query('INSERT INTO homepage_sections(key,title,kind,config,sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (key) DO NOTHING', [key, title, kind, cfg, sort]);
+    }
+    for (const p of PLANS) {
+      await tx.query('INSERT INTO plans(id,name,period,benefits) VALUES ($1,$2,$3,$4) ON CONFLICT (id) DO NOTHING', [p.id, p.name, p.period, p.benefits]);
     }
     for (const a of HOUSE_ADS) {
       await tx.query(`INSERT INTO ad_creatives(name,format,title,body,link,duration_s,seed_key) VALUES ($1,$2,$3,$4,$5,$6,$7)

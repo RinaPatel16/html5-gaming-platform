@@ -22,6 +22,8 @@ import { groupRoutes } from './routes/groups';
 import { dailyRoutes } from './routes/daily';
 import { providerRoutes } from './routes/providers';
 import { adRoutes } from './routes/ads';
+import { premiumRoutes } from './routes/premium';
+import { handleWebhook, WebhookError } from './services/payments';
 import { familyRoutes } from './routes/family';
 import { roomRoutes } from './routes/rooms';
 import { startSettingsRefresh } from './services/settings';
@@ -62,7 +64,8 @@ export function createApp(db: pg.Pool) {
   app.disable('x-powered-by');
   app.set('trust proxy', config.isProd ? 1 : false);
   app.use(correlationId, requestLog, securityHeaders, cors);
-  app.use(express.json({ limit: '64kb' }));
+  // Payment webhooks are verified against the exact bytes the provider signed, so keep them.
+  app.use(express.json({ limit: '64kb', verify: (req, _res, buf) => { if ((req as { url?: string }).url?.startsWith('/api/v1/payments/webhook/')) (req as unknown as { rawBody: Buffer }).rawBody = buf; } }));
   app.use(cookieParser());
 
   app.get('/health', async (_req, res) => {
@@ -73,6 +76,14 @@ export function createApp(db: pg.Pool) {
     } catch {
       res.status(503).json({ status: 'degraded', db: 'down' });
     }
+  });
+
+  // Provider webhooks (MON-004): no session or CSRF header; the signature is the authentication.
+  app.post('/api/v1/payments/webhook/:provider', async (req, res) => {
+    const raw = (req as unknown as { rawBody?: Buffer }).rawBody;
+    if (!raw) { res.status(400).json({ error: { code: 'bad_request', message: 'Expected a JSON body' } }); return; }
+    try { res.json(await handleWebhook(db, req.params.provider, raw, req.headers)); }
+    catch (e) { if (e instanceof WebhookError) { res.status(400).json({ error: { code: 'bad_signature', message: e.message } }); return; } throw e; }
   });
 
   const v1 = express.Router();
@@ -98,6 +109,7 @@ export function createApp(db: pg.Pool) {
   v1.use(dailyRoutes(db));
   v1.use(providerRoutes(db));
   v1.use(adRoutes(db));
+  v1.use(premiumRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

@@ -33,7 +33,7 @@ const listQuery = pagination.extend({
 
 export const GAME_COLUMNS = `g.id, g.slug, g.title, g.short_description, g.developer, g.release_date, g.updated_at, g.source, g.entry_path, g.thumbnail_path,
   g.orientation, g.devices, g.inputs, g.session_minutes, g.difficulty, g.age_rating, g.moods, g.accessibility, g.tags, g.capabilities,
-  g.verification, g.size_kb, g.series, g.featured, g.players, g.exclusive, g.provider_ads,
+  g.verification, g.size_kb, g.series, g.featured, g.players, g.exclusive, g.provider_ads, g.subscriber_only,
   (SELECT m.path FROM game_media m WHERE m.game_id=g.id AND m.kind='screenshot' ORDER BY m.sort DESC LIMIT 1) AS preview_path,
   (SELECT count(*) FILTER (WHERE value=1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS likes,
   (SELECT count(*) FILTER (WHERE value=-1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS dislikes,
@@ -66,8 +66,9 @@ export function toCard(r: Record<string, any>) {
     plays7d: r.plays_7d,
     // PRV-007: the provider's own embed shows ads; we say so and never add our own ads on top.
     providerAds: !!r.provider_ads,
+    subscriberOnly: !!r.subscriber_only,
     // Badges are derived from data with automatic expiry (GAP-P05); thresholds are admin-configurable (DIS-034).
-    badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= rules.trendingMinPlays7d ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : []), ...(r.provider_ads ? ['provider-ads'] : [])],
+    badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= rules.trendingMinPlays7d ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : []), ...(r.provider_ads ? ['provider-ads'] : []), ...(r.subscriber_only ? ['premium'] : [])],
   };
 }
 

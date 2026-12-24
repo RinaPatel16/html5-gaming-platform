@@ -315,7 +315,9 @@ export const FEATURE_FLAGS: [key: string, enabled: boolean, description: string]
 ];
 
 /** Cosmetic items (USR-016). Earned by playing only: never sold, never random. style is a CSS colour used to draw the frame or badge. */
-export const COSMETICS: [id: string, kind: 'frame' | 'title' | 'badge', name: string, description: string, source: 'starter' | 'level' | 'season' | 'event' | 'tournament', unlockLevel: number | null, style: string][] = [
+export const COSMETICS: [id: string, kind: 'frame' | 'title' | 'badge', name: string, description: string, source: 'starter' | 'level' | 'season' | 'event' | 'tournament' | 'premium', unlockLevel: number | null, style: string][] = [
+  ['frame-aurora', 'frame', 'Aurora frame', 'A Premium frame. Yours to use while Premium lasts.', 'premium', null, '#7fd8be'],
+  ['title-patron', 'title', 'Patron', 'A Premium title. Yours to use while Premium lasts.', 'premium', null, ''],
   ['frame-plain', 'frame', 'Plain frame', 'Everyone starts with this one.', 'starter', null, '#9aa4b2'],
   ['title-newcomer', 'title', 'Newcomer', 'Everyone starts with this one.', 'starter', null, ''],
   ['frame-bronze', 'frame', 'Bronze frame', 'Reach level 3.', 'level', 3, '#cd7f32'],
@@ -417,4 +419,13 @@ export const HOUSE_ADS: { key: string; name: string; format: 'banner' | 'native'
   { key: 'house-garden', name: 'Number Garden', format: 'native', title: 'Number Garden', body: 'Plant 1 to 9 so every row, column and bed has each once. No timer.', link: '/game/number-garden', durationS: 0 },
   { key: 'house-playlists', name: 'Playlists', format: 'interstitial', title: 'Line up your favourites', body: 'Make a playlist of games and share it with a link.', link: '/playlists', durationS: 5 },
   { key: 'house-originals', name: 'Originals', format: 'rewarded', title: 'Fifteen original games, all free', body: 'Every score on our boards is checked by the server. Find your next favourite.', link: '/games', durationS: 15 },
+];
+
+/**
+ * Premium plans (MON-003). Prices are the owner's decision and are not set: a plan without a price can't be offered.
+ * Seeded inactive; an admin sets the price and turns a plan on (audited), and the 'subscriptions' flag must be on too.
+ */
+export const PLANS: { id: string; name: string; period: 'month' | 'year'; benefits: string[] }[] = [
+  { id: 'premium-monthly', name: 'Premium (monthly)', period: 'month', benefits: ['ad-free', 'extra-save-slots', 'premium-cosmetics', 'detailed-stats', 'subscriber-games'] },
+  { id: 'premium-yearly', name: 'Premium (yearly)', period: 'year', benefits: ['ad-free', 'extra-save-slots', 'premium-cosmetics', 'detailed-stats', 'subscriber-games'] },
 ];

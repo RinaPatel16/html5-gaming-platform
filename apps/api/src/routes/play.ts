@@ -16,6 +16,7 @@ import { awardSeasonRun, countriesIn, currentSeason, regionOf, REGIONS } from '.
 import { logVerdict, reveal, RevealError, replayMatchesLog, supportsReveal, type RevealLog } from '../services/reveal';
 import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
 import { rightsSql, viewerCountry } from '../services/rights';
+import { assertSubscriberGame } from './premium';
 
 export const DAILY_ARCHIVE_START = '2026-12-01';
 export const utcToday = () => new Date().toISOString().slice(0, 10);
@@ -133,10 +134,11 @@ export function playRoutes(db: pg.Pool) {
       challengeCode: z.string().regex(CHALLENGE_CODE).optional(), // play a friend's Challenge Link (TRN-005)
     }), req.body);
     // LIC-002: a game the viewer's territory or the licence dates don't allow can't be started either.
-    const g = await db.query(`SELECT id, slug, capabilities, variants, default_variant FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
+    const g = await db.query(`SELECT id, slug, capabilities, variants, default_variant, subscriber_only FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
     const game = g.rows[0];
     if (!game) throw notFound('Game');
     assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks
+    await assertSubscriberGame(db, user.id, game.subscriber_only); // MON-009
     const caps: string[] = game.capabilities;
     let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = body.mode;
     let seed = randomSeed();
