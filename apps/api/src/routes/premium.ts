@@ -5,7 +5,8 @@ import { requireRole, requireUser } from '../auth';
 import { withTx } from '../db';
 import { ApiError, badRequest, conflict, forbidden, notFound, parse, rateLimit } from '../http';
 import { BENEFITS, benefitsOf, hasBenefit } from '../services/entitlements';
-import { emitTestEvent, providerById, receiptText, testCharge } from '../services/payments';
+import { emitTestEvent, providerById, receiptText, testCharge, testOrder } from '../services/payments';
+import { revokePurchase } from '../services/economy';
 
 const premiumRequired = (what: string) => new ApiError(403, 'premium_required', `${what} is a Premium benefit`);
 export const BENEFIT_TEXT: Record<string, string> = {
@@ -105,6 +106,8 @@ export function premiumRoutes(db: pg.Pool) {
   r.get('/payments/test/checkout/:ref', async (req, res) => {
     const u = requireUser(req);
     if (!providerById('test')) throw notFound('Checkout');
+    const o = (await db.query("SELECT sp.status, si.name, si.price_minor, si.currency FROM shop_purchases sp JOIN shop_items si ON si.id=sp.item_id WHERE sp.provider='test' AND sp.provider_ref=$1 AND sp.user_id=$2", [req.params.ref, u.id])).rows[0];
+    if (o) { res.json({ plan: o.name, priceMinor: o.price_minor, currency: o.currency, period: null, status: o.status, testMode: true }); return; }
     const s = (await db.query("SELECT s.status, p.name, p.price_minor, p.currency, p.period FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.provider='test' AND s.provider_ref=$1 AND s.user_id=$2", [req.params.ref, u.id])).rows[0];
     if (!s) throw notFound('Checkout');
     res.json({ plan: s.name, priceMinor: s.price_minor, currency: s.currency, period: s.period, status: s.status, testMode: true });
@@ -114,6 +117,12 @@ export function premiumRoutes(db: pg.Pool) {
     const u = requireUser(req);
     if (!providerById('test')) throw notFound('Checkout');
     const b = parse(z.object({ outcome: z.enum(['pay', 'decline']) }), req.body);
+    const o = (await db.query("SELECT id, status FROM shop_purchases WHERE provider='test' AND provider_ref=$1 AND user_id=$2", [req.params.ref, u.id])).rows[0];
+    if (o) {
+      if (o.status !== 'pending') throw conflict('This checkout is already finished');
+      res.json({ outcome: (await testOrder(db, o.id, b.outcome)).outcome });
+      return;
+    }
     const s = (await db.query("SELECT id, status FROM subscriptions WHERE provider='test' AND provider_ref=$1 AND user_id=$2", [req.params.ref, u.id])).rows[0];
     if (!s) throw notFound('Checkout');
     if (s.status !== 'pending') throw conflict('This checkout is already finished');
@@ -183,6 +192,7 @@ export function premiumRoutes(db: pg.Pool) {
     if (full && p.subscription_id) {
       await emitTestEventOrCancel(db, p.provider, p.sub_ref);
     }
+    if (full && p.purchase_id) await withTx(db, (tx) => revokePurchase(tx, p.purchase_id));
     res.json({ refundedMinor: p.refunded_minor + amount, status: full ? 'refunded' : 'partially_refunded' });
   });
 

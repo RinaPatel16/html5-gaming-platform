@@ -17,6 +17,7 @@ import { AdminDaily } from './AdminDaily';
 import { AdminProviders } from './AdminProviders';
 import { AdminAds } from './AdminAds';
 import { AdminPremium } from './AdminPremium';
+import { AdminEconomy } from './AdminEconomy';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
@@ -77,6 +78,7 @@ export function Admin() {
       {me.role === 'admin' && <AdminProviders />}
       {me.role === 'admin' && <AdminAds />}
       {me.role === 'admin' && <AdminPremium />}
+      {me.role === 'admin' && <AdminEconomy />}
       <AdminLiveOps isAdmin={me.role === 'admin'} />
       <AdminSupport />
       <AdminTools isAdmin={me.role === 'admin'} games={games} reports={reports} onChange={() => void load()} />

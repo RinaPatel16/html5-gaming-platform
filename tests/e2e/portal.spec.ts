@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1406,6 +1406,48 @@ test('premium (off by default): test checkout, benefits, receipt, cancel, and th
   } finally {
     await api.put('/api/v1/admin/plans/premium-monthly', { headers: auth, data: { ...plan, priceMinor: null, active: false, reason: 'e2e done' } });
     await api.patch('/api/v1/admin/flags/subscriptions', { headers: auth, data: { enabled: false, reason: 'e2e premium check done' } });
+    await api.dispose();
+  }
+});
+
+test('shop (off by default): earn coins, buy a frame, use a streak shield, and see nothing random', async ({ page, playwright }) => {
+  test.setTimeout(120_000);
+  await page.goto('/shop');
+  await expect(page.getByText('The shop is not open yet.')).toBeVisible();
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await adminLogin(api);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const flag = (key: string, enabled: boolean) => api.patch(`/api/v1/admin/flags/${key}`, { headers: auth, data: { enabled, reason: 'e2e shop check' } });
+  try {
+    for (const k of ['coins', 'item-shop']) expect((await flag(k, true)).ok()).toBe(true);
+    await page.goto('/register');
+    const id = Date.now().toString(36);
+    const username = `shop_${id}`.slice(0, 20);
+    await page.getByLabel('Email').fill(`shop-${id}@example.test`);
+    await page.getByLabel('Username').fill(username);
+    await page.getByLabel('Year you were born').fill('1990');
+    await page.getByLabel('Password').fill('a long test password');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page).toHaveURL(/\/profile/);
+    expect((await api.post('/api/v1/admin/coins/grant', { headers: auth, data: { username, amount: 200, reason: 'e2e coins' } })).ok()).toBe(true);
+
+    await page.goto('/shop');
+    await expect(page.getByTestId('wallet').getByRole('heading', { name: 'Your coins: 200' })).toBeVisible();
+    await expect(page.getByText('nothing is random')).toBeVisible();
+    const frame = page.locator('section', { has: page.getByRole('heading', { name: 'Meadow frame' }) });
+    await expect(frame.getByText('You get: Exactly the Meadow frame')).toBeVisible();
+    await frame.getByRole('button', { name: 'Buy for 150 coins' }).click();
+    await expect(page.getByText('Meadow frame is yours.')).toBeVisible();
+    await expect(page.getByTestId('wallet').getByRole('heading', { name: 'Your coins: 50' })).toBeVisible();
+    await expect(frame.getByText('Owned')).toBeVisible();
+    await page.locator('section', { has: page.getByRole('heading', { name: 'Streak shield' }) }).getByRole('button', { name: 'Buy for 40 coins' }).click();
+    await expect(page.getByText('Streak shield is yours.')).toBeVisible();
+    await page.getByRole('button', { name: 'Cover that day' }).click();
+    await expect(page.getByText(/is covered\. Your streak keeps going\./)).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Cover that day' })).toHaveCount(0);
+  } finally {
+    for (const k of ['coins', 'item-shop']) await flag(k, false);
     await api.dispose();
   }
 });

@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url';
 import type pg from 'pg';
 import { createPool, withTx } from './db';
 import { migrate } from './migrate';
-import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, EDITORIAL, HOUSE_ADS, PLANS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
+import { ACHIEVEMENTS, CATEGORIES, COLLECTIONS, CONTRIBUTOR_BADGES, COSMETICS, EDITORIAL, HOUSE_ADS, PLANS, SHOP_ITEMS, FEATURE_FLAGS, FORUM_CATEGORIES, HOMEPAGE_SECTIONS, ORIGINAL_GAMES, RANKING_RULES, SEASONS, SERIES, UPCOMING } from './catalogue';
 import { markReleased } from './routes/groups';
 import { statSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -107,6 +107,10 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
     for (const [id, name, description, style] of CONTRIBUTOR_BADGES) {
       await tx.query(`INSERT INTO cosmetic_items(id,kind,name,description,source,style) VALUES ($1,'badge',$2,$3,'contributor',$4)
         ON CONFLICT (id) DO UPDATE SET name=$2, description=$3, style=$4`, [id, name, description, style]);
+    }
+    for (const i of SHOP_ITEMS) {
+      await tx.query(`INSERT INTO shop_items(id,kind,name,description,cosmetic_item_id,consumable,quantity,price_coins,max_per_user) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        ON CONFLICT (id) DO UPDATE SET name=$3, description=$4`, [i.id, i.kind, i.name, i.description, i.cosmeticItemId ?? null, i.consumable ?? null, i.quantity ?? 1, i.priceCoins, i.maxPerUser ?? null]);
     }
     for (const [i, [slug, name, description, staffOnly]] of FORUM_CATEGORIES.entries()) {
       await tx.query('INSERT INTO forum_categories(slug,name,description,sort,staff_only) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO UPDATE SET name=$2, description=$3, sort=$4, staff_only=$5', [slug, name, description, i * 10, staffOnly]);

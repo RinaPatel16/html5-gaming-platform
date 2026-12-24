@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { config } from '../config';
 import { withTx } from '../db';
 import { sendMail } from './mailer';
+import { deliverItem } from './economy';
 
 /**
  * Payment provider interface (MON-004). A real provider (Razorpay, Stripe...) is added only after the owner picks one
@@ -10,9 +11,11 @@ import { sendMail } from './mailer';
  */
 export interface ProviderEvent {
   id: string;
-  type: 'invoice.paid' | 'invoice.payment_failed' | 'subscription.canceled' | 'refund.succeeded';
+  type: 'invoice.paid' | 'invoice.payment_failed' | 'subscription.canceled' | 'refund.succeeded' | 'order.paid' | 'order.failed';
   created: number;
-  subscriptionRef: string;
+  subscriptionRef?: string;
+  /** One-off item orders (MON-005). */
+  orderRef?: string;
   paymentRef?: string;
   amountMinor?: number;
   currency?: string;
@@ -103,7 +106,12 @@ export async function handleWebhook(db: pg.Pool, providerId: string, raw: Buffer
   const out = await withTx(db, async (tx) => {
     const first = await tx.query('INSERT INTO payment_events(provider,event_id,type,payload) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [providerId, ev.id, ev.type, ev]);
     if (!first.rowCount) return { outcome: 'duplicate' as const, mail: null };
-    const s = (await tx.query(`SELECT s.*, p.name AS plan_name, p.benefits FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.provider=$1 AND s.provider_ref=$2 FOR UPDATE OF s`, [providerId, ev.subscriptionRef])).rows[0];
+    if (ev.orderRef) {
+      const outcome = await orderEvent(tx, providerId, provider.testMode, ev);
+      await tx.query('UPDATE payment_events SET outcome=$3 WHERE provider=$1 AND event_id=$2', [providerId, ev.id, outcome]);
+      return { outcome, mail: null };
+    }
+    const s = (await tx.query(`SELECT s.*, p.name AS plan_name, p.benefits FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.provider=$1 AND s.provider_ref=$2 FOR UPDATE OF s`, [providerId, ev.subscriptionRef ?? ''])).rows[0];
     let outcome = 'ignored';
     let mail: { to: string; subject: string; text: string } | null = null;
     if (!s) outcome = 'unknown subscription';
@@ -142,6 +150,23 @@ export async function handleWebhook(db: pg.Pool, providerId: string, raw: Buffer
   return { outcome: out.outcome };
 }
 
+/** A one-off shop order paid or failed at the provider: book the payment once and deliver the item once. */
+async function orderEvent(tx: pg.PoolClient, providerId: string, testMode: boolean, ev: ProviderEvent): Promise<string> {
+  const o = (await tx.query(`SELECT sp.*, si.name, si.kind, si.cosmetic_item_id, si.consumable, si.quantity FROM shop_purchases sp JOIN shop_items si ON si.id=sp.item_id
+    WHERE sp.provider=$1 AND sp.provider_ref=$2 FOR UPDATE OF sp`, [providerId, ev.orderRef])).rows[0];
+  if (!o) return 'unknown order';
+  if (o.status !== 'pending') return 'duplicate payment';
+  if (ev.type === 'order.failed') { await tx.query("UPDATE shop_purchases SET status='failed' WHERE id=$1", [o.id]); return 'order failed'; }
+  if (ev.type !== 'order.paid') return 'ignored';
+  const now = new Date().toISOString();
+  await tx.query(`INSERT INTO payments(user_id,purchase_id,provider,provider_ref,description,amount_minor,currency,status,receipt_no,period_start,period_end,test_mode)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'succeeded','JL-' || nextval('receipt_seq'),$8,$8,$9) ON CONFLICT (provider, provider_ref) DO NOTHING`,
+    [o.user_id, o.id, providerId, ev.paymentRef, o.name, ev.amountMinor, ev.currency, now, testMode]);
+  if (o.user_id) await deliverItem(tx, o.user_id, o, 'money', o.id);
+  await tx.query("UPDATE shop_purchases SET status='completed' WHERE id=$1", [o.id]);
+  return 'paid';
+}
+
 async function setBenefits(tx: pg.PoolClient, subId: string, userId: string | null, benefits: string[], until: string) {
   if (!userId) return;
   for (const b of benefits) {
@@ -159,10 +184,10 @@ export function receiptText(r: { receiptNo: string; description: string; amountM
     r.testMode ? 'TEST MODE: no money was charged.' : '',
     `${config.brandName} receipt ${r.receiptNo}`,
     `${r.description}`,
-    `Period: ${r.periodStart.slice(0, 10)} to ${r.periodEnd.slice(0, 10)}`,
+    r.periodStart === r.periodEnd ? `Date: ${r.periodStart.slice(0, 10)}` : `Period: ${r.periodStart.slice(0, 10)} to ${r.periodEnd.slice(0, 10)}`,
     `Amount: ${money(r.amountMinor, r.currency)}`,
     r.refundedMinor ? `Refunded: ${money(r.refundedMinor, r.currency)}` : '',
-    'You can cancel any time from your account. Benefits last until the end of the paid period.',
+    r.periodStart === r.periodEnd ? '' : 'You can cancel any time from your account. Benefits last until the end of the paid period.',
   ].filter(Boolean).join('\n');
 }
 
@@ -178,4 +203,11 @@ export async function renewTestSubscriptions(db: pg.Pool) {
   const due = await db.query<{ id: string }>("SELECT id FROM subscriptions WHERE provider='test' AND status='active' AND NOT cancel_at_period_end AND current_period_end <= now() + interval '1 hour'");
   for (const s of due.rows) await testCharge(db, s.id, 'pay');
   return due.rowCount ?? 0;
+}
+
+/** The test provider settles a one-off order. */
+export async function testOrder(db: pg.Pool, purchaseId: string, outcome: 'pay' | 'decline') {
+  const o = (await db.query("SELECT sp.provider_ref, si.price_minor, si.currency FROM shop_purchases sp JOIN shop_items si ON si.id=sp.item_id WHERE sp.id=$1 AND sp.provider='test'", [purchaseId])).rows[0];
+  if (!o) throw new Error('No such test order');
+  return emitTestEvent(db, { type: outcome === 'pay' ? 'order.paid' : 'order.failed', orderRef: o.provider_ref, paymentRef: `test_opay_${randomUUID().slice(0, 18)}`, amountMinor: o.price_minor, currency: o.currency });
 }

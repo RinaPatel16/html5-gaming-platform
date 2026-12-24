@@ -20,7 +20,7 @@ export function TestCheckout({ reference }: { reference: string }) {
       {err && <p className="error-text" role="alert">{err}</p>}
       {c && !result && (
         <>
-          <p><b>{c.plan}</b>: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: c.currency }).format(c.priceMinor / 100)} a {c.period}</p>
+          <p><b>{c.plan}</b>: {new Intl.NumberFormat('en-IN', { style: 'currency', currency: c.currency }).format(c.priceMinor / 100)}{c.period ? ` a ${c.period}` : ', once'}</p>
           <div className="row">
             <button className="btn" onClick={() => finish('pay')}>Pay (test)</button>
             <button className="btn secondary" onClick={() => finish('decline')}>Decline (test)</button>

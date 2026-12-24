@@ -344,7 +344,7 @@ export function meRoutes(db: pg.Pool) {
       return claimQuest(tx, u.id, id);
     });
     if ('error' in out) throw badRequest(out.error === 'unknown' ? 'That quest is not active right now' : 'That quest is not complete yet');
-    res.json({ xpAwarded: out.xp, alreadyClaimed: out.xp === 0 });
+    res.json({ xpAwarded: out.xp, coinsAwarded: out.coins ?? 0, alreadyClaimed: out.xp === 0 });
   });
 
   /** Play streak and daily visit (GAM-005). Non-punitive: nothing is lost when a streak ends. */

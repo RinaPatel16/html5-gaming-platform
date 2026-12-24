@@ -1,6 +1,7 @@
 import { Router, type Request } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
+import { assertSponsorReady } from './economy';
 import { requirePlayer, requireRole, requireUser } from '../auth';
 import { withTx } from '../db';
 import { ApiError, badRequest, conflict, notFound, parse, rateLimit } from '../http';
@@ -25,7 +26,7 @@ const eventBody = z.object({
   rewardItem: z.string().regex(/^[a-z0-9-]{2,40}$/).nullable().default(null), reason,
 });
 
-type EventRow = { id: string; slug: string; title: string; description: string; kind: string; game_id: string | null; game_slug: string | null; game_title: string | null; starts_at: Date; ends_at: Date; published: boolean; config: Record<string, unknown>; reward_item: string | null; host_state: Record<string, unknown> };
+type EventRow = { id: string; slug: string; title: string; description: string; kind: string; game_id: string | null; game_slug: string | null; game_title: string | null; starts_at: Date; ends_at: Date; published: boolean; config: Record<string, unknown>; reward_item: string | null; host_state: Record<string, unknown>; sponsor_name?: string | null; sponsor_approved_at?: Date | null };
 const status = (from: Date, to: Date, now = new Date()) => (now < from ? 'upcoming' : now >= to ? 'ended' : 'live');
 
 export function liveOpsRoutes(db: pg.Pool) {
@@ -40,6 +41,7 @@ export function liveOpsRoutes(db: pg.Pool) {
     slug: e.slug, title: e.title, description: e.description, kind: e.kind, startsAt: e.starts_at, endsAt: e.ends_at, status: status(e.starts_at, e.ends_at),
     game: e.game_slug ? { slug: e.game_slug, title: e.game_title } : null, link: `/events/${e.slug}`,
     hostPhase: e.kind === 'hosted' ? ((e.host_state.phase as string | undefined) ?? 'scheduled') : undefined,
+    sponsor: e.sponsor_name && e.sponsor_approved_at ? { name: e.sponsor_name, label: `Sponsored by ${e.sponsor_name}` } : null,
   });
 
   /* ---------- Cosmetics (USR-016) ---------- */
@@ -238,6 +240,7 @@ export function liveOpsRoutes(db: pg.Pool) {
     const b = parse(eventBody, { ...req.body, slug: req.params.slug });
     const gameId = await validateEvent(b);
     await withTx(db, async (tx) => {
+      if (b.published) await assertSponsorReady(tx, b.slug); // TRN-007
       const up = await tx.query('UPDATE live_events SET title=$2, description=$3, kind=$4, game_id=$5, starts_at=$6, ends_at=$7, published=$8, config=$9, reward_item=$10, updated_at=now() WHERE slug=$1 AND deleted_at IS NULL',
         [b.slug, b.title, b.description, b.kind, gameId, b.startsAt, b.endsAt, b.published, b.config, b.rewardItem]);
       if (!up.rowCount) throw notFound('Event');

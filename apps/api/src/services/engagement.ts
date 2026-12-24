@@ -1,6 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import type pg from 'pg';
+import { awardCoins, economyRules, shieldedDays } from './economy';
 import { config } from '../config';
 import { ACHIEVEMENTS } from '../catalogue';
 import { awardXp, unlockAchievement } from './rewards';
@@ -85,14 +86,17 @@ export async function questsFor(db: Db, userId: string, now = new Date()): Promi
 }
 
 /** Claim a completed quest once per period. Returns XP granted (0 if already claimed). */
-export async function claimQuest(tx: pg.PoolClient, userId: string, questId: string, now = new Date()): Promise<{ xp: number } | { error: 'unknown' | 'incomplete' }> {
+export async function claimQuest(tx: pg.PoolClient, userId: string, questId: string, now = new Date()): Promise<{ xp: number; coins?: number } | { error: 'unknown' | 'incomplete' }> {
   const views = await questsFor(tx, userId, now);
   const q = views.find((v) => v.id === questId);
   if (!q) return { error: 'unknown' };
   if (!q.complete) return { error: 'incomplete' };
   const ins = await tx.query('INSERT INTO quest_claims(user_id,quest_id,period_key,xp) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [userId, q.id, q.periodKey, q.xpReward]);
   if (!ins.rowCount) return { xp: 0 };
-  return { xp: await awardXp(tx, userId, q.xpReward, 'quest', `quest:${userId}:${q.id}:${q.periodKey}`) };
+  const xp = await awardXp(tx, userId, q.xpReward, 'quest', `quest:${userId}:${q.id}:${q.periodKey}`);
+  // GAM-009: a few coins too, while coins are switched on.
+  const coins = await awardCoins(tx, userId, (await economyRules(tx)).coinsPerQuest, 'quest', `coins:quest:${userId}:${q.id}:${q.periodKey}`);
+  return { xp, coins };
 }
 
 /**
@@ -103,12 +107,14 @@ export async function streakFor(db: Db, userId: string, now = new Date()): Promi
   const rows = await db.query<{ d: string }>(
     `SELECT DISTINCT to_char(finished_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS d FROM game_sessions WHERE user_id=$1 AND status='finished' AND finished_at > $2::timestamptz - interval '400 days'`, [userId, now]);
   const days = new Set(rows.rows.map((r) => r.d));
+  const shields = await shieldedDays(db, userId); // MON-006: a streak shield covers a missed day
   const today = utcDay(now);
   const walk = (fromMs: number) => {
     let n = 0, lastGrace = -Infinity, graceUsed = false;
     for (let i = 0; i < 400; i++) {
       const d = isoDate(new Date(fromMs - i * 86400_000));
       if (days.has(d)) { n++; continue; }
+      if (shields.has(d)) continue;
       if (n > 0 && i - lastGrace >= 7 && days.has(isoDate(new Date(fromMs - (i + 1) * 86400_000)))) { lastGrace = i; graceUsed = true; continue; }
       break;
     }

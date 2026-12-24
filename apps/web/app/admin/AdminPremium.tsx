@@ -83,7 +83,7 @@ export function AdminPremium() {
 
       <h3>Contracts</h3>
       <table className="table" data-testid="contracts"><thead><tr><th>Counterparty</th><th>Kind</th><th>Status</th><th>Ends</th></tr></thead>
-        <tbody>{contracts.map((c) => <tr key={c.id}><td>{c.counterparty}</td><td>{c.kind}</td><td>{c.status}</td><td>{c.ends_at?.slice(0, 10) ?? '—'}{c.ending_soon ? ' ⚠ ending soon' : ''}</td></tr>)}</tbody></table>
+        <tbody>{contracts.map((c) => <tr key={c.id}><td>{c.counterparty} <code className="small muted">{c.id}</code></td><td>{c.kind}</td><td>{c.status}</td><td>{c.ends_at?.slice(0, 10) ?? '—'}{c.ending_soon ? ' ⚠ ending soon' : ''}</td></tr>)}</tbody></table>
       <form className="row" onSubmit={(e) => { e.preventDefault(); void run(() => api('/admin/contracts', { method: 'POST', body: { ...contract, endsAt: contract.endsAt || null, reason } }), 'Contract recorded.'); }}>
         <div className="field"><label htmlFor="apc-who">Counterparty</label><input id="apc-who" value={contract.counterparty} onChange={(e) => setContract({ ...contract, counterparty: e.target.value })} /></div>
         <div className="field"><label htmlFor="apc-kind">Kind</label><select id="apc-kind" value={contract.kind} onChange={(e) => setContract({ ...contract, kind: e.target.value })}>{['game-provider', 'ad-network', 'payment-provider', 'sponsor', 'other'].map((k) => <option key={k}>{k}</option>)}</select></div>

@@ -310,12 +310,17 @@ export const FEATURE_FLAGS: [key: string, enabled: boolean, description: string]
   ['subscriptions', false, 'Premium plans. Off until payment provider and owner approval.'],
   ['multiplayer', false, 'Online rooms. Off until the realtime service ships (Phase 4).'],
   ['provider-catalogue', false, 'Third-party provider games. Off until an authorised provider agreement and credentials exist.'],
+  ['coins', false, 'Virtual coins earned from quests (no cash value, never bought, sold or transferred). Off until the owner approves.'],
+  ['item-shop', false, 'Item shop: cosmetics and streak shields for coins (and, with Premium payments approved, money). Off until the owner approves.'],
+  ['gifting', false, 'Gifting shop items to friends with earned coins. Off until fraud, privacy and commercial review.'],
   ['lite-mode', true, 'Lite Gaming Mode toggle in the portal.'],
   ['daily-challenges', true, 'Daily seeded challenges.'],
 ];
 
 /** Cosmetic items (USR-016). Earned by playing only: never sold, never random. style is a CSS colour used to draw the frame or badge. */
-export const COSMETICS: [id: string, kind: 'frame' | 'title' | 'badge', name: string, description: string, source: 'starter' | 'level' | 'season' | 'event' | 'tournament' | 'premium', unlockLevel: number | null, style: string][] = [
+export const COSMETICS: [id: string, kind: 'frame' | 'title' | 'badge', name: string, description: string, source: 'starter' | 'level' | 'season' | 'event' | 'tournament' | 'premium' | 'shop', unlockLevel: number | null, style: string][] = [
+  ['frame-meadow', 'frame', 'Meadow frame', 'From the shop. Exactly this frame, nothing random.', 'shop', null, '#8fcf6b'],
+  ['title-collector', 'title', 'Collector', 'From the shop. Exactly this title, nothing random.', 'shop', null, ''],
   ['frame-aurora', 'frame', 'Aurora frame', 'A Premium frame. Yours to use while Premium lasts.', 'premium', null, '#7fd8be'],
   ['title-patron', 'title', 'Patron', 'A Premium title. Yours to use while Premium lasts.', 'premium', null, ''],
   ['frame-plain', 'frame', 'Plain frame', 'Everyone starts with this one.', 'starter', null, '#9aa4b2'],
@@ -428,4 +433,11 @@ export const HOUSE_ADS: { key: string; name: string; format: 'banner' | 'native'
 export const PLANS: { id: string; name: string; period: 'month' | 'year'; benefits: string[] }[] = [
   { id: 'premium-monthly', name: 'Premium (monthly)', period: 'month', benefits: ['ad-free', 'extra-save-slots', 'premium-cosmetics', 'detailed-stats', 'subscriber-games'] },
   { id: 'premium-yearly', name: 'Premium (yearly)', period: 'year', benefits: ['ad-free', 'extra-save-slots', 'premium-cosmetics', 'detailed-stats', 'subscriber-games'] },
+];
+
+/** The item shop (MON-005, MON-006). Fixed contents, shown up front; prices in earned coins. Money prices are unset. */
+export const SHOP_ITEMS: { id: string; kind: 'cosmetic' | 'consumable'; name: string; description: string; cosmeticItemId?: string; consumable?: 'streak-shield'; quantity?: number; priceCoins: number; maxPerUser?: number }[] = [
+  { id: 'shop-frame-meadow', kind: 'cosmetic', name: 'Meadow frame', description: 'A green profile frame.', cosmeticItemId: 'frame-meadow', priceCoins: 150 },
+  { id: 'shop-title-collector', kind: 'cosmetic', name: 'Collector title', description: 'Show "Collector" under your name.', cosmeticItemId: 'title-collector', priceCoins: 100 },
+  { id: 'shop-streak-shield', kind: 'consumable', name: 'Streak shield', description: 'Covers one day you missed, so your play streak keeps going. One use.', consumable: 'streak-shield', quantity: 1, priceCoins: 40, maxPerUser: 10 },
 ];

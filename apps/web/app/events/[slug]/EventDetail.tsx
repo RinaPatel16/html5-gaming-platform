@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, ensureUser } from '@/lib/client-api';
 
 interface Ev {
+  sponsor?: { name: string; label: string } | null;
   slug: string; title: string; description: string; kind: 'community-goal' | 'festival' | 'hosted'; startsAt: string; endsAt: string; status: 'live' | 'upcoming' | 'ended';
   game: { slug: string; title: string } | null; rewardItem: { id: string; name: string; kind: string; style: string } | null;
   goal?: { metric: 'finishes' | 'score'; target: number; progress: number; percent: number; contributors: number; complete: boolean; myContribution: number };
@@ -40,6 +41,7 @@ export function EventDetail({ slug }: { slug: string }) {
     <>
       <p className="small"><Link href="/events">← Events calendar</Link></p>
       <h1>{ev.title}</h1>
+      {ev.sponsor && <p><span className="badge" data-testid="sponsor" title="This event is paid for by a sponsor. Rewards are never cash.">{ev.sponsor.label}</span></p>}
       <p className="muted">{fmt(ev.startsAt)} to {fmt(ev.endsAt)} · {ev.status === 'live' ? 'On now' : ev.status === 'upcoming' ? 'Coming up' : 'Ended'}</p>
       {ev.description && <p>{ev.description}</p>}
       {ev.game && <p><Link className="btn" href={`/game/${ev.game.slug}`}>▶ Play {ev.game.title}</Link></p>}

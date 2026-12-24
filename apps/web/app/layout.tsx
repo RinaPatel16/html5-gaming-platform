@@ -71,6 +71,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/roadmap">Roadmap</Link>
                 <Link href="/performance">Performance Lab</Link>
                 <Link href="/premium">Premium</Link>
+                <Link href="/shop">Shop</Link>
                 <Link href="/press">Press</Link>
                 <Link href="/status">Service status</Link>
               </nav>
