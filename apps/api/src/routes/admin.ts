@@ -49,7 +49,15 @@ export function adminRoutes(db: pg.Pool) {
         if (g.provider_id === 'dev-fixture') throw new ApiError(409, 'fixture', 'Test fixture games can never be published');
         if (!g.licence_id) throw new ApiError(409, 'licence_required', 'Record a licence for this game before publishing it');
       }
-      const after = await tx.query('UPDATE games SET status=COALESCE($2,status), featured=COALESCE($3,featured), updated_at=now() WHERE slug=$1 RETURNING slug, status, featured', [req.params.slug, body.status ?? null, body.featured ?? null]);
+      // PRV-005/LIC-002: a licence that has ended (or not started) can't be published, whatever the source.
+      if (body.status === 'published' && g.licence_id) {
+        const l = await tx.query("SELECT (expires_at IS NOT NULL AND expires_at < CURRENT_DATE) AS ended, (starts_at IS NOT NULL AND starts_at > CURRENT_DATE) AS early FROM licences WHERE id=$1", [g.licence_id]);
+        if (l.rows[0]?.ended) throw new ApiError(409, 'licence_expired', 'This game\'s licence has ended. Renew it before publishing.');
+        if (l.rows[0]?.early) throw new ApiError(409, 'licence_not_started', 'This game\'s licence has not started yet.');
+      }
+      const after = await tx.query(`UPDATE games SET status=COALESCE($2,status), featured=COALESCE($3,featured), updated_at=now(),
+        quarantine_reason=CASE WHEN COALESCE($2,status) = 'quarantined' THEN quarantine_reason END, quarantined_at=CASE WHEN COALESCE($2,status) = 'quarantined' THEN quarantined_at END
+        WHERE slug=$1 RETURNING slug, status, featured`, [req.params.slug, body.status ?? null, body.featured ?? null]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'game.update',$2,$3)", [actor.id, `game:${req.params.slug}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
       if (before.rows[0].status === 'draft' && after.rows[0].status === 'published') {
         await markReleased(tx, (await tx.query<{ id: string }>('SELECT id FROM games WHERE slug=$1', [req.params.slug])).rows[0]!.id);

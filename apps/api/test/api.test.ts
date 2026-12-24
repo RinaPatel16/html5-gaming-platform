@@ -676,7 +676,7 @@ describe('phase 2 hardening and admin configuration', () => {
       expect(r1).toMatchObject({ fetched: 3, created: 1, updated: 0, duplicates: [{ providerGameId: 'fx-dup', matches: 'glowworm' }] });
       expect(r1.invalid[0]).toMatchObject({ providerGameId: 'fx-bad' });
       const r2 = await syncProvider(pool, new DevFixtureAdapter(pages));
-      expect(r2).toMatchObject({ created: 0, updated: 1 });
+      expect(r2).toMatchObject({ created: 0, updated: 0, unchanged: 1 }); // nothing changed, so no new version (PRV-003)
       const g = (await pool.query("SELECT slug, status, source, tags, (SELECT array_agg(category_slug) FROM game_categories WHERE game_id=games.id) AS cats FROM games WHERE provider_game_id='fx-1'")).rows[0];
       expect(g).toMatchObject({ status: 'draft', source: 'provider', cats: ['puzzle'] });
       expect(g.tags).toContain('test-fixture');

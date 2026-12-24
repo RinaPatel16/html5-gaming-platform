@@ -6,6 +6,7 @@ import { config } from '../config';
 import { notFound, pagination, parse } from '../http';
 import { recommendationsFor } from '../services/recommendations';
 import { gameOfTheDay } from './daily';
+import { rightsSql, viewerCountry } from '../services/rights';
 
 const csv = z.string().max(200).transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean)).optional();
 
@@ -32,7 +33,7 @@ const listQuery = pagination.extend({
 
 export const GAME_COLUMNS = `g.id, g.slug, g.title, g.short_description, g.developer, g.release_date, g.updated_at, g.source, g.entry_path, g.thumbnail_path,
   g.orientation, g.devices, g.inputs, g.session_minutes, g.difficulty, g.age_rating, g.moods, g.accessibility, g.tags, g.capabilities,
-  g.verification, g.size_kb, g.series, g.featured, g.players, g.exclusive,
+  g.verification, g.size_kb, g.series, g.featured, g.players, g.exclusive, g.provider_ads,
   (SELECT m.path FROM game_media m WHERE m.game_id=g.id AND m.kind='screenshot' ORDER BY m.sort DESC LIMIT 1) AS preview_path,
   (SELECT count(*) FILTER (WHERE value=1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS likes,
   (SELECT count(*) FILTER (WHERE value=-1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS dislikes,
@@ -63,8 +64,10 @@ export function toCard(r: Record<string, any>) {
     players: r.players, exclusive: r.exclusive, previewUrl: r.preview_path ? `${config.gamesOrigin}${r.preview_path}` : null, rating: ratingSummary(r.likes ?? 0, r.dislikes ?? 0),
     // Real counts only (finished sessions in the last 7 days). Never seeded or inflated.
     plays7d: r.plays_7d,
+    // PRV-007: the provider's own embed shows ads; we say so and never add our own ads on top.
+    providerAds: !!r.provider_ads,
     // Badges are derived from data with automatic expiry (GAP-P05); thresholds are admin-configurable (DIS-034).
-    badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= rules.trendingMinPlays7d ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : [])],
+    badges: [...(Date.now() < newUntil ? ['new'] : []), ...(updatedRecently ? ['updated'] : []), ...(r.plays_7d >= rules.trendingMinPlays7d ? ['trending'] : []), ...(r.source === 'original' ? ['original'] : []), ...(r.provider_ads ? ['provider-ads'] : [])],
   };
 }
 
@@ -73,7 +76,7 @@ export function gameRoutes(db: pg.Pool) {
 
   r.get('/games', async (req, res) => {
     const q = parse(listQuery, req.query);
-    const where: string[] = ["g.status='published'"];
+    const where: string[] = ["g.status='published'", rightsSql(await viewerCountry(db, req))];
     const params: unknown[] = [];
     const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
     let rank = '0';
@@ -117,7 +120,7 @@ export function gameRoutes(db: pg.Pool) {
   r.get('/search/suggest', async (req, res) => {
     const { q } = parse(z.object({ q: z.string().trim().min(1).max(40) }), req.query);
     const games = await db.query(
-      `SELECT slug, title FROM games WHERE status='published' AND (title ILIKE $1 || '%' OR title ILIKE '% ' || $1 || '%' OR similarity(title,$1) > 0.2 OR word_similarity($1,title) > 0.35)
+      `SELECT slug, title FROM games g WHERE g.status='published' AND ${rightsSql(await viewerCountry(db, req))} AND (title ILIKE $1 || '%' OR title ILIKE '% ' || $1 || '%' OR similarity(title,$1) > 0.2 OR word_similarity($1,title) > 0.35)
        ORDER BY (title ILIKE $1 || '%') DESC, similarity(title,$1) DESC LIMIT 6`, [q]);
     const cats = await db.query(`SELECT slug, name FROM categories WHERE name ILIKE $1 || '%' OR similarity(name,$1) > 0.3 ORDER BY sort LIMIT 4`, [q]);
     const tags = await db.query(`SELECT DISTINCT t AS tag FROM games, unnest(tags) t WHERE status='published' AND (t ILIKE $1 || '%' OR similarity(t,$1) > 0.4) LIMIT 4`, [q]);
@@ -146,13 +149,14 @@ export function gameRoutes(db: pg.Pool) {
   });
 
   r.get('/games/:slug', async (req, res) => {
-    const out = await db.query(`SELECT ${GAME_COLUMNS}, g.description, g.how_to_play, g.controls, g.variants, g.default_variant, g.hint_policy FROM games g WHERE g.slug=$1 AND g.status='published'`, [req.params.slug]);
+    const R = rightsSql(await viewerCountry(db, req));
+    const out = await db.query(`SELECT ${GAME_COLUMNS}, g.description, g.how_to_play, g.controls, g.variants, g.default_variant, g.hint_policy FROM games g WHERE g.slug=$1 AND g.status='published' AND ${R}`, [req.params.slug]);
     const g = out.rows[0];
     if (!g) throw notFound('Game');
     const [ach, related, media, updates, series, myRating] = await Promise.all([
       db.query('SELECT id, name, description, xp FROM achievements WHERE game_id=$1 ORDER BY xp', [g.id]),
       db.query(
-        `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published' AND g.id<>$1 ORDER BY
+        `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published' AND ${R} AND g.id<>$1 ORDER BY
          (SELECT count(*) FROM game_categories a JOIN game_categories b ON a.category_slug=b.category_slug WHERE a.game_id=g.id AND b.game_id=$1) DESC, g.title LIMIT 6`, [g.id]),
       db.query('SELECT kind, path, alt FROM game_media WHERE game_id=$1 ORDER BY kind, sort', [g.id]),
       db.query('SELECT version, notes, published_at FROM game_updates WHERE game_id=$1 ORDER BY published_at DESC, id DESC LIMIT 10', [g.id]),
@@ -180,11 +184,12 @@ export function gameRoutes(db: pg.Pool) {
     const sections = await db.query('SELECT key, title, kind, config FROM homepage_sections WHERE visible ORDER BY sort');
     const userId = req.user?.id;
     const device = parse(z.object({ device: z.enum(['desktop', 'mobile', 'tablet']).optional() }), req.query).device;
-    const rated = `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published'`;
+    const R = rightsSql(await viewerCountry(db, req));
+    const rated = `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published' AND ${R}`;
     const out = [];
     for (const s of sections.rows) {
       let rows: Record<string, any>[] = [];
-      const base = `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published'`;
+      const base = `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published' AND ${R}`;
       switch (s.kind) {
         case 'featured': rows = (await db.query(`${base} AND g.featured ORDER BY g.title LIMIT 12`)).rows; break;
         case 'originals': rows = (await db.query(`${base} AND g.source='original' ORDER BY g.release_date DESC, g.title LIMIT 12`)).rows; break;
@@ -196,7 +201,7 @@ export function gameRoutes(db: pg.Pool) {
         case 'category': rows = (await db.query(`${base} AND EXISTS (SELECT 1 FROM game_categories gc WHERE gc.game_id=g.id AND gc.category_slug=$1) ORDER BY g.title LIMIT 12`, [s.config.category])).rows; break;
         case 'collection': {
           const c = await db.query(`SELECT ${GAME_COLUMNS} FROM collections c JOIN collection_games cg ON cg.collection_id=c.id JOIN games g ON g.id=cg.game_id
-            WHERE c.slug=$1 AND c.visible AND c.deleted_at IS NULL AND g.status='published' ORDER BY cg.sort LIMIT 12`, [s.config.collection]);
+            WHERE c.slug=$1 AND c.visible AND c.deleted_at IS NULL AND g.status='published' AND ${R} ORDER BY cg.sort LIMIT 12`, [s.config.collection]);
           rows = c.rows; break;
         }
         case 'exclusives': rows = (await db.query(`${base} AND g.exclusive ORDER BY g.release_date DESC, g.title LIMIT 12`)).rows; break;
@@ -229,7 +234,7 @@ export function gameRoutes(db: pg.Pool) {
           continue;
         }
         case 'continue':
-          if (userId) rows = (await db.query(`SELECT ${GAME_COLUMNS} FROM recent_plays rp JOIN games g ON g.id=rp.game_id WHERE rp.user_id=$1 AND g.status='published' ORDER BY rp.last_played_at DESC LIMIT 12`, [userId])).rows;
+          if (userId) rows = (await db.query(`SELECT ${GAME_COLUMNS} FROM recent_plays rp JOIN games g ON g.id=rp.game_id WHERE rp.user_id=$1 AND g.status='published' AND ${R} ORDER BY rp.last_played_at DESC LIMIT 12`, [userId])).rows;
           break;
       }
       if (rows.length) out.push({ key: s.key, title: s.title, kind: s.kind, games: rows.map(toCard) });

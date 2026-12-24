@@ -22,6 +22,8 @@ export const providerGameSchema = z.object({
   inputs: z.array(z.enum(['keyboard', 'touch', 'mouse', 'gamepad'])).min(1).default(['mouse']),
   ageRating: z.string().max(20).default('all'),
   sizeKb: z.number().int().min(0).optional(),
+  /** The provider's embed shows its own ads (PRV-007). We label these and never add our own ads on top. */
+  providerAds: z.boolean().default(false),
 });
 export type ProviderGame = z.infer<typeof providerGameSchema>;
 

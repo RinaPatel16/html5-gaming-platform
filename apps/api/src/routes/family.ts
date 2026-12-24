@@ -126,7 +126,7 @@ export function familyRoutes(db: pg.Pool) {
       const c = (await tx.query<{ id: string }>(`INSERT INTO users(kind,display_name,avatar,age_band,managed_by,show_on_leaderboards,presence,friend_requests,share_activity,personalised)
         VALUES ('guest',$1,$2,$3,$4,false,'nobody','nobody',false,false) RETURNING id`, [b.name, b.avatar, band, u.id])).rows[0]!;
       await tx.query('INSERT INTO family_settings(user_id,daily_minutes,bedtime_start,bedtime_end,timezone,picks_only) VALUES ($1,$2,$3,$4,$5,$6)',
-        [c.id, b.dailyMinutes ?? 60, b.bedtimeStart ?? 20, b.bedtimeEnd ?? 7, b.timezone ?? 'UTC', b.picksOnly ?? false]);
+        [c.id, b.dailyMinutes ?? 60, b.bedtimeStart === undefined ? 20 : b.bedtimeStart, b.bedtimeEnd === undefined ? 7 : b.bedtimeEnd, b.timezone ?? 'UTC', b.picksOnly ?? false]);
       await audit(tx, u.id, 'family.profile_create', `user:${c.id}`, { ageBand: band });
       return c.id;
     });

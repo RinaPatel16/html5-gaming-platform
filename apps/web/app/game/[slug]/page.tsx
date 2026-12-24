@@ -64,6 +64,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <div className="row" style={{ justifyContent: 'space-between' }}>
             <h1 style={{ margin: 0 }}>{g.title}</h1>
             <div className="row"><FavButton slug={g.slug} title={g.title} inline /><FollowButtons slug={g.slug} title={g.title} developer={g.developer} /><AddToPlaylist slug={g.slug} title={g.title} /></div>
+            {g.badges.includes('provider-ads') && <p className="muted small">This game&apos;s publisher shows its own ads inside the game. We don&apos;t add any more on top.</p>}
           </div>
           <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} startLevel={startLevel} />
           <section className="card">

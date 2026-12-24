@@ -29,6 +29,8 @@ export const config = {
   requireStaffMfa: env.REQUIRE_STAFF_MFA ? env.REQUIRE_STAFF_MFA === '1' : isProd,
   minimumAge: 13,
   /** Shared screenshots and clips (SOC-016, SOC-017). Kept outside the web roots and served only through the API. */
+  /** Header a trusted CDN sets with the visitor's country (e.g. cf-ipcountry). Unset = never trust a header (LIC-002). */
+  geoHeader: env.GEO_HEADER?.toLowerCase() || null,
   mediaDir: env.MEDIA_DIR ?? new URL('../data/media/', import.meta.url).pathname,
 };
 

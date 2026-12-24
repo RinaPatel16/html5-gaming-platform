@@ -15,6 +15,7 @@ import { rewardRules } from '../services/settings';
 import { awardSeasonRun, countriesIn, currentSeason, regionOf, REGIONS } from '../services/liveops';
 import { logVerdict, reveal, RevealError, replayMatchesLog, supportsReveal, type RevealLog } from '../services/reveal';
 import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
+import { rightsSql, viewerCountry } from '../services/rights';
 
 export const DAILY_ARCHIVE_START = '2026-12-01';
 export const utcToday = () => new Date().toISOString().slice(0, 10);
@@ -131,7 +132,8 @@ export function playRoutes(db: pg.Pool) {
       dailyDate: z.string().date().optional(), // practice replays of archived dailies (GAP-M03)
       challengeCode: z.string().regex(CHALLENGE_CODE).optional(), // play a friend's Challenge Link (TRN-005)
     }), req.body);
-    const g = await db.query('SELECT id, slug, capabilities, variants, default_variant FROM games WHERE slug=$1 AND status=\'published\'', [body.gameSlug]);
+    // LIC-002: a game the viewer's territory or the licence dates don't allow can't be started either.
+    const g = await db.query(`SELECT id, slug, capabilities, variants, default_variant FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
     const game = g.rows[0];
     if (!game) throw notFound('Game');
     assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks

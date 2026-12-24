@@ -30,7 +30,8 @@ export function GameCard({ game, priority = false }: { game: Game; priority?: bo
       </Link>
       {game.badges.length > 0 && (
         <div className="badges">
-          {game.badges.filter((b) => b !== 'original').slice(0, 2).map((b) => <span key={b} className="badge">{b}</span>)}
+          {game.badges.filter((b) => b !== 'original' && b !== 'provider-ads').slice(0, 2).map((b) => <span key={b} className="badge">{b}</span>)}
+          {game.badges.includes('provider-ads') && <span className="badge" title="This game's publisher shows its own ads inside the game">Ads by publisher</span>}
           {game.badges.includes('original') && <span className="badge original">Original</span>}
         </div>
       )}
