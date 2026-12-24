@@ -18,11 +18,34 @@ interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMo
 
 const LOAD_TIMEOUT_MS = 15_000;
 
-export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel }: {
+/** A stable 0–99 number per browser, so a staged rollout (DEV-016) shows each player the same build every time. */
+function rolloutBucket(): number {
+  try {
+    const k = 'h5-rollout-bucket';
+    let v = Number(localStorage.getItem(k));
+    if (!Number.isInteger(v) || v < 0 || v > 99 || localStorage.getItem(k) === null) { v = Math.floor(Math.random() * 100); localStorage.setItem(k, String(v)); }
+    return v;
+  } catch { return 99; }
+}
+export interface BuildChoice { buildId: string | null; rollout: { buildId: string; percent: number; entryUrl: string } | null }
+
+export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel, build, previewToken }: {
   slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode; startLevel?: number;
+  /** Developer games: the live build and any staged rollout. */
+  build?: BuildChoice | null;
+  /** Developer preview or playtest key: plays an unreleased build, practice only, no rewards. */
+  previewToken?: string;
   /** Play a friend's Challenge Link: same seed as their run, scored on the challenge board only. */
   challengeCode?: string;
 }) {
+  const choiceRef = useRef<{ entryUrl: string; buildId: string | null } | null>(null);
+  const chooseBuild = () => {
+    if (!choiceRef.current) {
+      const r = build?.rollout;
+      choiceRef.current = r && rolloutBucket() < r.percent ? { entryUrl: r.entryUrl, buildId: r.buildId } : { entryUrl: liveEntryUrl, buildId: build?.buildId ?? null };
+    }
+    return choiceRef.current;
+  };
   const frameRef = useRef<HTMLIFrameElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const bridgeRef = useRef<HostBridge | null>(null);
@@ -101,17 +124,19 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   const startSession = useCallback(async (m: PlayMode): Promise<Session> => {
     await ensureUser();
     if (usesSave && !saveRef.current.loaded) await loadSave();
-    const s = await api<Session>('/game-sessions', { method: 'POST', body: challengeCode ? { gameSlug: slug, challengeCode } : { gameSlug: slug, mode: m } });
+    const buildId = chooseBuild().buildId;
+    const body = previewToken ? { gameSlug: slug, previewToken } : challengeCode ? { gameSlug: slug, challengeCode } : { gameSlug: slug, mode: m, ...(buildId ? { buildId } : {}) };
+    const s = await api<Session>('/game-sessions', { method: 'POST', body });
     sessionRef.current = s;
     setSession(s);
     return s;
-  }, [slug, usesSave, loadSave, challengeCode]);
+  }, [slug, usesSave, loadSave, challengeCode, previewToken]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onEvent = useCallback(async (msg: GameMessage) => {
     switch (msg.type) {
       case 'GAME_READY':
         setDeclared((msg.payload as PayloadMap['GAME_READY']).capabilities); setPhase('ready');
-        if (loadStartRef.current) { reportLoad(slug, true, performance.now() - loadStartRef.current); loadStartRef.current = 0; }
+        if (loadStartRef.current) { reportLoad(slug, true, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; }
         break;
       case 'GAME_START': setPhase('playing'); setLiveScore(0); track('game_start', { game: slug, mode: sessionRef.current?.mode ?? 'ranked' }); break;
       case 'GAME_SAVE': {
@@ -190,7 +215,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
   useEffect(() => {
     if (phase !== 'loading') return;
     const t = setTimeout(() => {
-      if (loadStartRef.current) { reportLoad(slug, false, performance.now() - loadStartRef.current); loadStartRef.current = 0; }
+      if (loadStartRef.current) { reportLoad(slug, false, performance.now() - loadStartRef.current, chooseBuild().buildId); loadStartRef.current = 0; }
       setError('The game is taking too long to load.'); setPhase('error');
     }, LOAD_TIMEOUT_MS);
     return () => clearTimeout(t);
@@ -275,7 +300,7 @@ export function Player({ slug, title, entryUrl, gamesOrigin, orientation, capabi
     frameRef.current?.focus();
   }
 
-  const frameSrc = () => `${entryUrl}?host=${encodeURIComponent(location.origin)}`;
+  const frameSrc = () => `${chooseBuild().entryUrl}?host=${encodeURIComponent(location.origin)}`;
   const canDaily = capabilities.includes('daily');
   const canChallenge = verdict?.status === 'finished' && !verdict.assisted && (verdict.integrity === 'verified' || verdict.integrity === 'plausible');
 

@@ -313,6 +313,7 @@ export const FEATURE_FLAGS: [key: string, enabled: boolean, description: string]
   ['coins', false, 'Virtual coins earned from quests (no cash value, never bought, sold or transferred). Off until the owner approves.'],
   ['item-shop', false, 'Item shop: cosmetics and streak shields for coins (and, with Premium payments approved, money). Off until the owner approves.'],
   ['gifting', false, 'Gifting shop items to friends with earned coins. Off until fraud, privacy and commercial review.'],
+  ['developer-portal', false, 'Developer sign-up, build uploads and review. Off until the owner approves the developer terms.'],
   ['lite-mode', true, 'Lite Gaming Mode toggle in the portal.'],
   ['daily-challenges', true, 'Daily seeded challenges.'],
 ];

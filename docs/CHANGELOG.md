@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased (Phase 6: developer platform)
+- Developer portal (flag 'developer-portal', off): adult developer sign-up with draft terms, public profiles with a staff-verified badge, look-alike and official-sounding names refused; studios with roles and password-confirmed ownership transfer.
+- Build pipeline: zip upload with size, file and zip-bomb limits; file checks (paths, types, disguised executables, outside scripts, miner and EICAR patterns); certification in headless Chromium (SDK handshake, errors, outside requests, 360 px fit, load size); human review with rights and content gates, fixed rejection reasons with advice, appeals to a second reviewer, resubmission cooldown and daily limits.
+- Release: owner previews and expiring playtest links (practice only, no rewards), staged rollout to 5–100% of players with automatic stop when loads fail, release history and rollback, load health per build. Game pages show the studio and its AI-use statement.
+- Admin: developer accounts (verify, suspend), build review queue, appeals.
+
 ## 0.7.0 (2026-12-24): Phase 5 (monetization framework, all off by default)
 - Provider operations: sync history and versions with restore, link health checks with automatic quarantine, licence records with territories and dates enforced on every listing and game start, quality reports, publisher-ads badge.
 - Ads (flag 'ads'): our own house ads only, labelled; banner, native, between-run interstitial and opt-in rewarded ads (+20 XP after watching, at most 3 a day, never for clicks). No ads for under-16s, child profiles, ad-free players, games with publisher ads, or where the licence forbids them. Separate ad-consent choice; caps; invalid-traffic flags; reconciliation against network numbers.

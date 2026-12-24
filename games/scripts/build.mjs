@@ -51,4 +51,7 @@ for (const [slug, title, bg] of GAMES) {
 for (const f of ['sw.js', 'vault.js']) copyFileSync(join(root, 'static', f), join(root, 'dist', f));
 // Measured download sizes for the Performance Lab page (INN-013).
 writeFileSync(join(root, 'dist', 'perf.json'), JSON.stringify({ builtAt: new Date().toISOString(), games: perf }, null, 1));
+// Developer SDK (DEV-014): one self-contained file developers include in their own builds as sdk/h5-sdk-v1.js.
+mkdirSync(join(root, 'dist', 'sdk'), { recursive: true });
+await build({ entryPoints: [join(root, '..', 'packages', 'sdk', 'src', 'client.ts')], bundle: true, minify: true, format: 'iife', globalName: 'JoyloopSDK', target: ['es2020'], outfile: join(root, 'dist', 'sdk', 'h5-sdk-v1.js'), legalComments: 'none' });
 console.log('Built games:\n  ' + report.join('\n  '));

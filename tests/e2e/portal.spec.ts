@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1448,6 +1448,82 @@ test('shop (off by default): earn coins, buy a frame, use a streak shield, and s
     await expect(page.getByRole('button', { name: 'Cover that day' })).toHaveCount(0);
   } finally {
     for (const k of ['coins', 'item-shop']) await flag(k, false);
+    await api.dispose();
+  }
+});
+
+test('developer portal (off by default): sign up, upload, certify, review, release with an AI label, and playtest link', async ({ page, browser, playwright }) => {
+  test.setTimeout(180_000);
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await adminLogin(api);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const flag = (enabled: boolean) => api.patch('/api/v1/admin/flags/developer-portal', { headers: auth, data: { enabled, reason: 'e2e developer check' } });
+  try {
+    expect((await flag(true)).ok()).toBe(true);
+    const id = Date.now().toString(36);
+    await registerIn(page, 'dev');
+
+    await page.goto('/developers');
+    await page.getByLabel('Developer name').fill(`Studio ${id}`);
+    await page.getByLabel('Profile address').fill(`studio-${id}`);
+    await page.getByLabel(/I agree to the developer terms/).check();
+    await page.getByRole('button', { name: 'Create developer profile' }).click();
+    await expect(page.getByText('Your developer profile and studio are ready.')).toBeVisible();
+
+    const slug = `tap-${id}`;
+    await page.getByRole('button', { name: 'Add a game' }).click();
+    const form = page.getByRole('form', { name: 'New game' });
+    await form.getByLabel('Title').fill(`Tap ${id}`);
+    await form.getByLabel('Game address').fill(slug);
+    await form.getByLabel('Short description').fill('Tap the lights before they fade away.');
+    await form.getByLabel('Description', { exact: true }).fill('A tiny reaction game made to check the developer portal end to end.');
+    await form.getByLabel('How to play').fill('Tap or click each light as it appears.');
+    await form.getByLabel('Rights statement').fill('All code and art were made by our studio for this game. No third-party assets.');
+    await form.getByLabel('AI use').selectOption('assets');
+    await form.getByRole('button', { name: 'Create game' }).click();
+    await expect(page.getByText('Game created as a draft.')).toBeVisible();
+
+    const card = page.getByTestId(`dev-game-${slug}`);
+    await card.getByLabel('Version').fill('1.0.0');
+    await card.getByLabel(/Build \(\.zip/).setInputFiles('tests/e2e/fixtures/tap-tap.zip');
+    await card.getByRole('button', { name: 'Upload' }).click();
+    await expect(page.getByText('Build uploaded and checked.')).toBeVisible();
+    const panel = page.getByTestId('build-panel');
+    await expect(panel.getByText('File checks: passed')).toBeVisible();
+    await panel.getByRole('button', { name: 'Run certification' }).click();
+    await expect(panel.getByText('Browser certification: passed')).toBeVisible({ timeout: 60_000 });
+    await expect(panel.getByTestId('cert-checks').getByText(/^Pass/)).toHaveCount(6);
+    await panel.getByRole('button', { name: 'Submit for review' }).click();
+    await expect(panel.getByRole('heading', { name: /In review/ })).toBeVisible();
+
+    // A playtest link works for someone else, as a practice run.
+    await panel.getByRole('button', { name: 'Make playtest link' }).click();
+    const link = await panel.getByTestId('playtest-link').textContent();
+    const other = await browser.newContext();
+    const tester = await other.newPage();
+    await tester.goto(link!);
+    await expect(tester.getByText('This build is not released.')).toBeVisible();
+    await tester.getByRole('button', { name: '▶ Play now' }).click();
+    await expect(tester.frameLocator('iframe[title$="game"]').getByRole('heading', { name: 'Tap Tap' })).toBeVisible({ timeout: 20_000 });
+    await other.close();
+
+    // Staff approve through the review queue in the admin area.
+    const builds = await (await api.get('/api/v1/admin/dev-builds', { headers: auth })).json();
+    const b = builds.items.find((x: { slug: string }) => x.slug === slug);
+    expect((await api.post(`/api/v1/admin/dev-builds/${b.id}/review`, { headers: auth, data: { decision: 'approve', rightsConfirmed: true, contentSafe: true } })).ok()).toBe(true);
+
+    await page.reload();
+    await card.getByRole('button', { name: 'Details' }).click();
+    await panel.getByRole('button', { name: 'Release' }).click();
+    await expect(page.getByText('Released.')).toBeVisible();
+    await page.goto(`/game/${slug}`);
+    await expect(page.getByTestId('ai-disclosure')).toHaveText('Some art, sound or text made with AI tools');
+    await page.getByRole('link', { name: `Studio ${id}` }).click();
+    await expect(page).toHaveURL(new RegExp(`/developers/studio-${id}`));
+    await expect(page.getByRole('link', { name: `Tap ${id}` })).toBeVisible();
+  } finally {
+    await flag(false);
     await api.dispose();
   }
 });

@@ -44,6 +44,6 @@ export function sectionFor(path: string): string {
 }
 
 /** Anonymous game-load outcome; no identifiers, so it is sent regardless of analytics consent. */
-export function reportLoad(game: string, ok: boolean, ms: number) {
-  void fetch(`${API_URL}/api/v1/telemetry/load`, { method: 'POST', credentials: 'omit', keepalive: true, headers: { 'content-type': 'application/json', 'x-h5-client': 'web' }, body: JSON.stringify({ game, ok, ms: Math.max(0, Math.round(ms)) }) }).catch(() => undefined);
+export function reportLoad(game: string, ok: boolean, ms: number, build?: string | null) {
+  void fetch(`${API_URL}/api/v1/telemetry/load`, { method: 'POST', credentials: 'omit', keepalive: true, headers: { 'content-type': 'application/json', 'x-h5-client': 'web' }, body: JSON.stringify({ game, ok, ms: Math.max(0, Math.round(ms)), ...(build ? { build } : {}) }) }).catch(() => undefined);
 }

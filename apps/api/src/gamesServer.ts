@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { config } from './config';
+import { BUILDS_DIR } from './services/devbuilds';
 
 export const GAMES_DIST = join(dirname(fileURLToPath(import.meta.url)), '../../../games/dist');
 
@@ -23,7 +24,7 @@ export function createGamesApp(dist = GAMES_DIST) {
       res.setHeader('Content-Security-Policy', [
         "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
         "media-src 'self' blob:", "connect-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
-        `frame-ancestors ${config.webOrigin}`,
+        `frame-ancestors ${config.webOrigin} http://127.0.0.1:${config.certPort}`,
       ].join('; '));
       res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     }
@@ -37,6 +38,9 @@ export function createGamesApp(dist = GAMES_DIST) {
   });
   // The vault service worker must control the whole games origin.
   app.get('/sw.js', (_req, res, next) => { res.setHeader('Service-Worker-Allowed', '/'); res.setHeader('Cache-Control', 'no-cache'); next(); });
+  // Developer builds (DEV-003): checked uploads, served with the same headers as our own games. Nothing executes server-side.
+  app.use('/dev', express.static(BUILDS_DIR, { maxAge: 0, index: false, dotfiles: 'deny', redirect: false }));
+  app.get('/dev-placeholder.svg', (_req, res) => { res.type('image/svg+xml').send('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 240"><rect width="320" height="240" fill="#1c2230"/><text x="160" y="128" fill="#9aa4b2" font-family="system-ui" font-size="22" text-anchor="middle">Developer game</text></svg>'); });
   if (!existsSync(dist)) console.warn(`[games] build folder missing: ${dist} (run pnpm --filter @h5/games build)`);
   app.use(express.static(dist, { maxAge: config.isProd ? '1h' : 0, index: ['index.html'], dotfiles: 'deny', redirect: false }));
   app.get('/health', (_req, res) => { res.json({ status: 'ok' }); });

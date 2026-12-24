@@ -1,3 +1,4 @@
+import { recordBuildLoad } from './developers';
 import { Router, type Request } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -24,8 +25,9 @@ export function analyticsRoutes(db: pg.Pool) {
 
   /** Anonymous game load outcome (operational health; no identifiers kept). */
   r.post('/telemetry/load', rateLimit('telemetry', 60, 60_000), async (req, res) => {
-    const body = parse(z.object({ game: z.string().regex(/^[a-z0-9-]{2,60}$/), ok: z.boolean(), ms: z.number().min(0).max(600_000) }), req.body);
+    const body = parse(z.object({ game: z.string().regex(/^[a-z0-9-]{2,60}$/), ok: z.boolean(), ms: z.number().min(0).max(600_000), build: z.string().uuid().optional() }), req.body);
     await recordLoad(db, body.game, body.ok, body.ms);
+    if (body.build) await recordBuildLoad(db, body.build, body.ok);
     res.status(204).end();
   });
 

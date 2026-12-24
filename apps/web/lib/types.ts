@@ -8,6 +8,8 @@ export interface GameCard {
 }
 export interface GameDetail extends GameCard {
   description: string; howToPlay: string; controls: Record<string, string>; entryUrl: string; gamesOrigin: string;
+  build?: { buildId: string | null; rollout: { buildId: string; percent: number; entryUrl: string } | null } | null;
+  developerInfo?: { studio: string; profileSlug: string | null; aiDisclosure: 'none' | 'assets' | 'code' | 'assets-and-code'; aiNotes: string } | null;
   achievements: { id: string; name: string; description: string; xp: number }[]; related: GameCard[];
   screenshots?: { url: string; alt: string }[]; trailer?: { url: string; alt: string } | null;
   updates?: { version: string; notes: string; publishedAt: string }[]; seriesInfo?: { slug: string; title: string } | null;

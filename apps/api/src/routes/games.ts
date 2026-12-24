@@ -165,10 +165,16 @@ export function gameRoutes(db: pg.Pool) {
       req.user ? db.query<{ value: number }>('SELECT value FROM game_ratings WHERE user_id=$1 AND game_id=$2', [req.user.id, g.id]) : Promise.resolve({ rows: [] as { value: number }[] }),
     ]);
     const mediaUrl = (m: { path: string }) => `${config.gamesOrigin}${m.path}`;
+    // Developer games (DEV-016): the live build, and the staged-rollout build with its share of players.
+    const dev = g.source === 'developer' ? (await db.query(`SELECT dg.live_build_id, dg.rollout_build_id, dg.rollout_percent, dg.ai_disclosure, dg.ai_notes, s.slug AS studio_slug, s.name AS studio_name,
+        (SELECT d.slug FROM developers d JOIN studio_members m ON m.user_id=d.user_id WHERE m.studio_id=s.id AND m.role='owner' AND d.status='active') AS developer_slug
+      FROM dev_games dg JOIN studios s ON s.id=dg.studio_id WHERE dg.game_id=$1`, [g.id])).rows[0] : null;
     res.setHeader('Cache-Control', req.user ? 'private, no-store' : 'public, max-age=60');
     res.json({
       ...toCard(g), description: g.description, howToPlay: g.how_to_play, controls: g.controls,
       entryUrl: `${config.gamesOrigin}${g.entry_path}`, gamesOrigin: config.gamesOrigin,
+      build: dev ? { buildId: dev.live_build_id, rollout: dev.rollout_build_id ? { buildId: dev.rollout_build_id, percent: dev.rollout_percent, entryUrl: `${config.gamesOrigin}/dev/${dev.rollout_build_id}/index.html` } : null } : null,
+      developerInfo: dev ? { studio: dev.studio_name, profileSlug: dev.developer_slug, aiDisclosure: dev.ai_disclosure, aiNotes: dev.ai_notes } : null,
       achievements: ach.rows, related: related.rows.map(toCard),
       screenshots: media.rows.filter((m) => m.kind === 'screenshot').map((m) => ({ url: mediaUrl(m), alt: m.alt })),
       trailer: media.rows.filter((m) => m.kind === 'trailer').map((m) => ({ url: mediaUrl(m), alt: m.alt }))[0] ?? null,

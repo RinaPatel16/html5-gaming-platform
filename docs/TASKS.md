@@ -8,7 +8,7 @@
 - [ ] Email verification on sign-up (uses the same mailer)
 - [ ] Real Gmail delivery (needs owner app password)
 - [x] Firefox/WebKit E2E (CI)
-- [ ] Nonce-based CSP for web
+- [x] Nonce-based CSP for web (done in apps/web/proxy.ts)
 - [ ] Phase 0 docs sign-off by owner (brand, legal)
 - [x] Phase 3 (platform depth), apart from owner/external-gated items listed in PROJECT_STATE.md
 - [x] Phase 4: multiplayer and community, tournaments, 7 more originals (ADR-016), family, daily content, playlists, innovation experiments (2026-12-17)

@@ -11,6 +11,9 @@ import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
 import type { GameDetail } from '@/lib/types';
 import { Player } from '@/components/Player';
+
+/** The developer's own statement about AI use (charter: AI-generated content is labelled). */
+const AI_LABEL = { none: 'No AI-generated content', assets: 'Some art, sound or text made with AI tools', code: 'Some code written with AI tools', 'assets-and-code': 'Art, sound, text and code partly made with AI tools' } as const;
 import { AdSlot, InterstitialAds, RewardedOffer } from '@/components/Ads';
 import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
@@ -67,7 +70,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
             <div className="row"><FavButton slug={g.slug} title={g.title} inline /><FollowButtons slug={g.slug} title={g.title} developer={g.developer} /><AddToPlaylist slug={g.slug} title={g.title} /></div>
             {g.badges.includes('provider-ads') && <p className="muted small">This game&apos;s publisher shows its own ads inside the game. We don&apos;t add any more on top.</p>}
           </div>
-          <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} startLevel={startLevel} />
+          <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} startLevel={startLevel} build={g.build} />
           <section className="card">
             <h2>About {g.title}</h2>
             <p>{g.description}</p>
@@ -116,7 +119,8 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <section className="card">
             <h2>Game info</h2>
             <dl className="kv">
-              <dt>Developer</dt><dd>{g.developer}</dd>
+              <dt>Developer</dt><dd>{g.developerInfo?.profileSlug ? <Link href={`/developers/${g.developerInfo.profileSlug}`}>{g.developer}</Link> : g.developer}</dd>
+              {g.developerInfo && <><dt>AI use</dt><dd data-testid="ai-disclosure">{AI_LABEL[g.developerInfo.aiDisclosure]}{g.developerInfo.aiNotes ? `: ${g.developerInfo.aiNotes}` : ''}</dd></>}
               <dt>Released</dt><dd>{g.releaseDate}</dd>
               <dt>Session</dt><dd>About {g.sessionMinutes} min</dd>
               <dt>Difficulty</dt><dd>{g.difficulty}</dd>

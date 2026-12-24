@@ -73,6 +73,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/premium">Premium</Link>
                 <Link href="/shop">Shop</Link>
                 <Link href="/press">Press</Link>
+                <Link href="/developers">For developers</Link>
                 <Link href="/status">Service status</Link>
               </nav>
               <p>© {new Date().getUTCFullYear()} {BRAND}. Free-to-play. No real-money gaming, ever. Virtual rewards have no cash value.</p>

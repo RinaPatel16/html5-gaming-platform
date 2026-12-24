@@ -6,7 +6,7 @@ import { createHmac } from 'node:crypto';
 import { config } from '../config';
 import { requireUser } from '../auth';
 import { withTx } from '../db';
-import { ApiError, badRequest, conflict, notFound, parse, rateLimit } from '../http';
+import { ApiError, badRequest, conflict, forbidden, notFound, parse, rateLimit } from '../http';
 import { randomBytes } from 'node:crypto';
 import { randomSeed } from '../security';
 import { verifySubmission } from '../verifiers';
@@ -17,6 +17,7 @@ import { logVerdict, reveal, RevealError, replayMatchesLog, supportsReveal, type
 import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
 import { rightsSql, viewerCountry } from '../services/rights';
 import { assertSubscriberGame } from './premium';
+import { readPreviewToken } from './developers';
 
 export const DAILY_ARCHIVE_START = '2026-12-01';
 export const utcToday = () => new Date().toISOString().slice(0, 10);
@@ -132,22 +133,36 @@ export function playRoutes(db: pg.Pool) {
       mode: z.enum(['ranked', 'daily', 'practice', 'weekly', 'monthly']).default('ranked'),
       dailyDate: z.string().date().optional(), // practice replays of archived dailies (GAP-M03)
       challengeCode: z.string().regex(CHALLENGE_CODE).optional(), // play a friend's Challenge Link (TRN-005)
+      previewToken: z.string().max(400).optional(), // developer preview or playtest of one build (DEV-004, DEV-011)
+      buildId: z.string().uuid().optional(), // which released build of a developer game was loaded (DEV-016)
     }), req.body);
+    // A preview plays one specific build, published or not, as unranked practice with no rewards.
+    const previewBuild = body.previewToken ? readPreviewToken(body.previewToken, user.id) : null;
+    if (body.previewToken && !previewBuild) throw forbidden('This preview link is not valid for you or has expired');
     // LIC-002: a game the viewer's territory or the licence dates don't allow can't be started either.
-    const g = await db.query(`SELECT id, slug, capabilities, variants, default_variant, subscriber_only FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
+    const g = previewBuild
+      ? await db.query(`SELECT g.id, g.slug, g.capabilities, g.variants, g.default_variant, false AS subscriber_only FROM games g JOIN dev_games dg ON dg.game_id=g.id JOIN dev_builds b ON b.dev_game_id=dg.id WHERE b.id=$1 AND g.slug=$2`, [previewBuild, body.gameSlug])
+      : await db.query(`SELECT id, slug, capabilities, variants, default_variant, subscriber_only FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
     const game = g.rows[0];
     if (!game) throw notFound('Game');
     assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks
     await assertSubscriberGame(db, user.id, game.subscriber_only); // MON-009
     const caps: string[] = game.capabilities;
-    let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = body.mode;
+    let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = previewBuild ? 'practice' : body.mode;
+    let buildId: string | null = previewBuild;
+    if (!previewBuild && body.buildId) {
+      const ok = await db.query('SELECT 1 FROM dev_games WHERE game_id=$1 AND (live_build_id=$2 OR rollout_build_id=$2)', [game.id, body.buildId]);
+      if (ok.rowCount) buildId = body.buildId;
+    }
     let seed = randomSeed();
     let dailyDate: string | null = null;
     let note: string | undefined;
     let challengeCode: string | null = null;
     // Shared-seed modes fix the variant so everyone plays the same board (PLY-021).
     let fixedVariant: string | null = null;
-    if (body.challengeCode) {
+    if (previewBuild) {
+      // nothing else applies to a preview
+    } else if (body.challengeCode) {
       // Same seed as the friend's run. Never ranked globally (the seed is shared), only on the challenge board.
       const c = await db.query('SELECT code, seed, variant FROM challenges WHERE code=$1 AND game_id=$2 AND expires_at > now()', [body.challengeCode, game.id]);
       if (!c.rows[0]) throw notFound('Challenge');
@@ -179,9 +194,10 @@ export function playRoutes(db: pg.Pool) {
     const revealMode = caps.includes('server-reveal') && supportsReveal(game.slug);
     const version = await gameVersion(db, game.id);
     const ins = await withTx(db, async (tx) => {
-      const s = await tx.query<{ id: string }>(`INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,challenge_code,variant,fixed_variant,game_version,reveal_log)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [user.id, game.id, mode, seed, dailyDate, challengeCode, fixedVariant ?? game.default_variant, !!fixedVariant, version, revealMode ? { flips: [], peeks: 0 } : null]);
+      const s = await tx.query<{ id: string }>(`INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,challenge_code,variant,fixed_variant,game_version,reveal_log,build_id,preview)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+        [user.id, game.id, mode, seed, dailyDate, challengeCode, fixedVariant ?? game.default_variant, !!fixedVariant, version, revealMode ? { flips: [], peeks: 0 } : null, buildId, !!previewBuild]);
+      if (previewBuild) return s.rows[0]!.id;
       await tx.query('UPDATE users SET last_seen_at=now(), playing_game_id=$2 WHERE id=$1', [user.id, game.id]);
       await tx.query(`INSERT INTO recent_plays(user_id,game_id) VALUES ($1,$2) ON CONFLICT (user_id,game_id) DO UPDATE SET last_played_at=now(), plays=recent_plays.plays+1`, [user.id, game.id]);
       return s.rows[0]!.id;
@@ -272,6 +288,8 @@ export function playRoutes(db: pg.Pool) {
         [id, score, body.durationMs, v.integrity, assisted, JSON.stringify(body.replay ?? null), JSON.stringify(v.facts), variant, hints, v.score]);
       const hintPenalty = v.score - score;
       v = { ...v, score };
+      // Developer previews and playtests are never ranked or rewarded (DEV-004, DEV-011).
+      if (sess.preview) return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: false, personalBest: v.score, variant, hints, hintPenalty, xpAwarded: 0, achievements: [], message: 'Preview run: not ranked and no rewards.' };
 
       let xpAwarded = 0;
       const rules = rewardRules;
