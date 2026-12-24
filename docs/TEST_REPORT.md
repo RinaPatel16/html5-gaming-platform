@@ -9,7 +9,7 @@ Every result below comes from a command that was actually run, locally or in Git
 | API integration (real Postgres 16; Redis 7 and Meilisearch 1.12 for their tests) | `pnpm --filter @h5/api test` | 234 / 234 passed (23 files; new in Phase 8: nlsearch, innovation) |
 | Type check | `pnpm -r typecheck` | passed |
 | E2E, local Chromium desktop | `npx playwright test --project=desktop-chrome` | 74 / 76 passed in the full run (9.1 min); the phone-controller test failed (the game's Play button was not focused, fixed in the test) and the React Native test after it did not run; both then passed on re-run, the phone test 3 times in a row |
-| E2E, GitHub Actions on Chromium, Firefox and WebKit | CI run 51531376738 on main (a910f6b) | unit, API (182) and E2E: 167 passed, 15 skipped by design, 0 failed |
+| E2E, GitHub Actions on Chromium, Firefox and WebKit | CI run 51595432902 on main (5e9e1b1) | games-core 36, SDK 20, API 234 passed; E2E 215 passed, 15 skipped by design, 0 failed (28.8 min) |
 | Core Web Vitals budget (Chromium, production build, lab) | `tests/e2e/perf.spec.ts` | LCP ≤ 304 ms, CLS ≤ 0.007, INP ≤ 64 ms on the 6 pages measured |
 | Load test (local, 25 virtual users, 30 s) | `node scripts/load-test.mjs` | p95 130.6 ms, 672.8 req/s, 0 errors (docs/perf/LOAD_TEST.md) |
 | Search benchmark (SRC-013) | `npx tsx apps/api/scripts/search-bench.ts 5000 20000 50000` | Postgres p95 65 / 236 / 552 ms, Meilisearch p95 66 / 66 / 68 ms at 5k / 20k / 50k games (docs/perf/SEARCH_BENCHMARK.md) |
