@@ -81,6 +81,7 @@ function Dashboard({ me, run }: { me: Me; run: (f: () => Promise<unknown>, ok: s
         {me.games.map((g) => <GameCardDev key={g.id} g={g} run={run} />)}
       </section>
       <CollectionForm run={run} />
+      <StorePanel studioId={studio} games={me.games.filter((g) => g.studio_id === studio)} run={run} />
       <JamEntry games={me.games.filter((g) => g.status === 'published')} run={run} />
     </>
   );
@@ -351,5 +352,83 @@ function JamEntry({ games, run }: { games: DevGame[]; run: (f: () => Promise<unk
       <div className="field"><label htmlFor="je-g">Game</label><select id="je-g" value={pick.game} onChange={(e) => setPick({ ...pick, game: e.target.value })}><option value="">Choose</option>{games.map((g) => <option key={g.id} value={g.id}>{g.title}</option>)}</select></div>
       <button className="btn small">Enter</button>
     </form>
+  );
+}
+
+interface StoreData {
+  studio: { store_theme: string; store_tagline: string; slug: string };
+  contracts: { id: string; version: number; platform_share_bp: number; hold_days: number; terms: string; status: string }[];
+  products: { id: string; kind: string; title: string; status: string; pricing: string; price_minor: number; currency: string; owners: number; asset_sha256: string | null; game_slug: string | null }[];
+  sales: { currency: string; gross: number; creator: number; platform: number; available: number; on_hold: number }[];
+  payouts: { id: string; period_end: string; amount_minor: number; currency: string; status: string }[];
+}
+const fmt = (m: number, c: string) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: c }).format(m / 100);
+/** Store (MKT-001..005): revenue-share contract, storefront theme, products with fixed or pay-what-you-want prices, sales and payouts. */
+function StorePanel({ studioId, games, run }: { studioId: string; games: DevGame[]; run: (f: () => Promise<unknown>, ok: string) => Promise<void> }) {
+  const [d, setD] = useState<StoreData | null>(null);
+  const [closed, setClosed] = useState(false);
+  const [f, setF] = useState({ kind: 'game', gameSlug: '', title: '', description: '', pricing: 'fixed', price: '', suggested: '', licence: '' });
+  const [theme, setTheme] = useState({ theme: 'classic', tagline: '' });
+  const load = useCallback(async () => {
+    if (!studioId) return;
+    try {
+      await api('/store');
+      const x = await api<StoreData>(`/dev/studios/${studioId}/store`);
+      setD(x); setTheme({ theme: x.studio.store_theme, tagline: x.studio.store_tagline });
+    } catch { setClosed(true); }
+  }, [studioId]);
+  useEffect(() => { void load(); }, [load]);
+  if (closed || !d) return null;
+  const act = (fn: () => Promise<unknown>, ok: string) => run(async () => { await fn(); await load(); }, ok);
+  const offered = d.contracts.find((c) => c.status === 'offered');
+  const active = d.contracts.find((c) => c.status === 'accepted');
+  const upload = (id: string) => async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    await act(async () => {
+      const res = await fetch(`${API_URL}/api/v1/dev/products/${id}/asset`, { method: 'POST', credentials: 'include', headers: { 'x-h5-client': 'web', 'Content-Type': 'application/zip' }, body: file });
+      if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.findings?.map((x: Finding) => x.message).join('; ') ?? j.error?.message ?? 'Upload failed'); }
+    }, 'Asset pack uploaded and checked.');
+  };
+  return (
+    <section className="card stack" aria-labelledby="dst-h">
+      <h2 id="dst-h">Store</h2>
+      <p className="notice warn small">Test mode: payments and payouts use the test provider; no money moves.</p>
+      <h3>Revenue share</h3>
+      {active ? <p>Contract version {active.version}: the platform keeps {active.platform_share_bp / 100}% and you get {100 - active.platform_share_bp / 100}%. Money is held {active.hold_days} days before payout.</p> : <p className="muted">No accepted contract yet. You can list items once you accept one.</p>}
+      {offered && <div className="card stack"><strong>Offer: version {offered.version}</strong><p className="small">Platform share {offered.platform_share_bp / 100}%, held {offered.hold_days} days.</p><p className="small" style={{ whiteSpace: 'pre-wrap' }}>{offered.terms}</p>
+        <div className="row"><button className="btn small" onClick={() => void act(() => api(`/dev/contracts/${offered.id}/accept`, { method: 'POST' }), 'Contract accepted.')}>Accept contract</button><button className="btn ghost small" onClick={() => void act(() => api(`/dev/contracts/${offered.id}/decline`, { method: 'POST' }), 'Contract declined.')}>Decline contract</button></div></div>}
+      <h3>Your storefront</h3>
+      <div className="row">
+        <div className="field"><label htmlFor="st-theme">Theme</label><select id="st-theme" value={theme.theme} onChange={(e) => setTheme({ ...theme, theme: e.target.value })}>{['classic', 'midnight', 'meadow', 'sunrise', 'arcade'].map((t) => <option key={t} value={t}>{t[0]!.toUpperCase() + t.slice(1)}</option>)}</select></div>
+        <div className="field"><label htmlFor="st-tag">Tagline</label><input id="st-tag" maxLength={140} value={theme.tagline} onChange={(e) => setTheme({ ...theme, tagline: e.target.value })} /></div>
+        <button className="btn small" onClick={() => void act(() => api(`/dev/studios/${studioId}/store`, { method: 'PUT', body: theme }), 'Storefront saved.')}>Save storefront</button>
+        <Link href={`/store/studio/${d.studio.slug}`}>View storefront</Link>
+      </div>
+      <h3>Items</h3>
+      {d.products.length > 0 && <table className="table"><thead><tr><th>Item</th><th>Price</th><th>Status</th><th>Owners</th><th /></tr></thead><tbody>{d.products.map((p) => (
+        <tr key={p.id}><td>{p.title}<div className="small muted">{p.kind === 'game' ? 'Game' : 'Asset pack'}</div></td><td>{p.pricing === 'pwyw' ? `From ${fmt(p.price_minor, p.currency)}` : fmt(p.price_minor, p.currency)}</td><td>{p.status}</td><td>{p.owners}</td>
+          <td className="row">{p.kind === 'asset-pack' && <label className="btn ghost small">{p.asset_sha256 ? 'Replace files' : 'Upload files'}<input type="file" accept=".zip" className="sr-only" onChange={upload(p.id)} aria-label={`Upload the zip for ${p.title}`} /></label>}
+            {p.status === 'listed' ? <button className="btn ghost small" onClick={() => void act(() => api(`/dev/products/${p.id}/delist`, { method: 'POST' }), 'Taken out of the store.')}>Delist</button> : <button className="btn small" onClick={() => void act(() => api(`/dev/products/${p.id}/list`, { method: 'POST' }), 'Listed in the store.')}>List in store</button>}</td></tr>))}</tbody></table>}
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); void act(() => api(`/dev/studios/${studioId}/products`, { method: 'POST', body: { kind: f.kind, ...(f.kind === 'game' ? { gameSlug: f.gameSlug } : {}), title: f.title, description: f.description, pricing: f.pricing, priceMinor: Math.round(Number(f.price || 0) * 100), suggestedMinor: f.suggested ? Math.round(Number(f.suggested) * 100) : null, licence: f.licence } }), 'Item created. List it when you are ready.'); }}>
+        <h4>Add an item</h4>
+        <div className="row">
+          <div className="field"><label htmlFor="sp-kind">Kind</label><select id="sp-kind" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })}><option value="game">One of your games</option><option value="asset-pack">Asset pack</option></select></div>
+          {f.kind === 'game' && <div className="field"><label htmlFor="sp-game">Game</label><select id="sp-game" value={f.gameSlug} onChange={(e) => setF({ ...f, gameSlug: e.target.value })}><option value="">Choose…</option>{games.map((g) => <option key={g.id} value={g.slug}>{g.title}</option>)}</select></div>}
+        </div>
+        <div className="field"><label htmlFor="sp-title">Item title</label><input id="sp-title" value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></div>
+        <div className="field"><label htmlFor="sp-desc">Item description</label><textarea id="sp-desc" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+        {f.kind === 'asset-pack' && <div className="field"><label htmlFor="sp-lic">What buyers may do with it</label><textarea id="sp-lic" value={f.licence} onChange={(e) => setF({ ...f, licence: e.target.value })} /></div>}
+        <div className="row">
+          <div className="field"><label htmlFor="sp-pricing">Pricing</label><select id="sp-pricing" value={f.pricing} onChange={(e) => setF({ ...f, pricing: e.target.value })}><option value="fixed">Fixed price</option><option value="pwyw">Pay what you want</option></select></div>
+          <div className="field"><label htmlFor="sp-price">{f.pricing === 'pwyw' ? 'Minimum price' : 'Price'}</label><input id="sp-price" type="number" min={0} step="0.01" value={f.price} onChange={(e) => setF({ ...f, price: e.target.value })} /></div>
+          {f.pricing === 'pwyw' && <div className="field"><label htmlFor="sp-sugg">Suggested price</label><input id="sp-sugg" type="number" min={0} step="0.01" value={f.suggested} onChange={(e) => setF({ ...f, suggested: e.target.value })} /></div>}
+        </div>
+        <button className="btn small" type="submit">Create item</button>
+      </form>
+      <h3>Sales and payouts</h3>
+      {d.sales.length === 0 ? <p className="muted">No sales yet.</p> : d.sales.map((s) => <p key={s.currency} data-testid="store-sales">Sales {fmt(s.gross, s.currency)} · your share {fmt(s.creator, s.currency)} · ready to pay {fmt(s.available, s.currency)} · on hold {fmt(s.on_hold, s.currency)}</p>)}
+      {d.payouts.length > 0 && <ul>{d.payouts.map((p) => <li key={p.id}>{p.period_end.slice(0, 10)}: {fmt(p.amount_minor, p.currency)} ({p.status === 'paid-test' ? 'paid, test' : p.status})</li>)}</ul>}
+    </section>
   );
 }

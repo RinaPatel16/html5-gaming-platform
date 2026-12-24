@@ -28,6 +28,8 @@
 - Trust scores and the quality score use simple fixed weights; they have not been tuned on real players yet.
 - Player creations: the result screen after a creation run says "Personal best" with that run's score; creation runs aren't stored as bests anywhere.
 - The mini game player has a hidden game row ('mini-maker') so its runs have sessions; it is left out of listings and the admin games table.
+- Store: the platform share in each revenue contract, the store terms, any price rules and a real payment and payout provider are owner decisions; until then the store stays off and only test payments and test payouts work. Taxes (GST, invoices) are not handled.
+- Store: asset packs are checked with the same pattern-based file checks as game builds, not an antivirus engine.
 - Build certification runs one build at a time on a fixed local port (CERT_PORT, default 4199).
 - Rate limiting is in-memory (single instance); needs shared store before horizontal scale.
 - Prism Breaker and Reflex Lab use plausibility checks, not full replay; scores labelled accordingly.

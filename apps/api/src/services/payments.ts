@@ -4,6 +4,7 @@ import { config } from '../config';
 import { withTx } from '../db';
 import { sendMail } from './mailer';
 import { deliverItem } from './economy';
+import { fulfilStoreOrder } from './marketplace';
 
 /**
  * Payment provider interface (MON-004). A real provider (Razorpay, Stripe...) is added only after the owner picks one
@@ -154,7 +155,7 @@ export async function handleWebhook(db: pg.Pool, providerId: string, raw: Buffer
 async function orderEvent(tx: pg.PoolClient, providerId: string, testMode: boolean, ev: ProviderEvent): Promise<string> {
   const o = (await tx.query(`SELECT sp.*, si.name, si.kind, si.cosmetic_item_id, si.consumable, si.quantity FROM shop_purchases sp JOIN shop_items si ON si.id=sp.item_id
     WHERE sp.provider=$1 AND sp.provider_ref=$2 FOR UPDATE OF sp`, [providerId, ev.orderRef])).rows[0];
-  if (!o) return 'unknown order';
+  if (!o) return storeOrderEvent(tx, providerId, testMode, ev);
   if (o.status !== 'pending') return 'duplicate payment';
   if (ev.type === 'order.failed') { await tx.query("UPDATE shop_purchases SET status='failed' WHERE id=$1", [o.id]); return 'order failed'; }
   if (ev.type !== 'order.paid') return 'ignored';
@@ -164,6 +165,23 @@ async function orderEvent(tx: pg.PoolClient, providerId: string, testMode: boole
     [o.user_id, o.id, providerId, ev.paymentRef, o.name, ev.amountMinor, ev.currency, now, testMode]);
   if (o.user_id) await deliverItem(tx, o.user_id, o, 'money', o.id);
   await tx.query("UPDATE shop_purchases SET status='completed' WHERE id=$1", [o.id]);
+  return 'paid';
+}
+
+/** Marketplace orders (MKT-001..004): book the payment once, then grant and split the revenue once. */
+async function storeOrderEvent(tx: pg.PoolClient, providerId: string, testMode: boolean, ev: ProviderEvent): Promise<string> {
+  const o = (await tx.query(`SELECT so.*, COALESCE(p.title, b.title) AS title FROM store_orders so LEFT JOIN store_products p ON p.id=so.product_id LEFT JOIN store_bundles b ON b.id=so.bundle_id
+    WHERE so.provider=$1 AND so.provider_ref=$2 FOR UPDATE OF so`, [providerId, ev.orderRef])).rows[0];
+  if (!o) return 'unknown order';
+  if (o.status !== 'pending') return 'duplicate payment';
+  if (ev.type === 'order.failed') { await tx.query("UPDATE store_orders SET status='failed' WHERE id=$1", [o.id]); return 'order failed'; }
+  if (ev.type !== 'order.paid') return 'ignored';
+  if (ev.amountMinor !== o.amount_minor || ev.currency !== o.currency) return 'amount mismatch';
+  const now = new Date().toISOString();
+  await tx.query(`INSERT INTO payments(user_id,store_order_id,provider,provider_ref,description,amount_minor,currency,status,receipt_no,period_start,period_end,test_mode)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,'succeeded','JL-' || nextval('receipt_seq'),$8,$8,$9) ON CONFLICT (provider, provider_ref) DO NOTHING`,
+    [o.user_id, o.id, providerId, ev.paymentRef, o.title, ev.amountMinor, ev.currency, now, testMode]);
+  await fulfilStoreOrder(tx, o.id);
   return 'paid';
 }
 
@@ -206,6 +224,13 @@ export async function renewTestSubscriptions(db: pg.Pool) {
 }
 
 /** The test provider settles a one-off order. */
+/** The test provider settles a marketplace order. */
+export async function testStoreOrder(db: pg.Pool, orderId: string, outcome: 'pay' | 'decline') {
+  const o = (await db.query("SELECT provider_ref, amount_minor, currency FROM store_orders WHERE id=$1 AND provider='test'", [orderId])).rows[0];
+  if (!o) throw new Error('No such test order');
+  return emitTestEvent(db, { type: outcome === 'pay' ? 'order.paid' : 'order.failed', orderRef: o.provider_ref, paymentRef: `test_spay_${randomUUID().slice(0, 18)}`, amountMinor: o.amount_minor, currency: o.currency });
+}
+
 export async function testOrder(db: pg.Pool, purchaseId: string, outcome: 'pay' | 'decline') {
   const o = (await db.query("SELECT sp.provider_ref, si.price_minor, si.currency FROM shop_purchases sp JOIN shop_items si ON si.id=sp.item_id WHERE sp.id=$1 AND sp.provider='test'", [purchaseId])).rows[0];
   if (!o) throw new Error('No such test order');

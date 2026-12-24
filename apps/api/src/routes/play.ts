@@ -1,5 +1,6 @@
 import { assertFamilyGate, familyGate } from './family';
 import { playableCreation } from './creations';
+import { gameNeedsPurchase } from '../services/marketplace';
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -156,6 +157,11 @@ export function playRoutes(db: pg.Pool) {
     if (!game) throw notFound('Game');
     assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks
     await assertSubscriberGame(db, user.id, game.subscriber_only); // MON-009
+    // MKT-001: a paid game in the store has to be owned (previews, playtests and creations are not store games).
+    if (!previewBuild && !creation) {
+      const need = await gameNeedsPurchase(db, user.id, game.id);
+      if (need) throw new ApiError(402, 'purchase_required', `Buy ${need.title} in the store to play it`);
+    }
     const caps: string[] = game.capabilities;
     let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = previewBuild || creation ? 'practice' : body.mode;
     let buildId: string | null = previewBuild;

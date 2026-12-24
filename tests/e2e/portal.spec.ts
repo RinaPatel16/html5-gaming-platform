@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1655,4 +1655,83 @@ test('player creations: build a level and a quiz, play them in the sandboxed gam
   await expect(page.getByRole('row', { name: /Colour quiz.*Public/ })).toBeVisible();
   await expect(page.getByRole('row', { name: /Rainbow wall.*Only you/ })).toBeVisible();
   await request.dispose();
+});
+
+test('store (off by default): a studio accepts a contract, lists a pay-what-you-want asset pack, and a player buys it with a test payment', async ({ page, browser, playwright }) => {
+  test.setTimeout(120_000);
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await adminLogin(api);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const flag = (key: string, enabled: boolean) => api.patch(`/api/v1/admin/flags/${key}`, { headers: auth, data: { enabled, reason: 'e2e store check' } });
+  await page.goto('/store');
+  await expect(page.getByText('The store is not open yet.')).toBeVisible();
+  try {
+    expect((await flag('developer-portal', true)).ok()).toBe(true);
+    expect((await flag('marketplace', true)).ok()).toBe(true);
+    const id = Date.now().toString(36);
+    await registerIn(page, 'seller');
+    await page.goto('/developers');
+    await page.getByLabel('Developer name').fill(`Shop ${id}`);
+    await page.getByLabel('Profile address').fill(`shop-${id}`);
+    await page.getByLabel(/I agree to the developer terms/).check();
+    await page.getByRole('button', { name: 'Create developer profile' }).click();
+    await expect(page.getByText('Your developer profile and studio are ready.')).toBeVisible();
+    const studio = (await (await page.request.get(`${API}/api/v1/dev/me`)).json()).studios[0].id as string;
+    expect((await api.post(`/api/v1/admin/studios/${studio}/contracts`, { headers: auth, data: { platformShareBp: 2500, holdDays: 0, terms: 'Test-mode revenue share for the end-to-end store check.', reason: 'e2e' } })).ok()).toBe(true);
+    await page.reload();
+    const store = page.getByRole('region', { name: 'Store' });
+    await store.getByRole('button', { name: 'Accept contract' }).click();
+    await expect(store.getByText('the platform keeps 25% and you get 75%')).toBeVisible();
+    await store.getByLabel('Theme').selectOption('meadow');
+    await store.getByLabel('Tagline').fill('Handmade pixel art.');
+    await store.getByRole('button', { name: 'Save storefront' }).click();
+    await expect(page.getByText('Storefront saved.')).toBeVisible();
+    await store.getByLabel('Kind').selectOption('asset-pack');
+    await store.getByLabel('Item title').fill(`Pixel pack ${id}`);
+    await store.getByLabel('Item description').fill('Sprites and sounds for small arcade games.');
+    await store.getByLabel('What buyers may do with it').fill('Use them in any game you make. Please do not resell the files on their own.');
+    await store.getByLabel('Pricing').selectOption('pwyw');
+    await store.getByLabel('Minimum price').fill('50');
+    await store.getByLabel('Suggested price').fill('100');
+    await store.getByRole('button', { name: 'Create item' }).click();
+    await expect(page.getByText('Item created.')).toBeVisible();
+    await store.getByLabel(`Upload the zip for Pixel pack ${id}`).setInputFiles('tests/e2e/fixtures/tap-tap.zip');
+    await expect(page.getByText('Asset pack uploaded and checked.')).toBeVisible();
+    await store.getByRole('button', { name: 'List in store' }).click();
+    await expect(page.getByText('Listed in the store.')).toBeVisible();
+    await page.goto(`/store/studio/shop-${id}`);
+    await expect(page.getByText('Handmade pixel art.')).toBeVisible();
+
+    // A player pays what they want (above the minimum) through the test provider.
+    const buyer = await browser.newPage();
+    await registerIn(buyer, 'buyer');
+    await buyer.goto('/store');
+    await expect(buyer.getByText('Test mode: payments use the test provider')).toBeVisible();
+    await buyer.getByRole('link', { name: `Pixel pack ${id}` }).click();
+    await expect(buyer.getByRole('heading', { name: `Pixel pack ${id}`, level: 1 })).toBeVisible();
+    await expect(buyer.getByText('Pay what you want, from ₹50.00')).toBeVisible();
+    await buyer.getByLabel('Your price (INR)').fill('20');
+    await buyer.getByRole('button', { name: 'Buy' }).click();
+    await expect(buyer.getByText('That is below the minimum price')).toBeVisible();
+    await buyer.getByLabel('Your price (INR)').fill('75');
+    await buyer.getByRole('button', { name: 'Buy' }).click();
+    await expect(buyer.getByRole('heading', { name: 'Test checkout' })).toBeVisible();
+    await expect(buyer.getByText(`Pixel pack ${id}`)).toBeVisible();
+    await buyer.getByRole('button', { name: 'Pay (test)' }).click();
+    await expect(buyer.getByText("Payment complete. It's yours.")).toBeVisible();
+    await buyer.getByRole('link', { name: 'Go to your library' }).click();
+    await expect(buyer.getByRole('link', { name: `Pixel pack ${id}` })).toBeVisible();
+    await buyer.getByRole('link', { name: `Pixel pack ${id}` }).click();
+    await expect(buyer.getByRole('button', { name: 'Download' })).toBeVisible();
+    await buyer.close();
+
+    // The studio sees the sale and its 75% share.
+    await page.goto('/developers');
+    await expect(page.getByTestId('store-sales')).toContainText('Sales ₹75.00 · your share ₹56.25');
+  } finally {
+    await flag('marketplace', false);
+    await flag('developer-portal', false);
+    await api.dispose();
+  }
 });

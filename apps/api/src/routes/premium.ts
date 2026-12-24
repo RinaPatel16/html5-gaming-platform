@@ -5,7 +5,8 @@ import { requireRole, requireUser } from '../auth';
 import { withTx } from '../db';
 import { ApiError, badRequest, conflict, forbidden, notFound, parse, rateLimit } from '../http';
 import { BENEFITS, benefitsOf, hasBenefit } from '../services/entitlements';
-import { emitTestEvent, providerById, receiptText, testCharge, testOrder } from '../services/payments';
+import { emitTestEvent, providerById, receiptText, testCharge, testOrder, testStoreOrder } from '../services/payments';
+import { reverseStoreOrder } from '../services/marketplace';
 import { revokePurchase } from '../services/economy';
 
 const premiumRequired = (what: string) => new ApiError(403, 'premium_required', `${what} is a Premium benefit`);
@@ -108,6 +109,8 @@ export function premiumRoutes(db: pg.Pool) {
     if (!providerById('test')) throw notFound('Checkout');
     const o = (await db.query("SELECT sp.status, si.name, si.price_minor, si.currency FROM shop_purchases sp JOIN shop_items si ON si.id=sp.item_id WHERE sp.provider='test' AND sp.provider_ref=$1 AND sp.user_id=$2", [req.params.ref, u.id])).rows[0];
     if (o) { res.json({ plan: o.name, priceMinor: o.price_minor, currency: o.currency, period: null, status: o.status, testMode: true }); return; }
+    const so = (await db.query("SELECT so.status, so.amount_minor, so.currency, COALESCE(p.title, b.title) AS title FROM store_orders so LEFT JOIN store_products p ON p.id=so.product_id LEFT JOIN store_bundles b ON b.id=so.bundle_id WHERE so.provider='test' AND so.provider_ref=$1 AND so.user_id=$2", [req.params.ref, u.id])).rows[0];
+    if (so) { res.json({ plan: so.title, priceMinor: so.amount_minor, currency: so.currency, period: null, status: so.status === 'paid' ? 'completed' : so.status, testMode: true, kind: 'store' }); return; }
     const s = (await db.query("SELECT s.status, p.name, p.price_minor, p.currency, p.period FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.provider='test' AND s.provider_ref=$1 AND s.user_id=$2", [req.params.ref, u.id])).rows[0];
     if (!s) throw notFound('Checkout');
     res.json({ plan: s.name, priceMinor: s.price_minor, currency: s.currency, period: s.period, status: s.status, testMode: true });
@@ -121,6 +124,12 @@ export function premiumRoutes(db: pg.Pool) {
     if (o) {
       if (o.status !== 'pending') throw conflict('This checkout is already finished');
       res.json({ outcome: (await testOrder(db, o.id, b.outcome)).outcome });
+      return;
+    }
+    const so = (await db.query("SELECT id, status FROM store_orders WHERE provider='test' AND provider_ref=$1 AND user_id=$2", [req.params.ref, u.id])).rows[0];
+    if (so) {
+      if (so.status !== 'pending') throw conflict('This checkout is already finished');
+      res.json({ outcome: (await testStoreOrder(db, so.id, b.outcome)).outcome });
       return;
     }
     const s = (await db.query("SELECT id, status FROM subscriptions WHERE provider='test' AND provider_ref=$1 AND user_id=$2", [req.params.ref, u.id])).rows[0];
@@ -193,6 +202,7 @@ export function premiumRoutes(db: pg.Pool) {
       await emitTestEventOrCancel(db, p.provider, p.sub_ref);
     }
     if (full && p.purchase_id) await withTx(db, (tx) => revokePurchase(tx, p.purchase_id));
+    if (p.store_order_id) await withTx(db, (tx) => reverseStoreOrder(tx, p.store_order_id, amount, full));
     res.json({ refundedMinor: p.refunded_minor + amount, status: full ? 'refunded' : 'partially_refunded' });
   });
 

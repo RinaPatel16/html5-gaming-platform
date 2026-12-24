@@ -314,6 +314,7 @@ export const FEATURE_FLAGS: [key: string, enabled: boolean, description: string]
   ['item-shop', false, 'Item shop: cosmetics and streak shields for coins (and, with Premium payments approved, money). Off until the owner approves.'],
   ['gifting', false, 'Gifting shop items to friends with earned coins. Off until fraud, privacy and commercial review.'],
   ['developer-portal', false, 'Developer sign-up, build uploads and review. Off until the owner approves the developer terms.'],
+  ['marketplace', false, 'Store for developer games and asset packs, bundles and payouts. Test payments only; off until the owner approves a payment provider, the revenue share and the store terms.'],
   ['lite-mode', true, 'Lite Gaming Mode toggle in the portal.'],
   ['daily-challenges', true, 'Daily seeded challenges.'],
 ];

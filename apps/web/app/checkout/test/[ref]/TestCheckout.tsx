@@ -5,7 +5,7 @@ import { api } from '@/lib/client-api';
 
 /** The test payment provider's checkout page. No card details are asked for and no money moves (MON-004). */
 export function TestCheckout({ reference }: { reference: string }) {
-  const [c, setC] = useState<{ plan: string; priceMinor: number; currency: string; period: string; status: string } | null>(null);
+  const [c, setC] = useState<{ plan: string; priceMinor: number; currency: string; period: string; status: string; kind?: string } | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => { api<typeof c>(`/payments/test/checkout/${reference}`).then(setC).catch((e) => setErr((e as Error).message)); }, [reference]);
@@ -27,8 +27,10 @@ export function TestCheckout({ reference }: { reference: string }) {
           </div>
         </>
       )}
-      {result === 'paid' && <p className="notice" role="status">Payment complete. Premium is on. <Link href="/premium">Back to Premium</Link></p>}
-      {result && result !== 'paid' && <p className="notice warn" role="status">The payment didn&apos;t go through, so nothing was charged. <Link href="/premium">Back to Premium</Link></p>}
+      {result === 'paid' && (c?.kind === 'store'
+        ? <p className="notice" role="status">Payment complete. It&apos;s yours. <Link href="/store/library">Go to your library</Link></p>
+        : <p className="notice" role="status">Payment complete. Premium is on. <Link href="/premium">Back to Premium</Link></p>)}
+      {result && result !== 'paid' && <p className="notice warn" role="status">The payment didn&apos;t go through, so nothing was charged. <Link href={c?.kind === 'store' ? '/store' : '/premium'}>Back</Link></p>}
     </div>
   );
 }
