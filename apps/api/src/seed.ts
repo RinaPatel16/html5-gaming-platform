@@ -72,6 +72,14 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
         await tx.query("INSERT INTO game_media(game_id,kind,path,alt,sort) VALUES ($1,'screenshot',$2,$3,$4)", [id, `/${g.slug}/media/${f}`, `${g.title} screenshot ${i + 1} of ${shots.length}`, i]);
       }
     }
+    // The mini game player (STU-013) is a game row so its runs have sessions, but it stays hidden: it is never listed
+    // and only starts with a player's mini game.
+    await tx.query(`INSERT INTO games(slug,title,short_description,description,how_to_play,controls,developer,release_date,status,source,entry_path,thumbnail_path,
+        orientation,devices,inputs,session_minutes,difficulty,capabilities,verification,min_duration_ms,size_kb,ai_disclosure)
+      VALUES ('mini-maker','Mini game','Plays mini games that players make from templates.','Plays player-made mini games built from our catch and quiz templates. Players choose the settings; no player code runs.',
+        'Follow the instructions of each mini game.','{}','H5 Platform Studio','2026-12-24','hidden','original','/mini-maker/index.html','/mini-maker/thumb.svg',
+        'portrait','{desktop,mobile,tablet}','{keyboard,mouse,touch}',1,'easy','{pause,mute,score,practice,keyboard,touch,reduced-motion}','plausibility',0,$1,'assets-and-code')
+      ON CONFLICT (slug) DO UPDATE SET entry_path=EXCLUDED.entry_path, capabilities=EXCLUDED.capabilities, size_kb=EXCLUDED.size_kb, status='hidden'`, [measuredSizeKb('mini-maker')]);
     for (const [i, [slug, title, description, kind, games]] of COLLECTIONS.entries()) {
       // Seeded once; after that editors own the collection (changes in admin survive restarts).
       const c = await tx.query<{ id: string }>('INSERT INTO collections(slug,title,description,kind,sort) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (slug) DO NOTHING RETURNING id', [slug, title, description, kind, i * 10]);

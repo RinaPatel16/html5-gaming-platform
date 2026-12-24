@@ -8,6 +8,9 @@ export const PROTOCOL_VERSION = 1 as const;
 export const MAX_MESSAGE_BYTES = 64 * 1024;
 export const MAX_SAVE_BYTES = 16 * 1024;
 export const MAX_REPLAY_BYTES = 48 * 1024;
+/** A player-made level or mini game (STU-011, STU-013): plain settings our own games read, never code. */
+export interface Creation { id: string; kind: 'level' | 'mini'; title: string; author: string; config: unknown }
+export const MAX_CREATION_BYTES = 16 * 1024;
 /** A screenshot is the one message allowed to be bigger than MAX_MESSAGE_BYTES (SOC-016). */
 export const MAX_SCREENSHOT_BYTES = 1536 * 1024;
 
@@ -65,11 +68,11 @@ export interface ControlSettings { leftHanded?: boolean; sensitivity?: number; k
 
 export interface HostPayloadMap {
   /** reveal: card faces come from the server (seed is 0); variant: set when this mode fixes the variant (daily, events, challenges). */
-  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost; startLevel?: number };
+  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost; startLevel?: number; creation?: Creation };
   HOST_PAUSE: Record<string, never>;
   HOST_RESUME: Record<string, never>;
   HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean; controls?: ControlSettings };
-  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string; reveal?: boolean; variant?: string; ghost?: Ghost };
+  HOST_RESTART: { mode: PlayMode; seed: number; sessionNonce: string; reveal?: boolean; variant?: string; ghost?: Ghost; creation?: Creation };
   HOST_REVEAL: { requestId: number; ok: boolean; faces: { index: number; face: number }[]; error?: string };
   /** Live room state from the server. seat: 0 or 1 for players, -1 for spectators. winner: seat, -1 for a draw, null while playing. */
   HOST_ROOM: RoomState;
@@ -162,6 +165,8 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
     if (p.ghost !== undefined && (!isObj(p.ghost) || !isShortString(p.ghost.name, 40) || jsonSize(p.ghost.replay) > MAX_REPLAY_BYTES)) return { ok: false, error: 'invalid ghost' };
     // PLY-028: a deep link asks to start at a level. The game decides if it is eligible (practice, already reached).
     if (p.startLevel !== undefined && (!Number.isInteger(p.startLevel) || (p.startLevel as number) < 1 || (p.startLevel as number) > 1000)) return { ok: false, error: 'invalid start level' };
+    if (p.creation !== undefined && (!isObj(p.creation) || !isShortString(p.creation.id, 64) || !['level', 'mini'].includes(p.creation.kind as string)
+      || !isShortString(p.creation.title, 80) || !isShortString(p.creation.author, 40) || jsonSize(p.creation.config) > MAX_CREATION_BYTES)) return { ok: false, error: 'invalid creation' };
   }
   if (raw.type === 'HOST_REVEAL') {
     if (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || !Array.isArray(p.faces) || p.faces.length > 1000

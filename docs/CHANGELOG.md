@@ -11,6 +11,7 @@
 - Testing tools: community review by trusted reviewers who played the build (advice only; staff decide); audience tests with opted-in playtesters aged 16+; thumbnail A/B tests that report a winner only when the difference is significant.
 - Developer academy at /developers/academy: build rules, SDK reference, plain JavaScript and Phaser starter games (both pass file checks and certification in the tests), and Construct and Unity WebGL guides marked as not yet tested with those tools.
 - Certification now also fails games that call the SDK before the session starts, because the player ignores those messages.
+- Create: a Prism Breaker level editor and a mini game maker with catch and quiz templates. Creations are settings, never code, and are checked again by the game when it loads. They stay private until shared; shared ones wait for a moderator, who decides with a reason the author sees. Public creations can be reported, and three reports take one out of view. Players under 16 can make and play their own but not share them; child profiles don't play other players' creations. Runs are practice only, never ranked or rewarded.
 
 ## 0.7.0 (2026-12-24): Phase 5 (monetization framework, all off by default)
 - Provider operations: sync history and versions with restore, link health checks with automatic quarantine, licence records with territories and dates enforced on every listing and game start, quality reports, publisher-ads badge.

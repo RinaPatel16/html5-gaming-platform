@@ -32,7 +32,7 @@ export function adminRoutes(db: pg.Pool) {
     const q = parse(pagination.extend({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), q: z.string().max(80).optional() }), req.query);
     const out = await db.query(
       `SELECT id, slug, title, status, source, featured, verification, variants, hint_policy, updated_at, count(*) OVER()::int AS total FROM games
-       WHERE ($1::text IS NULL OR status=$1) AND ($2::text IS NULL OR title ILIKE '%'||$2||'%') ORDER BY title LIMIT $3 OFFSET $4`,
+       WHERE ($1::text IS NULL OR status=$1) AND ($2::text IS NULL OR title ILIKE '%'||$2||'%') AND slug<>'mini-maker' ORDER BY title LIMIT $3 OFFSET $4`,
       [q.status ?? null, q.q ?? null, q.limit, q.offset]);
     res.json({ items: out.rows, total: out.rows[0]?.total ?? 0 });
   });
@@ -42,7 +42,7 @@ export function adminRoutes(db: pg.Pool) {
     const body = parse(z.object({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), featured: z.boolean().optional(), reason: z.string().trim().min(3).max(300) }), req.body);
     const out = await withTx(db, async (tx) => {
       const before = await tx.query('SELECT slug, status, featured, source, licence_id, provider_id FROM games WHERE slug=$1 FOR UPDATE', [req.params.slug]);
-      if (!before.rowCount) throw notFound('Game');
+      if (!before.rowCount || req.params.slug === 'mini-maker') throw notFound('Game'); // the mini game player is never listed (STU-013)
       const g = before.rows[0];
       // Licence gate (LIC-002 foundation): third-party games cannot go live without a recorded licence; fixtures never.
       if (body.status === 'published' && g.source !== 'original') {

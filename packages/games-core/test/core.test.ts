@@ -157,3 +157,25 @@ describe('prismbreaker', () => {
     expect(s.lives).toBe(2);
   });
 });
+
+import { creations } from '../src/index';
+describe('player creations (STU-011, STU-013)', () => {
+  it('accepts a valid Prism Breaker level and refuses bad grids', () => {
+    expect(creations.checkLevel({ rows: ['11111111', '.P....P.'] }).ok).toBe(true);
+    expect(creations.checkLevel({ rows: ['........'] })).toMatchObject({ ok: false, error: 'Add at least one brick' });
+    expect(creations.checkLevel({ rows: ['1111111'] }).ok).toBe(false);
+    expect(creations.checkLevel({ rows: ['1111111X'] }).ok).toBe(false);
+    expect(creations.checkLevel({ rows: Array(9).fill('11111111') }).ok).toBe(false);
+    expect(creations.checkLevel({ rows: ['PPPPPPPP', 'PPPPPPPP'] }).ok).toBe(false);
+  });
+  it('accepts template settings only, with plain bounded text', () => {
+    expect(creations.checkMini({ template: 'catch', theme: 'ocean', good: 'star', bad: 'drop', speed: 3, seconds: 30 }).ok).toBe(true);
+    expect(creations.checkMini({ template: 'catch', theme: 'ocean', good: 'star', bad: 'star', speed: 3, seconds: 30 }).ok).toBe(false);
+    expect(creations.checkMini({ template: 'script', theme: 'ocean' }).ok).toBe(false);
+    const quiz = { template: 'quiz', theme: 'forest', secondsPerQuestion: 10, questions: [{ q: 'Which is a fruit?', answers: ['Apple', 'Brick'], correct: 0 }] };
+    expect(creations.checkMini(quiz).ok).toBe(true);
+    expect(creations.checkMini({ ...quiz, questions: [{ q: '<img src=x>', answers: ['a', 'b'], correct: 0 }] }).ok).toBe(false);
+    expect(creations.checkMini({ ...quiz, questions: [{ q: 'Q', answers: ['a', 'b'], correct: 2 }] }).ok).toBe(false);
+    expect(creations.creationText('mini', quiz as never)).toContain('Apple');
+  });
+});

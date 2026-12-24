@@ -1,5 +1,5 @@
-import { prismbreaker as pb } from '@h5/games-core';
-import { createShell, iconButton, modeTag, onHidden, Progress } from '../shared/shell';
+import { creations, prismbreaker as pb } from '@h5/games-core';
+import { createShell, esc, iconButton, modeTag, onHidden, Progress } from '../shared/shell';
 
 const sh = createShell({ title: 'Prism Breaker', width: pb.PB_W, height: pb.PB_H, capabilities: [], howTo: '' });
 const progress = new Progress(sh.sdk, 'prism-breaker');
@@ -25,9 +25,24 @@ const reached = () => Math.max(1, Number(progress.data.prefs.reached ?? '1') || 
 /** A deep-linked level is eligible only in practice (scores stay comparable) and only once the player has reached it. */
 const eligibleStart = () => (sdk.mode === 'practice' && sdk.startLevel && sdk.startLevel > 1 && sdk.startLevel <= reached() ? sdk.startLevel : 1);
 
+/** A player-made level (STU-011): checked again here, played once, never ranked. */
+function customRows(): string[] | undefined {
+  const c = sdk.creation;
+  if (!c || c.kind !== 'level') return undefined;
+  const v = creations.checkLevel(c.config);
+  return v.ok ? v.value.rows : undefined;
+}
+
 function intro() {
   running = false;
   draw();
+  const rows = customRows();
+  if (sdk.creation && sdk.creation.kind === 'level') {
+    if (!rows) { overlay.show('<h1>Prism Breaker</h1><p>This level could not be loaded.</p>', []); return; }
+    overlay.show(`<p class="tag">Player-made level</p><h1>${esc(sdk.creation.title)}</h1><p>Made by ${esc(sdk.creation.author)}. Break every brick to clear it.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>`,
+      [{ label: 'Play', onClick: () => begin(1) }]);
+    return;
+  }
   const start = eligibleStart();
   const note = sdk.startLevel && sdk.startLevel > 1 && start === 1 ? `<p><small>Level ${sdk.startLevel} opens in practice once you have reached it.</small></p>` : '';
   overlay.show(`${modeTag(sdk.mode)}<h1>Prism Breaker</h1>${progress.summaryHtml()}<p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>${note}`,
@@ -36,7 +51,7 @@ function intro() {
 
 function begin(level = 1) {
   startLevel = level;
-  s = pb.createPB(level - 1);
+  s = pb.createPB(level - 1, 0, 3, customRows());
   levelsCleared = 0; acc = 0; pausedMs = 0; paused = false; running = true;
   overlay.hide();
   canvas.focus();
@@ -65,10 +80,11 @@ function loop(now: number) {
     if (s.won) {
       levelsCleared++;
       const now = s.level + 2; // the level the player moves on to
-      if (now > reached()) progress.setPref('reached', String(now));
+      if (!customRows() && now > reached()) progress.setPref('reached', String(now));
       sdk.levelComplete(s.level + 1, s.score);
       sound.beep(784, 150, 'triangle'); setTimeout(() => sound.beep(1046, 220, 'triangle'), 150);
       sh.announce(`Level ${levelsCleared} cleared.`);
+      if (customRows()) { s.over = true; break; } // a player-made level is one level
       s = pb.createPB(s.level + 1, s.score, s.lives);
     }
     if (s.over) break;
@@ -84,9 +100,10 @@ function loop(now: number) {
 function finish() {
   running = false;
   const durationMs = Math.round(performance.now() - startedAt - pausedMs);
-  progress.record(s.score);
+  const custom = !!customRows();
+  if (!custom) progress.record(s.score); // player-made levels don't count towards your bests
   sdk.gameOver({ score: s.score, durationMs, replay: { levelsCleared, ...(startLevel > 1 ? { startLevel } : {}) }, stats: { levelsCleared } });
-  overlay.show(`<h1>Out of light</h1><div class="big">${s.score}</div><p>Levels cleared: ${levelsCleared}</p>`,
+  overlay.show(custom ? `<h1>${levelsCleared ? 'Level cleared!' : 'Out of light'}</h1><div class="big">${s.score}</div><p>${esc(sdk.creation!.title)} by ${esc(sdk.creation!.author)}</p>` : `<h1>Out of light</h1><div class="big">${s.score}</div><p>Levels cleared: ${levelsCleared}</p>`,
     sdk.embedded ? [] : [{ label: 'Play again', onClick: () => begin(1) }]);
 }
 

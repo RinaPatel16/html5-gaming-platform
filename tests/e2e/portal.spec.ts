@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -317,7 +317,7 @@ test('a game that never loads shows a timeout, retry and a safe alternative', as
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.frameLocator('iframe[title$="game"]').getByRole('button', { name: 'Start' })).toBeVisible({ timeout: 15_000 });
   await page.goto('/surprise');
-  await expect(page).toHaveURL(/\/game\/[a-z-]+$/);
+  await expect(page).toHaveURL(/\/game\/[a-z0-9-]+$/);
 });
 
 test('leaving mid-game asks first', async ({ page }) => {
@@ -1593,4 +1593,66 @@ test('developer academy: the starter downloads exist and the starter game runs i
   await page.getByRole('button', { name: 'Load' }).click();
   await expect(page.getByTestId('inspector-findings').getByText('Ready. Capabilities: pause, score, touch')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('inspector-log').getByText(/← GAME_START/)).toBeVisible();
+});
+
+test('player creations: build a level and a quiz, play them in the sandboxed games, share, and a moderator approves', async ({ page, browser, playwright }) => {
+  const request = await playwright.request.newContext({ baseURL: process.env.E2E_API_URL ?? 'http://localhost:4000', extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  await registerIn(page, 'maker');
+  // Level editor (STU-011): place bricks, save, and play it in Prism Breaker.
+  await page.goto('/create/level');
+  await page.getByLabel('Level name').fill('Rainbow wall');
+  await page.getByRole('radio', { name: 'Prism (worth 50)' }).check({ force: true });
+  await page.getByRole('gridcell', { name: 'Row 3, column 1: Tough brick (2 hits)' }).click();
+  await expect(page.getByRole('gridcell', { name: 'Row 3, column 1: Prism (worth 50)' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save and play' }).click();
+  await expect(page).toHaveURL(/\/creations\/[0-9a-f-]+\?saved=private/);
+  await expect(page.getByRole('heading', { name: 'Rainbow wall', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  const frame = page.frameLocator('iframe[title$="game"]');
+  await expect(frame.getByText('Player-made level')).toBeVisible({ timeout: 15_000 });
+  await expect(frame.getByRole('heading', { name: 'Rainbow wall' })).toBeVisible();
+  const levelUrl = page.url().split('?')[0]!;
+
+  // Mini game creator (STU-013): a quiz from the template, shared for review.
+  await page.goto('/create/mini');
+  await page.getByLabel('Name', { exact: true }).fill('Colour quiz');
+  await page.getByLabel('Quiz: your own questions').check();
+  await page.getByLabel('Question', { exact: true }).fill('What colour is the sky on a clear day?');
+  await page.getByLabel('Question 1, answer 1').fill('Green');
+  await page.getByLabel('Question 1, answer 2').fill('Blue');
+  await page.getByLabel('Answer 2 is correct').check();
+  await page.getByRole('button', { name: 'Save and share' }).click();
+  await expect(page).toHaveURL(/\?saved=pending/);
+  const quizUrl = page.url().split('?')[0]!;
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  const qf = page.frameLocator('iframe[title$="game"]');
+  await expect(qf.getByRole('heading', { name: 'Colour quiz' })).toBeVisible({ timeout: 15_000 });
+  await qf.getByRole('button', { name: 'Play' }).click();
+  await qf.getByRole('button', { name: '2. Blue' }).click();
+  await expect(qf.getByRole('heading', { name: 'Perfect!' })).toBeVisible();
+  await expect(page.getByText(/Practice run \(not ranked\)/)).toBeVisible();
+
+  // Others can't see either yet.
+  const other = await browser.newPage();
+  await other.goto(quizUrl);
+  await expect(other.getByRole('heading', { name: 'Not available' })).toBeVisible();
+  await other.goto(levelUrl);
+  await expect(other.getByRole('heading', { name: 'Not available' })).toBeVisible();
+
+  // A moderator approves the quiz with a reason; then it is public.
+  const admin = await adminLogin(request);
+  const queue = await (await request.get('/api/v1/admin/creations', { headers: { Authorization: `Bearer ${admin.token}` } })).json();
+  const quiz = queue.items.find((c: { id: string }) => quizUrl.endsWith(c.id));
+  expect(quiz.config.questions[0].q).toBe('What colour is the sky on a clear day?');
+  expect((await request.post(`/api/v1/admin/creations/${quiz.id}/approve`, { headers: { Authorization: `Bearer ${admin.token}`, 'x-h5-client': 'web' }, data: { reason: 'Friendly quiz' } })).ok()).toBe(true);
+  await other.goto('/creations?kind=mini');
+  await expect(other.locator(`a[href="${new URL(quizUrl).pathname}"]`)).toHaveText('Colour quiz');
+  await other.goto(quizUrl);
+  await expect(other.getByText(/^A mini game by maker/)).toBeVisible();
+  await other.close();
+  // The author sees the status on the create page.
+  await page.goto('/create');
+  await expect(page.getByRole('row', { name: /Colour quiz.*Public/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /Rainbow wall.*Only you/ })).toBeVisible();
+  await request.dispose();
 });

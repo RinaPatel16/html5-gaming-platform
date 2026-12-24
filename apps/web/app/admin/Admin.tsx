@@ -19,6 +19,7 @@ import { AdminAds } from './AdminAds';
 import { AdminPremium } from './AdminPremium';
 import { AdminEconomy } from './AdminEconomy';
 import { AdminDevelopers } from './AdminDevelopers';
+import { AdminCreations } from './AdminCreations';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
 interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
@@ -74,6 +75,7 @@ export function Admin() {
       <AdminUsers isAdmin={me.role === 'admin'} meId={me.id} />
       <AdminModeration />
       <AdminCommunity isAdmin={me.role === 'admin'} />
+      <AdminCreations />
       <AdminMedia />
       <AdminDaily />
       {me.role === 'admin' && <AdminProviders />}

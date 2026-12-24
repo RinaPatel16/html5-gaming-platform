@@ -26,6 +26,8 @@
 - The Construct and Unity WebGL guides in the developer academy have not been tried with real exports from those tools.
 - A thumbnail test's winning image is replaced if the developer releases a new build with its own thumbnail.
 - Trust scores and the quality score use simple fixed weights; they have not been tuned on real players yet.
+- Player creations: the result screen after a creation run says "Personal best" with that run's score; creation runs aren't stored as bests anywhere.
+- The mini game player has a hidden game row ('mini-maker') so its runs have sessions; it is left out of listings and the admin games table.
 - Build certification runs one build at a time on a fixed local port (CERT_PORT, default 4199).
 - Rate limiting is in-memory (single instance); needs shared store before horizontal scale.
 - Prism Breaker and Reflex Lab use plausibility checks, not full replay; scores labelled accordingly.

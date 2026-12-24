@@ -1,4 +1,5 @@
 import { assertFamilyGate, familyGate } from './family';
+import { playableCreation } from './creations';
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -135,12 +136,20 @@ export function playRoutes(db: pg.Pool) {
       challengeCode: z.string().regex(CHALLENGE_CODE).optional(), // play a friend's Challenge Link (TRN-005)
       previewToken: z.string().max(400).optional(), // developer preview or playtest of one build (DEV-004, DEV-011)
       buildId: z.string().uuid().optional(), // which released build of a developer game was loaded (DEV-016)
+      creationId: z.string().uuid().optional(), // a player-made level or mini game (STU-011, STU-013)
     }), req.body);
+    // A player creation plays in its own game as unranked practice with no rewards, like a preview.
+    const creation = body.creationId ? await playableCreation(db, body.creationId, user) : null;
+    if (body.creationId && (!creation || creation.game !== body.gameSlug)) throw notFound('Creation');
+    // Child profiles don't play other players' creations (they contain player-written text).
+    if (creation && user.managedBy && creation.author_id !== user.id) throw forbidden('Player-made games are not available on child profiles');
     // A preview plays one specific build, published or not, as unranked practice with no rewards.
     const previewBuild = body.previewToken ? readPreviewToken(body.previewToken, user.id) : null;
     if (body.previewToken && !previewBuild) throw forbidden('This preview link is not valid for you or has expired');
     // LIC-002: a game the viewer's territory or the licence dates don't allow can't be started either.
-    const g = previewBuild
+    const g = creation
+      ? await db.query(`SELECT id, slug, capabilities, variants, default_variant, false AS subscriber_only FROM games g WHERE slug=$1 AND status IN ('published','hidden')`, [body.gameSlug])
+      : previewBuild
       ? await db.query(`SELECT g.id, g.slug, g.capabilities, g.variants, g.default_variant, false AS subscriber_only FROM games g JOIN dev_games dg ON dg.game_id=g.id JOIN dev_builds b ON b.dev_game_id=dg.id WHERE b.id=$1 AND g.slug=$2`, [previewBuild, body.gameSlug])
       : await db.query(`SELECT id, slug, capabilities, variants, default_variant, subscriber_only FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
     const game = g.rows[0];
@@ -148,7 +157,7 @@ export function playRoutes(db: pg.Pool) {
     assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks
     await assertSubscriberGame(db, user.id, game.subscriber_only); // MON-009
     const caps: string[] = game.capabilities;
-    let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = previewBuild ? 'practice' : body.mode;
+    let mode: 'ranked' | 'daily' | 'practice' | 'challenge' | 'weekly' | 'monthly' = previewBuild || creation ? 'practice' : body.mode;
     let buildId: string | null = previewBuild;
     if (!previewBuild && body.buildId) {
       const ok = await db.query('SELECT 1 FROM dev_games WHERE game_id=$1 AND (live_build_id=$2 OR rollout_build_id=$2)', [game.id, body.buildId]);
@@ -160,8 +169,8 @@ export function playRoutes(db: pg.Pool) {
     let challengeCode: string | null = null;
     // Shared-seed modes fix the variant so everyone plays the same board (PLY-021).
     let fixedVariant: string | null = null;
-    if (previewBuild) {
-      // nothing else applies to a preview
+    if (previewBuild || creation) {
+      // nothing else applies to a preview or a player creation
     } else if (body.challengeCode) {
       // Same seed as the friend's run. Never ranked globally (the seed is shared), only on the challenge board.
       const c = await db.query('SELECT code, seed, variant FROM challenges WHERE code=$1 AND game_id=$2 AND expires_at > now()', [body.challengeCode, game.id]);
@@ -191,13 +200,14 @@ export function playRoutes(db: pg.Pool) {
         mode = 'practice';
       }
     }
-    const revealMode = caps.includes('server-reveal') && supportsReveal(game.slug);
+    const revealMode = !creation && caps.includes('server-reveal') && supportsReveal(game.slug);
     const version = await gameVersion(db, game.id);
     const ins = await withTx(db, async (tx) => {
-      const s = await tx.query<{ id: string }>(`INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,challenge_code,variant,fixed_variant,game_version,reveal_log,build_id,preview)
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-        [user.id, game.id, mode, seed, dailyDate, challengeCode, fixedVariant ?? game.default_variant, !!fixedVariant, version, revealMode ? { flips: [], peeks: 0 } : null, buildId, !!previewBuild]);
-      if (previewBuild) return s.rows[0]!.id;
+      const s = await tx.query<{ id: string }>(`INSERT INTO game_sessions(user_id,game_id,mode,seed,daily_date,challenge_code,variant,fixed_variant,game_version,reveal_log,build_id,preview,creation_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+        [user.id, game.id, mode, seed, dailyDate, challengeCode, fixedVariant ?? game.default_variant, !!fixedVariant, version, revealMode ? { flips: [], peeks: 0 } : null, buildId, !!previewBuild || !!creation, creation?.id ?? null]);
+      if (creation && creation.author_id !== user.id) await tx.query('UPDATE creations SET plays=plays+1 WHERE id=$1', [creation.id]);
+      if (previewBuild || creation) return s.rows[0]!.id;
       await tx.query('UPDATE users SET last_seen_at=now(), playing_game_id=$2 WHERE id=$1', [user.id, game.id]);
       await tx.query(`INSERT INTO recent_plays(user_id,game_id) VALUES ($1,$2) ON CONFLICT (user_id,game_id) DO UPDATE SET last_played_at=now(), plays=recent_plays.plays+1`, [user.id, game.id]);
       return s.rows[0]!.id;
@@ -213,7 +223,8 @@ export function playRoutes(db: pg.Pool) {
       if (gr) ghost = { name: (gr.display_name ?? gr.username ?? 'Challenger').slice(0, 40), replay: gr.replay };
     }
     // Server-reveal games never learn the seed: the layout is revealed card by card (SCR-013).
-    res.status(201).json({ sessionId: ins, nonce: ins, seed: revealMode ? 0 : seed, reveal: revealMode, variant: fixedVariant ?? undefined, variants: game.variants, gameVersion: version, mode, dailyDate, challengeCode, note, ghost });
+    res.status(201).json({ sessionId: ins, nonce: ins, seed: revealMode ? 0 : seed, reveal: revealMode, variant: fixedVariant ?? undefined, variants: game.variants, gameVersion: version, mode, dailyDate, challengeCode, note, ghost,
+      ...(creation ? { creation: { id: creation.id, kind: creation.kind, title: creation.title, author: creation.author.slice(0, 40), config: creation.config } } : {}) });
   });
 
   /** Reveal a card face (or all unmatched faces for a Peek hint) for a server-reveal session (SCR-013). */
@@ -264,7 +275,10 @@ export function playRoutes(db: pg.Pool) {
       if (elapsed > 3 * 3600_000) throw new ApiError(410, 'expired', 'This session expired');
       // Games played entirely through server reveals are scored from the server's own log; the client's numbers are ignored.
       const fromLog = sess.reveal_log ? logVerdict(sess.slug, Number(sess.seed), sess.reveal_log as RevealLog) : null;
-      let v = fromLog ?? verifySubmission(sess.slug, sess.verification, Number(sess.seed), body, elapsed, sess.min_duration_ms);
+      let v = fromLog ?? (sess.creation_id
+        // A player's own level or mini game has its own content, so the game's score checks don't apply; the run is never ranked.
+        ? { ok: true as const, integrity: 'unverified' as const, score: Math.max(0, Math.min(1_000_000, Math.round(body.score))), assisted: false, facts: {} }
+        : verifySubmission(sess.slug, sess.verification, Number(sess.seed), body, elapsed, sess.min_duration_ms));
       // Server-revealed runs must replay exactly the cards the server revealed (SCR-013).
       // PLY-028: a deep-linked start level is only for practice; ranked and event runs always start at the beginning.
       if (v.ok && sess.mode !== 'practice' && (body.replay as { startLevel?: unknown } | undefined)?.startLevel !== undefined) v = { ok: false, integrity: 'unverified', score: 0, assisted: false, facts: {}, reason: 'start level outside practice' };
@@ -289,7 +303,7 @@ export function playRoutes(db: pg.Pool) {
       const hintPenalty = v.score - score;
       v = { ...v, score };
       // Developer previews and playtests are never ranked or rewarded (DEV-004, DEV-011).
-      if (sess.preview) return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: false, personalBest: v.score, variant, hints, hintPenalty, xpAwarded: 0, achievements: [], message: 'Preview run: not ranked and no rewards.' };
+      if (sess.preview) return { status: 'finished' as const, integrity: v.integrity, score: v.score, assisted, ranked: false, personalBest: v.score, variant, hints, hintPenalty, xpAwarded: 0, achievements: [], message: sess.creation_id ? 'Player-made: not ranked and no rewards.' : 'Preview run: not ranked and no rewards.' };
 
       let xpAwarded = 0;
       const rules = rewardRules;

@@ -72,6 +72,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
             {g.badges.includes('provider-ads') && <p className="muted small">This game&apos;s publisher shows its own ads inside the game. We don&apos;t add any more on top.</p>}
           </div>
           <Player slug={g.slug} title={g.title} entryUrl={g.entryUrl} gamesOrigin={g.gamesOrigin} orientation={g.orientation} capabilities={g.capabilities} initialMode={initialMode} startLevel={startLevel} build={g.build} />
+          {g.slug === 'prism-breaker' && <p className="notice">Players make their own Prism Breaker levels. <Link href="/creations?kind=level">Play player-made levels</Link> or <Link href="/create/level">make one</Link>.</p>}
           <section className="card">
             <h2>About {g.title}</h2>
             <p>{g.description}</p>

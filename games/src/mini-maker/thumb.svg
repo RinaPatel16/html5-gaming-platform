@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="img" aria-label="Mini game">
+  <defs><linearGradient id="bg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#141a3a"/><stop offset="1" stop-color="#05060f"/></linearGradient></defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <path d="M120 60l9 19 21 3-15 15 4 21-19-10-19 10 4-21-15-15 21-3z" fill="#ffd166"/>
+  <path d="M260 90q24 26 0 52q-24-26 0-52z" fill="#ff5d73"/>
+  <circle cx="200" cy="150" r="14" fill="#7cf3ff"/>
+  <rect x="150" y="240" width="100" height="16" rx="8" fill="#f4f1ff"/>
+</svg>

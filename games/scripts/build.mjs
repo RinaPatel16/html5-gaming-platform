@@ -22,6 +22,8 @@ const GAMES = [
   ['lane-dodge', 'Lane Dodge', '#151515'],
   ['cross-and-ring', 'Cross and Ring', '#10202a'],
   ['tower-tactics', 'Tower Tactics', '#1e1a12'],
+  // Plays player-made mini games from template settings (STU-013). Not listed as a game of its own.
+  ['mini-maker', 'Mini game', '#0b0e1e'],
 ];
 const css = readFileSync(join(root, 'src/shared/shell.css'), 'utf8');
 const report = [];

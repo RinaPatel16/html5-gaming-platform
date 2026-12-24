@@ -26,8 +26,9 @@ export interface PBState { level: number; bricks: Brick[]; ball: Ball; paddleX: 
 
 export function brickValue(b: Pick<Brick, 'prism'>): number { return b.prism ? 50 : 10; }
 
-export function buildLevel(level: number): Brick[] {
-  const rows = PB_LEVELS[level % PB_LEVELS.length]!;
+/** Builds a level's bricks; a player-made level (STU-011) passes its own rows. */
+export function buildLevel(level: number, custom?: string[]): Brick[] {
+  const rows = custom ?? PB_LEVELS[level % PB_LEVELS.length]!;
   const w = PB_W / PB_COLS;
   const bricks: Brick[] = [];
   rows.forEach((row, r) => {
@@ -44,8 +45,8 @@ export function levelMaxScore(level: number): number {
   return buildLevel(level).reduce((s, b) => s + brickValue(b) + (b.hp - 1) * 10, 0) + 100; // +100 clear bonus
 }
 
-export function createPB(level = 0, score = 0, lives = 3): PBState {
-  return { level, bricks: buildLevel(level), ball: { x: PB_W / 2, y: PB_PADDLE_Y - 12, vx: 0, vy: 0 }, paddleX: PB_W / 2, paddleW: 84, score, lives, launched: false, over: false, won: false };
+export function createPB(level = 0, score = 0, lives = 3, custom?: string[]): PBState {
+  return { level, bricks: buildLevel(level, custom), ball: { x: PB_W / 2, y: PB_PADDLE_Y - 12, vx: 0, vy: 0 }, paddleX: PB_W / 2, paddleW: 84, score, lives, launched: false, over: false, won: false };
 }
 
 export function launch(s: PBState): void {

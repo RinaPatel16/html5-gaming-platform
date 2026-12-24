@@ -14,7 +14,7 @@ import { reportLoad, track } from '@/lib/analytics';
 
 type Phase = 'idle' | 'starting' | 'loading' | 'ready' | 'playing' | 'submitting' | 'result' | 'error';
 interface Verdict { status: 'finished' | 'rejected'; integrity: string; score?: number; assisted?: boolean; ranked?: boolean; personalBest?: number; xpAwarded: number; achievements: { id: string; name: string; xp: number }[]; message?: string; challenge?: { code: string; target: number; beaten: boolean }; featuredBonus?: number; variant?: string; hintPenalty?: number }
-interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string; reveal?: boolean; variant?: string; variants?: string[]; gameVersion?: string | null; ghost?: { name: string; replay: unknown } }
+interface Session { sessionId: string; nonce: string; seed: number; mode: PlayMode; dailyDate: string | null; note?: string; reveal?: boolean; variant?: string; variants?: string[]; gameVersion?: string | null; ghost?: { name: string; replay: unknown }; creation?: { id: string; kind: 'level' | 'mini'; title: string; author: string; config: unknown } }
 
 const LOAD_TIMEOUT_MS = 15_000;
 
@@ -29,12 +29,14 @@ function rolloutBucket(): number {
 }
 export interface BuildChoice { buildId: string | null; rollout: { buildId: string; percent: number; entryUrl: string } | null }
 
-export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel, build, previewToken, onLoadResult }: {
+export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel, build, previewToken, creationId, onLoadResult }: {
   slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode; startLevel?: number;
   /** Developer games: the live build and any staged rollout. */
   build?: BuildChoice | null;
   /** Developer preview or playtest key: plays an unreleased build, practice only, no rewards. */
   previewToken?: string;
+  /** A player-made level or mini game (STU-011, STU-013): practice only, no rewards. */
+  creationId?: string;
   /** Play a friend's Challenge Link: same seed as their run, scored on the challenge board only. */
   challengeCode?: string;
   /** Called once when the game loads or fails to load (audience tests, DEV-018). */
@@ -128,12 +130,12 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     await ensureUser();
     if (usesSave && !saveRef.current.loaded) await loadSave();
     const buildId = chooseBuild().buildId;
-    const body = previewToken ? { gameSlug: slug, previewToken } : challengeCode ? { gameSlug: slug, challengeCode } : { gameSlug: slug, mode: m, ...(buildId ? { buildId } : {}) };
+    const body = creationId ? { gameSlug: slug, creationId } : previewToken ? { gameSlug: slug, previewToken } : challengeCode ? { gameSlug: slug, challengeCode } : { gameSlug: slug, mode: m, ...(buildId ? { buildId } : {}) };
     const s = await api<Session>('/game-sessions', { method: 'POST', body });
     sessionRef.current = s;
     setSession(s);
     return s;
-  }, [slug, usesSave, loadSave, challengeCode, previewToken]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [slug, usesSave, loadSave, challengeCode, previewToken, creationId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onEvent = useCallback(async (msg: GameMessage) => {
     switch (msg.type) {
@@ -260,7 +262,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     const prefs = readPrefs();
     const reducedMotion = prefs.reducedMotion || prefs.lite || lowMemory || matchMedia('(prefers-reduced-motion: reduce)').matches;
     initSentRef.current = true;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(startLevel && s.mode === 'practice' ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(s.creation ? { creation: s.creation } : {}), ...(startLevel && s.mode === 'practice' && !s.creation ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {
@@ -269,7 +271,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     setPhase(loadedRef.current ? 'starting' : 'loading');
     try {
       const s = await startSession(m);
-      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, reveal: !!s.reveal, ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}) }); setPhase('ready'); }
+      if (loadedRef.current && initSentRef.current) { bridgeRef.current?.send('HOST_RESTART', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, reveal: !!s.reveal, ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(s.creation ? { creation: s.creation } : {}) }); setPhase('ready'); }
       else if (loadedRef.current) sendInit(s); // the frame finished loading before the session was ready
       // otherwise HOST_INIT is sent from the iframe onLoad handler
     } catch (e) {
@@ -344,7 +346,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
         {phase === 'idle' && (
           <div className="player-overlay">
             <h2 style={{ margin: 0 }}>{title}</h2>
-            {!challengeCode && <div className="row" style={{ justifyContent: 'center' }} role="group" aria-label="Play mode">
+            {!challengeCode && !creationId && <div className="row" style={{ justifyContent: 'center' }} role="group" aria-label="Play mode">
               <button className={`chip ${mode === 'ranked' ? 'active' : ''}`} aria-pressed={mode === 'ranked'} onClick={() => setMode('ranked')}>Ranked</button>
               {canDaily && <button className={`chip ${mode === 'daily' ? 'active' : ''}`} aria-pressed={mode === 'daily'} onClick={() => setMode('daily')}>Daily challenge</button>}
               <button className={`chip ${mode === 'practice' ? 'active' : ''}`} aria-pressed={mode === 'practice'} onClick={() => setMode('practice')}>Practice</button>
@@ -430,7 +432,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
           {phase !== 'idle' && declared?.includes('screenshot') && <button className="icon-btn" aria-label="Take a screenshot to share" onClick={() => bridgeRef.current?.send('HOST_SCREENSHOT', { requestId: Date.now() % 1_000_000 })}>📷</button>}
           <button className="icon-btn" onClick={() => setTheatre(!theatre)} aria-label={theatre ? 'Leave theatre mode' : 'Theatre mode'} aria-pressed={theatre}>▭</button>
           <button className="icon-btn" onClick={fullscreen} aria-label="Fullscreen" disabled={phase === 'idle'}>⛶</button>
-          {!challengeCode && phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; initSentRef.current = false; }}>Change mode</button>}
+          {!challengeCode && !creationId && phase !== 'idle' && phase !== 'playing' && <button className="btn ghost small" onClick={() => { setMode(mode); setPhase('idle'); loadedRef.current = false; initSentRef.current = false; }}>Change mode</button>}
         </div>
       </div>
 

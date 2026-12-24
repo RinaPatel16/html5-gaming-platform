@@ -135,6 +135,13 @@ describe('level deep links (PLY-028)', () => {
     expect(validateHostMessage(init({})).ok).toBe(true);
     for (const bad of [0, -1, 1.5, 1001, '3']) expect(validateHostMessage(init({ startLevel: bad })).ok).toBe(false);
   });
+  it('carries a player creation as bounded data (STU-011, STU-013)', () => {
+    const c = { id: 'c1', kind: 'level', title: 'Zigzag', author: 'Sam', config: { rows: ['11111111'] } };
+    expect(validateHostMessage(init({ creation: c })).ok).toBe(true);
+    expect(validateHostMessage(init({ creation: { ...c, kind: 'script' } })).ok).toBe(false);
+    expect(validateHostMessage(init({ creation: { ...c, config: 'x'.repeat(20_000) } })).ok).toBe(false);
+    expect(validateHostMessage(init({ creation: { ...c, title: '' } })).ok).toBe(false);
+  });
 });
 
 describe('platform services (DEV-007, DEV-009, DEV-010)', () => {

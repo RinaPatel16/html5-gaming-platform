@@ -3,7 +3,7 @@
  * validated protocol messages to the parent portal and receives host commands.
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
-import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp } from './protocol';
+import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation } from './protocol';
 
 /** token is null when the game runs on its own, outside the platform. */
 export interface Identity { token: string | null; playerId: string; name: string | null; guest: boolean }
@@ -43,6 +43,8 @@ export class H5Game {
   ghost: Ghost | undefined;
   /** Level a deep link asked for (PLY-028); games honour it only where it is eligible. */
   startLevel: number | undefined;
+  /** A player-made level or mini game to play instead of the built-in content (STU-011, STU-013). */
+  creation: Creation | undefined;
   private revealSeq = 0;
   private pendingReveals = new Map<number, { resolve: (f: RevealFaces) => void; reject: (e: Error) => void }>();
   private requestSeq = 0;
@@ -75,13 +77,13 @@ export class H5Game {
       case 'HOST_INIT': {
         const p = msg.payload as HostPayloadMap['HOST_INIT'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed; this.muted = p.muted; this.reducedMotion = p.reducedMotion;
-        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.startLevel = p.startLevel; this.applyControls(p.controls ?? {});
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.startLevel = p.startLevel; this.creation = p.creation; this.applyControls(p.controls ?? {});
         this.handlers.init?.(p); break;
       }
       case 'HOST_RESTART': {
         const p = msg.payload as HostPayloadMap['HOST_RESTART'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed;
-        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost;
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; if (p.creation) this.creation = p.creation;
         this.failPendingReveals();
         this.handlers.restart?.(p); break;
       }
