@@ -3,8 +3,11 @@ import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
 import { BuyButton } from './BuyButton';
 import { money, priceText, type Product } from './store';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Store', description: 'Games and asset packs from independent developers.', alternates: { canonical: '/store' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Store', description: 'Games and asset packs from independent developers.', alternates: await alt('/store') };
+}
 export const dynamic = 'force-dynamic';
 interface Bundle { id: string; title: string; description: string; price_minor: number; currency: string; items: { id: string; title: string; studio: string }[] }
 

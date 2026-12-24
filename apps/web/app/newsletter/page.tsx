@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { Newsletter } from './Newsletter';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Newsletter', description: 'New games and guides from Joyloop, at most twice a month.', alternates: { canonical: '/newsletter' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Newsletter', description: 'New games and guides from Joyloop, at most twice a month.', alternates: await alt('/newsletter') };
+}
 export default function Page() {
   return (
     <div className="stack" style={{ maxWidth: 560 }}>

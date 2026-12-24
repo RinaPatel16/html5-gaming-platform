@@ -20,12 +20,15 @@ import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
 import { guideFor } from '@/lib/guides';
 import { RoomLauncher } from '@/components/RoomLauncher';
+import { getLocale } from '@/lib/locale-server';
+import { dirOf, translator } from '@/lib/i18n';
 import { ResetGameProgress } from '@/components/ResetGameProgress';
 import { SaveSlots } from '@/components/SaveSlots';
 import { SaveOffline } from '@/components/OfflineVault';
 import { FavButton } from '@/components/FavButton';
 import { Rail } from '@/components/GameCard';
 import { SITE_URL } from '@/lib/config';
+import { alt } from '@/lib/locale-server';
 
 export const revalidate = 60;
 
@@ -38,7 +41,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (!g) return { title: 'Game not found' };
   return {
     title: `${g.title}: play free online`, description: g.shortDescription,
-    alternates: { canonical: `/game/${g.slug}` },
+    alternates: await alt(`/game/${g.slug}`),
     openGraph: { title: g.title, description: g.shortDescription, images: [{ url: g.thumbnailUrl, width: 400, height: 300 }], type: 'website' },
   };
 }
@@ -48,6 +51,9 @@ const ACCESS_LABEL: Record<string, string> = { 'keyboard-only': 'Keyboard only',
 export default async function GamePage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ mode?: string; level?: string }> }) {
   const g = await load((await params).slug);
   if (!g) notFound();
+  const locale = await getLocale(); const tr = translator(locale);
+  const langs = g.languages ?? ['en'];
+  const langNames = langs.map((l) => { try { return new Intl.DisplayNames([locale], { type: 'language' }).of(l) ?? l; } catch { return l; } });
   const { mode, level } = await searchParams;
   // PLY-028: ?level=N deep links open practice at that level, where the game allows it.
   const startLevel = level && /^\d{1,4}$/.test(level) && Number(level) >= 1 && Number(level) <= 1000 ? Number(level) : undefined;
@@ -131,6 +137,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
               <dt>Devices</dt><dd>{g.devices.join(', ')}</dd>
               <dt>Controls</dt><dd>{g.inputs.join(', ')}</dd>
               <dt>Orientation</dt><dd>{g.orientation === 'any' ? 'Any' : g.orientation}</dd>
+              <dt>{tr('game.languages')}</dt><dd data-testid="game-languages" lang={locale} dir={dirOf(locale)}>{langNames.join(', ')}{!langs.includes(locale) && <span className="small muted"> ({tr('game.notInYourLanguage', { langs: langNames.join(', ') })})</span>}</dd>
               <dt>Download</dt><dd>{g.sizeKb > 0 ? `${g.sizeKb} KB (measured)` : 'Not measured yet'}</dd>
               <dt>Scores</dt><dd>{g.verification === 'replay' ? 'Verified by replay' : g.verification === 'plausibility' ? 'Plausibility-checked' : 'Not verified'}</dd>
               <dt>Age</dt><dd>{g.ageRating === 'all' ? 'All ages' : g.ageRating}</dd>

@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Performance Lab', description: 'How big each game is to download and, once there is enough real data, how fast it loads for players.', alternates: { canonical: '/performance' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Performance Lab', description: 'How big each game is to download and, once there is enough real data, how fast it loads for players.', alternates: await alt('/performance') };
+}
 export const revalidate = 300;
 
 interface Row { slug: string; title: string; downloadBytes: number | null; loads7d: number; avgLoadMs: number | null; successRate: number | null }

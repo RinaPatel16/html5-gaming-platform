@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased (Phase 6: developer platform)
+## Unreleased (Phase 7: global reach)
+- Languages: English, Hindi, Gujarati, Arabic (right to left), Spanish, French and Portuguese at /hi/..., /ar/... and so on. The header, navigation and footer are translated; page bodies are still English and marked so. A footer selector remembers the choice. Every page has hreflang links and a canonical in its own language; the sitemap lists the language versions. Game pages list the languages a game is in; staff set them.
+
+## Phase 6: developer platform
 - Scale and operations (all optional on localhost): with REDIS_URL set, rate limits are shared across API instances, live-room messages reach every instance, and scheduled jobs (billing, daily rights, provider sync, push delivery) run once per interval through BullMQ; errors and request traces can go to any OpenTelemetry collector (OTEL_EXPORTER_OTLP_ENDPOINT), with route patterns only and no personal data.
 - Web push notifications: players turn push on per browser in notification settings; per-type preferences and quiet hours apply, payloads are encrypted, only real push services are accepted, and dead subscriptions are removed.
 - Separate admin site: with ADMIN_ORIGIN set, staff tools in the API only answer the admin site, and a web instance started with ADMIN_SITE=1 serves only staff pages and sign-in.

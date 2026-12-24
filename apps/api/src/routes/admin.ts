@@ -9,6 +9,9 @@ import { markReleased } from './groups';
 import { badgeRules, badgeRulesSchema, loadSettings, rewardRules, rewardRulesSchema } from '../services/settings';
 
 /** Admin API (charter §26). Every write is audited; nothing is simulated. */
+/** Languages a game can declare (GD-005): the site's languages plus other common ones. */
+export const GAME_LANGUAGES = ['en', 'hi', 'gu', 'ar', 'es', 'fr', 'pt', 'de', 'it', 'ja', 'ko', 'zh', 'bn', 'ta', 'te', 'mr', 'ur', 'id', 'tr', 'ru'] as const;
+
 export function adminRoutes(db: pg.Pool) {
   const r = Router();
   const staff = (req: Request) => requireRole(req, 'admin', 'editor');
@@ -31,7 +34,7 @@ export function adminRoutes(db: pg.Pool) {
     staff(req);
     const q = parse(pagination.extend({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), q: z.string().max(80).optional() }), req.query);
     const out = await db.query(
-      `SELECT id, slug, title, status, source, featured, verification, variants, hint_policy, updated_at, count(*) OVER()::int AS total FROM games
+      `SELECT id, slug, title, status, source, featured, verification, variants, hint_policy, languages, updated_at, count(*) OVER()::int AS total FROM games
        WHERE ($1::text IS NULL OR status=$1) AND ($2::text IS NULL OR title ILIKE '%'||$2||'%') AND slug<>'mini-maker' ORDER BY title LIMIT $3 OFFSET $4`,
       [q.status ?? null, q.q ?? null, q.limit, q.offset]);
     res.json({ items: out.rows, total: out.rows[0]?.total ?? 0 });
@@ -39,9 +42,9 @@ export function adminRoutes(db: pg.Pool) {
 
   r.patch('/admin/games/:slug', async (req, res) => {
     const actor = staff(req);
-    const body = parse(z.object({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), featured: z.boolean().optional(), reason: z.string().trim().min(3).max(300) }), req.body);
+    const body = parse(z.object({ status: z.enum(['draft', 'published', 'hidden', 'quarantined']).optional(), featured: z.boolean().optional(), languages: z.array(z.enum(GAME_LANGUAGES)).min(1).max(GAME_LANGUAGES.length).optional(), reason: z.string().trim().min(3).max(300) }), req.body);
     const out = await withTx(db, async (tx) => {
-      const before = await tx.query('SELECT slug, status, featured, source, licence_id, provider_id FROM games WHERE slug=$1 FOR UPDATE', [req.params.slug]);
+      const before = await tx.query('SELECT slug, status, featured, languages, source, licence_id, provider_id FROM games WHERE slug=$1 FOR UPDATE', [req.params.slug]);
       if (!before.rowCount || req.params.slug === 'mini-maker') throw notFound('Game'); // the mini game player is never listed (STU-013)
       const g = before.rows[0];
       // Licence gate (LIC-002 foundation): third-party games cannot go live without a recorded licence; fixtures never.
@@ -55,9 +58,9 @@ export function adminRoutes(db: pg.Pool) {
         if (l.rows[0]?.ended) throw new ApiError(409, 'licence_expired', 'This game\'s licence has ended. Renew it before publishing.');
         if (l.rows[0]?.early) throw new ApiError(409, 'licence_not_started', 'This game\'s licence has not started yet.');
       }
-      const after = await tx.query(`UPDATE games SET status=COALESCE($2,status), featured=COALESCE($3,featured), updated_at=now(),
+      const after = await tx.query(`UPDATE games SET status=COALESCE($2,status), featured=COALESCE($3,featured), languages=COALESCE($4::text[],languages), updated_at=now(),
         quarantine_reason=CASE WHEN COALESCE($2,status) = 'quarantined' THEN quarantine_reason END, quarantined_at=CASE WHEN COALESCE($2,status) = 'quarantined' THEN quarantined_at END
-        WHERE slug=$1 RETURNING slug, status, featured`, [req.params.slug, body.status ?? null, body.featured ?? null]);
+        WHERE slug=$1 RETURNING slug, status, featured, languages`, [req.params.slug, body.status ?? null, body.featured ?? null, body.languages ? [...new Set(body.languages)] : null]);
       await tx.query("INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,'game.update',$2,$3)", [actor.id, `game:${req.params.slug}`, { before: before.rows[0], after: after.rows[0], reason: body.reason }]);
       if (before.rows[0].status === 'draft' && after.rows[0].status === 'published') {
         await markReleased(tx, (await tx.query<{ id: string }>('SELECT id FROM games WHERE slug=$1', [req.params.slug])).rows[0]!.id);

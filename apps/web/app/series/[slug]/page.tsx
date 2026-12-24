@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
 import type { GameCard } from '@/lib/types';
 import { GameGrid } from '@/components/GameCard';
+import { alt } from '@/lib/locale-server';
 
 export const revalidate = 60;
 interface Series { slug: string; title: string; description: string; games: GameCard[] }
@@ -11,7 +12,7 @@ async function load(slug: string): Promise<Series | null> {
 }
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const s = await load((await params).slug);
-  return s ? { title: `${s.title} series`, description: s.description, alternates: { canonical: `/series/${s.slug}` } } : { title: 'Series not found' };
+  return s ? { title: `${s.title} series`, description: s.description, alternates: await alt(`/series/${s.slug}`) } : { title: 'Series not found' };
 }
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {
   const s = await load((await params).slug);

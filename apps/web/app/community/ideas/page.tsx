@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
 import { CommunityHub } from '../CommunityHub';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Feature ideas', alternates: { canonical: '/community' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Feature ideas', alternates: await alt('/community') };
+}
 export default function Page() { return <CommunityHub />; }

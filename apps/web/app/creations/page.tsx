@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Player creations', description: 'Levels and mini games made by players, checked by our moderators.', alternates: { canonical: '/creations' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Player creations', description: 'Levels and mini games made by players, checked by our moderators.', alternates: await alt('/creations') };
+}
 export const dynamic = 'force-dynamic';
 interface Item { id: string; kind: 'level' | 'mini'; title: string; author: string; plays: number; template: string | null }
 const KIND = (c: Item) => (c.kind === 'level' ? 'Prism Breaker level' : c.template === 'quiz' ? 'Quiz' : 'Catch game');

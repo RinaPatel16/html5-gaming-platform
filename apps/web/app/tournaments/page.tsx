@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
+import { alt } from '@/lib/locale-server';
 
 export const revalidate = 30;
-export const metadata: Metadata = { title: 'Tournaments', description: 'Free score-attack tournaments with brackets and badges. No entry fees, no cash prizes.', alternates: { canonical: '/tournaments' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Tournaments', description: 'Free score-attack tournaments with brackets and badges. No entry fees, no cash prizes.', alternates: await alt('/tournaments') };
+}
 interface T { slug: string; title: string; game: { title: string }; status: string; startsAt: string; registrationOpens: string; capacity: number; entrants: number }
 const STATUS: Record<string, string> = { scheduled: 'Registration', running: 'In progress', finished: 'Finished' };
 

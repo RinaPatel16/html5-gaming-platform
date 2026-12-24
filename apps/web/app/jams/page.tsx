@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Game jams', description: 'Make a small game on a theme, then play and rate the entries. Prizes are recognition only.', alternates: { canonical: '/jams' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Game jams', description: 'Make a small game on a theme, then play and rate the entries. Prizes are recognition only.', alternates: await alt('/jams') };
+}
 export const dynamic = 'force-dynamic';
 const PHASE: Record<string, string> = { upcoming: 'Starts soon', submissions: 'Taking entries', voting: 'Voting open', results: 'Results' };
 export default async function Page() {

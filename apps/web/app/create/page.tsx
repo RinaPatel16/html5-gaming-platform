@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { MyCreations } from './MyCreations';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Create', description: 'Make your own Prism Breaker levels and mini games from templates, play them, and share them once a moderator has checked them.', alternates: { canonical: '/create' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Create', description: 'Make your own Prism Breaker levels and mini games from templates, play them, and share them once a moderator has checked them.', alternates: await alt('/create') };
+}
 
 export default function Page() {
   return (

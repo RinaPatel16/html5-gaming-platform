@@ -1,9 +1,12 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
+import { alt } from '@/lib/locale-server';
 
 export const revalidate = 60;
-export const metadata: Metadata = { title: 'Collections', description: 'Editor picks and hand-made playlists of browser games.', alternates: { canonical: '/collections' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Collections', description: 'Editor picks and hand-made playlists of browser games.', alternates: await alt('/collections') };
+}
 
 export default async function Page() {
   let items: { slug: string; title: string; description: string; kind: string; games: number }[] = [];

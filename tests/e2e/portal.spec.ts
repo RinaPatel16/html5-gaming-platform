@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1773,4 +1773,33 @@ test('web push: a player turns push on in this browser and a test notice reaches
     await box.getByRole('button', { name: 'Turn off push' }).click();
     await expect(box.getByRole('button', { name: 'Turn on push' })).toBeVisible();
   } finally { svc.close(); }
+});
+
+test('languages: Hindi and Arabic pages, the selector remembers the choice, hreflang and game languages (I18N-001, DIS-005, SEO-004, GD-005)', async ({ page }) => {
+  await page.goto('/hi/games');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'hi');
+  await expect(page.getByRole('navigation', { name: 'मुख्य' }).getByRole('link', { name: 'सभी गेम' })).toBeVisible();
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/hi\/games$/);
+  for (const l of ['en', 'hi', 'gu', 'ar', 'es', 'fr', 'pt', 'x-default']) await expect(page.locator(`link[rel="alternate"][hreflang="${l}"]`)).toHaveCount(1);
+  await expect(page.locator('link[rel="alternate"][hreflang="ar"]')).toHaveAttribute('href', /\/ar\/games$/);
+
+  await page.getByTestId('language-select').selectOption('ar');
+  await expect(page).toHaveURL(/\/ar\/games$/);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.getByRole('navigation', { name: 'الرئيسية' }).getByRole('link', { name: 'كل الألعاب' })).toBeVisible();
+  // The choice is remembered: an address without a language opens in Arabic.
+  await page.goto('/daily');
+  await expect(page).toHaveURL(/\/ar\/daily$/);
+  // Game pages say which languages the game itself is in, named in the reader's language.
+  await page.goto('/ar/game/prism-breaker');
+  await expect(page.getByTestId('game-languages')).toContainText('الإنجليزية');
+  // Back to English: unprefixed addresses again, left to right.
+  await page.getByTestId('language-select').selectOption('en');
+  await expect(page).toHaveURL(/\/game\/prism-breaker$/);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await expect(page.getByTestId('game-languages')).toHaveText('English');
+  await page.goto('/daily');
+  await expect(page).toHaveURL(/\/daily$/);
+  const sm = await (await page.request.get('/sitemap.xml')).text();
+  expect(sm).toContain('hreflang="gu"');
 });

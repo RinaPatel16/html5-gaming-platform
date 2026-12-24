@@ -1,13 +1,14 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { PAGES } from '@/lib/pages';
+import { alt } from '@/lib/locale-server';
 
 export const dynamicParams = false;
 export function generateStaticParams() { return Object.keys(PAGES).map((page) => ({ page })); }
 
 export async function generateMetadata({ params }: { params: Promise<{ page: string }> }): Promise<Metadata> {
   const p = PAGES[(await params).page];
-  return p ? { title: p.title, description: p.description, alternates: { canonical: `/${(await params).page}` } } : {};
+  return p ? { title: p.title, description: p.description, alternates: await alt(`/${(await params).page}`) } : {};
 }
 
 export default async function InfoPage({ params }: { params: Promise<{ page: string }> }) {

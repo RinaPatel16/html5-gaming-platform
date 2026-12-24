@@ -21,9 +21,10 @@ import { AdminEconomy } from './AdminEconomy';
 import { AdminDevelopers } from './AdminDevelopers';
 import { AdminCreations } from './AdminCreations';
 import { AdminMarketplace } from './AdminMarketplace';
+import { AdminLanguages } from './AdminLanguages';
 
 interface Overview { players: number; guests: number; published_games: number; sessions_24h: number; finished_24h: number; rejected_24h: number; open_reports: number }
-interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string }
+interface AdminGame { slug: string; title: string; status: string; featured: boolean; verification: string; languages?: string[] }
 interface Report { id: string; slug: string; kind: string; message: string; created_at: string }
 interface Flag { key: string; enabled: boolean; description: string }
 interface Audit { id: number; action: string; target: string; actor: string | null; created_at: string; details: unknown }
@@ -62,14 +63,16 @@ export function Admin() {
       {err && <p className="error-text" role="alert">{err}</p>}
       {ov && <div className="grid">{Object.entries(ov).map(([k, v]) => <div key={k} className="card"><div className="small muted">{k.replace(/_/g, ' ')}</div><div style={{ fontSize: 28, fontWeight: 900 }}>{v}</div></div>)}</div>}
       <section className="card"><h2>Games</h2>
-        <table className="table"><thead><tr><th>Game</th><th>Status</th><th>Featured</th><th>Scores</th><th /></tr></thead>
+        <table className="table"><thead><tr><th>Game</th><th>Status</th><th>Featured</th><th>Scores</th><th>Languages</th><th /></tr></thead>
           <tbody>{games.map((g) => (
-            <tr key={g.slug}><td>{g.title}</td><td>{g.status}</td><td>{g.featured ? 'yes' : 'no'}</td><td>{g.verification}</td>
+            <tr key={g.slug}><td>{g.title}</td><td>{g.status}</td><td>{g.featured ? 'yes' : 'no'}</td><td>{g.verification}</td><td>{(g.languages ?? ['en']).join(', ')}</td>
               <td className="row">
                 <button className="btn ghost small" onClick={() => { const r = reason('status change'); if (r) void act(() => api(`/admin/games/${g.slug}`, { method: 'PATCH', body: { status: g.status === 'published' ? 'hidden' : 'published', reason: r } })); }}>{g.status === 'published' ? 'Hide' : 'Publish'}</button>
                 <button className="btn ghost small" onClick={() => { const r = reason('featured change'); if (r) void act(() => api(`/admin/games/${g.slug}`, { method: 'PATCH', body: { featured: !g.featured, reason: r } })); }}>{g.featured ? 'Unfeature' : 'Feature'}</button>
+                <button className="btn ghost small" onClick={() => { const l = prompt('Languages the game itself is in (codes such as en, hi, ar), comma separated:', (g.languages ?? ['en']).join(', ')); if (!l) return; const r = reason('language change'); if (r) void act(() => api(`/admin/games/${g.slug}`, { method: 'PATCH', body: { languages: l.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean), reason: r } })); }}>Languages</button>
               </td></tr>))}</tbody></table>
       </section>
+      <AdminLanguages />
       <AdminConfig isAdmin={me.role === 'admin'} onChange={() => void load()} />
       <AdminDiscovery isAdmin={me.role === 'admin'} />
       <AdminAnalytics isAdmin={me.role === 'admin'} />

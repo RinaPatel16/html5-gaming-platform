@@ -262,7 +262,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     const prefs = readPrefs();
     const reducedMotion = prefs.reducedMotion || prefs.lite || lowMemory || matchMedia('(prefers-reduced-motion: reduce)').matches;
     initSentRef.current = true;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(s.creation ? { creation: s.creation } : {}), ...(startLevel && s.mode === 'practice' && !s.creation ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: document.documentElement.lang || 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(s.creation ? { creation: s.creation } : {}), ...(startLevel && s.mode === 'practice' && !s.creation ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {

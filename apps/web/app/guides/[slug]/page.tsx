@@ -3,13 +3,14 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { GUIDES, guideFor } from '@/lib/guides';
 import { BRAND, SITE_URL } from '@/lib/config';
+import { alt } from '@/lib/locale-server';
 
 export const dynamicParams = false;
 export function generateStaticParams() { return GUIDES.map((g) => ({ slug: g.slug })); }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const g = guideFor((await params).slug);
-  return g ? { title: g.title, description: g.summary, alternates: { canonical: `/guides/${g.slug}` }, openGraph: { type: 'article', title: g.title, description: g.summary } } : {};
+  return g ? { title: g.title, description: g.summary, alternates: await alt(`/guides/${g.slug}`), openGraph: { type: 'article', title: g.title, description: g.summary } } : {};
 }
 
 export default async function Page({ params }: { params: Promise<{ slug: string }> }) {

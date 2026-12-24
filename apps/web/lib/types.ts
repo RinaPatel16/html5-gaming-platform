@@ -4,7 +4,7 @@ export interface GameCard {
   thumbTest?: { id: string; urlB: string } | null;
   id: string; slug: string; title: string; shortDescription: string; developer: string; releaseDate: string; source: string;
   categories: string[]; tags: string[]; thumbnailUrl: string; orientation: 'portrait' | 'landscape' | 'any'; devices: string[]; inputs: string[];
-  sessionMinutes: number; difficulty: string; ageRating: string; moods: string[]; accessibility: string[]; capabilities: string[];
+  sessionMinutes: number; difficulty: string; ageRating: string; moods: string[]; accessibility: string[]; capabilities: string[]; languages?: string[];
   verification: 'replay' | 'plausibility' | 'none'; sizeKb: number; series: string | null; featured: boolean; plays7d: number; badges: string[];
   players?: string; exclusive?: boolean; previewUrl?: string | null; reason?: string; note?: string;
   rating?: { likes: number; dislikes: number; total: number; likedPercent: number | null };

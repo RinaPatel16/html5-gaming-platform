@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { SecurityReportForm } from '@/components/SecurityReportForm';
-export const metadata: Metadata = { title: 'Report a security problem', description: 'How to report a security vulnerability responsibly.', alternates: { canonical: '/security' } };
+import { alt } from '@/lib/locale-server';
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Report a security problem', description: 'How to report a security vulnerability responsibly.', alternates: await alt('/security') };
+}
 export default function Page() {
   return (
     <div className="stack" style={{ maxWidth: 720 }}>

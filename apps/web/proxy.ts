@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { DEFAULT_LOCALE, LOCALE_COOKIE, isLocale, localePath, stripLocale, type Locale } from './lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
 const GAMES = process.env.NEXT_PUBLIC_GAMES_ORIGIN ?? 'http://localhost:4100';
@@ -22,6 +23,18 @@ export function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (ADMIN_ORIGIN && !ADMIN_SITE && path.startsWith('/admin')) return NextResponse.redirect(new URL(path + request.nextUrl.search, ADMIN_ORIGIN));
   if (ADMIN_SITE && !ADMIN_PATHS.test(path)) return NextResponse.redirect(new URL(path === '/' ? '/admin' : path + request.nextUrl.search, path === '/' ? ADMIN_ORIGIN || request.url : WEB_ORIGIN));
+  // Languages (I18N-001, SEO-004): /hi/games is the Hindi version of /games. English has no prefix. A saved choice
+  // (cookie) sends an unprefixed page address to the chosen language; search engines, which keep no cookie, see English.
+  const split = stripLocale(path);
+  let locale: Locale = split.locale ?? DEFAULT_LOCALE;
+  if (!split.locale && !path.includes('.') && !ADMIN_SITE) {
+    const saved = request.cookies.get(LOCALE_COOKIE)?.value;
+    if (isLocale(saved) && saved !== DEFAULT_LOCALE && request.method === 'GET') {
+      const to = request.nextUrl.clone(); to.pathname = localePath(saved, path);
+      return NextResponse.redirect(to);
+    }
+  }
+  if (!isLocale(locale)) locale = DEFAULT_LOCALE;
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const isDev = process.env.NODE_ENV === 'development';
   const csp = [
@@ -42,8 +55,12 @@ export function proxy(request: NextRequest) {
   ].join('; ');
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('x-locale', locale);
+  requestHeaders.set('x-pathname', split.path);
   requestHeaders.set('Content-Security-Policy', csp);
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const response = split.locale
+    ? NextResponse.rewrite(new URL(split.path + request.nextUrl.search, request.url), { request: { headers: requestHeaders } })
+    : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
   return response;
 }
@@ -52,5 +69,7 @@ export const config = {
   matcher: [{
     source: '/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest|robots.txt|sitemap.xml|\\.well-known).*)',
     missing: [{ type: 'header', key: 'next-router-prefetch' }, { type: 'header', key: 'purpose', value: 'prefetch' }],
-  }],
+  },
+  // Language-prefixed pages must always be rewritten, prefetches included, or a prefetch would find no page.
+  '/(hi|gu|ar|es|fr|pt)', '/(hi|gu|ar|es|fr|pt)/:path*'],
 };

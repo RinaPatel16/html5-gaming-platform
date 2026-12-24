@@ -2,8 +2,11 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getJson } from '@/lib/server-api';
 import type { Category } from '@/lib/types';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'All categories', alternates: { canonical: '/categories' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'All categories', alternates: await alt('/categories') };
+}
 export const revalidate = 300;
 
 export default async function Categories() {

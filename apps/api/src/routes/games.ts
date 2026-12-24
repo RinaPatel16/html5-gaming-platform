@@ -22,6 +22,7 @@ const listQuery = pagination.extend({
   accessibility: csv,
   difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
   capability: csv,
+  language: z.string().regex(/^[a-z]{2}$/).optional(), // GD-005
   source: z.enum(['original', 'provider', 'developer']).optional(),
   releasedAfter: z.string().date().optional(),
   releasedBefore: z.string().date().optional(),
@@ -32,7 +33,7 @@ const listQuery = pagination.extend({
 });
 
 export const GAME_COLUMNS = `g.id, g.slug, g.title, g.short_description, g.developer, g.release_date, g.updated_at, g.source, g.entry_path, g.thumbnail_path,
-  g.orientation, g.devices, g.inputs, g.session_minutes, g.difficulty, g.age_rating, g.moods, g.accessibility, g.tags, g.capabilities,
+  g.orientation, g.devices, g.inputs, g.session_minutes, g.difficulty, g.age_rating, g.moods, g.accessibility, g.tags, g.capabilities, g.languages,
   g.verification, g.size_kb, g.series, g.featured, g.players, g.exclusive, g.provider_ads, g.subscriber_only,
   (SELECT m.path FROM game_media m WHERE m.game_id=g.id AND m.kind='screenshot' ORDER BY m.sort DESC LIMIT 1) AS preview_path,
   (SELECT count(*) FILTER (WHERE value=1)::int FROM game_ratings gr WHERE gr.game_id=g.id) AS likes,
@@ -61,7 +62,7 @@ export function toCard(r: Record<string, any>) {
     id: r.id, slug: r.slug, title: r.title, shortDescription: r.short_description, developer: r.developer,
     releaseDate: r.release_date, source: r.source, categories: r.categories, tags: r.tags,
     thumbnailUrl: `${config.gamesOrigin}${r.thumbnail_path}`, orientation: r.orientation, devices: r.devices, inputs: r.inputs,
-    sessionMinutes: r.session_minutes, difficulty: r.difficulty, ageRating: r.age_rating, moods: r.moods, accessibility: r.accessibility,
+    sessionMinutes: r.session_minutes, difficulty: r.difficulty, ageRating: r.age_rating, moods: r.moods, accessibility: r.accessibility, languages: r.languages ?? ['en'],
     capabilities: r.capabilities, verification: r.verification, sizeKb: r.size_kb, series: r.series, featured: r.featured,
     players: r.players, exclusive: r.exclusive, previewUrl: r.preview_path ? `${config.gamesOrigin}${r.preview_path}` : null, rating: ratingSummary(r.likes ?? 0, r.dislikes ?? 0),
     // Real counts only (finished sessions in the last 7 days). Never seeded or inflated.
@@ -102,6 +103,7 @@ export function gameRoutes(db: pg.Pool) {
     if (q.orientation) where.push(`g.orientation IN (${p(q.orientation)}, 'any')`);
     if (q.input) where.push(`${p(q.input)} = ANY(g.inputs)`);
     if (q.accessibility?.length) where.push(`g.accessibility @> ${p(q.accessibility)}::text[]`);
+    if (q.language) where.push(`${p(q.language)} = ANY(g.languages)`);
     if (q.capability?.length) where.push(`g.capabilities @> ${p(q.capability)}::text[]`);
     if (q.difficulty) where.push(`g.difficulty = ${p(q.difficulty)}`);
     if (q.source) where.push(`g.source = ${p(q.source)}`);

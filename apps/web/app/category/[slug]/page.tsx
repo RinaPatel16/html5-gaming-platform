@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
 import { GameBrowser, type Search } from '@/components/GameBrowser';
+import { alt } from '@/lib/locale-server';
 
 type Cat = { slug: string; name: string; description: string };
 async function load(slug: string): Promise<Cat | null> {
@@ -11,7 +12,7 @@ async function load(slug: string): Promise<Cat | null> {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const c = await load((await params).slug);
   if (!c) return { title: 'Category not found' };
-  return { title: `${c.name} games`, description: `${c.description} Play free ${c.name.toLowerCase()} games online.`, alternates: { canonical: `/category/${c.slug}` } };
+  return { title: `${c.name} games`, description: `${c.description} Play free ${c.name.toLowerCase()} games online.`, alternates: await alt(`/category/${c.slug}`) };
 }
 
 export default async function CategoryPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<Search> }) {

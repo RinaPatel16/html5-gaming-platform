@@ -1,8 +1,11 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { GUIDES } from '@/lib/guides';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Game guides', description: 'How to play every Joyloop original, with scoring rules and tips.', alternates: { canonical: '/guides' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Game guides', description: 'How to play every Joyloop original, with scoring rules and tips.', alternates: await alt('/guides') };
+}
 
 export default function Page() {
   return (

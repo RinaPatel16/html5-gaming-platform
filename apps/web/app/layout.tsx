@@ -9,6 +9,18 @@ import { SearchBox } from '@/components/SearchBox';
 import { HeaderActions } from '@/components/HeaderActions';
 import { BottomNav } from '@/components/BottomNav';
 import { Sidebar } from '@/components/Sidebar';
+import { LocaleProvider } from '@/components/LocaleProvider';
+import { LanguageSelect } from '@/components/LanguageSelect';
+import { getLocale, hreflangLinks } from '@/lib/locale-server';
+import { dirOf, localePath, translator, type MessageKey } from '@/lib/i18n';
+
+const FOOTER: [string, MessageKey][] = [
+  ['/about', 'footer.about'], ['/help', 'footer.help'], ['/support', 'footer.support'], ['/guides', 'footer.guides'], ['/newsletter', 'footer.newsletter'],
+  ['/accessibility', 'footer.accessibility'], ['/parents', 'footer.parents'], ['/guidelines', 'footer.guidelines'], ['/privacy', 'footer.privacy'], ['/terms', 'footer.terms'],
+  ['/cookies', 'footer.cookies'], ['/copyright', 'footer.copyright'], ['/privacy-choices', 'footer.privacyChoices'], ['/security', 'footer.security'], ['/developers', 'footer.developers'],
+  ['/jams', 'footer.jams'], ['/playtests', 'footer.playtests'], ['/create', 'footer.create'], ['/roadmap', 'footer.roadmap'], ['/performance', 'footer.performance'],
+  ['/premium', 'footer.premium'], ['/shop', 'footer.shop'], ['/press', 'footer.press'], ['/status', 'footer.status'],
+];
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -30,17 +42,22 @@ const prefsScript = `try{var p=JSON.parse(localStorage.getItem('h5prefs')||'{}')
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const nonce = (await headers()).get('x-nonce') ?? undefined; // SEC-011: also makes every page render per request
+  const locale = await getLocale();
+  const t = translator(locale); const h = (p: string) => localePath(locale, p);
+  const alternates = await hreflangLinks();
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: prefsScript }} />
+        {alternates.map((a) => <link key={a.hrefLang} rel="alternate" hrefLang={a.hrefLang} href={a.href} />)}
       </head>
       <body>
-        <a className="skip" href="#main">Skip to content</a>
+        <LocaleProvider locale={locale}>
+        <a className="skip" href="#main">{t('skip')}</a>
         <ServiceWorker />
         <PageViews />
         <header className="header">
-          <Link href="/" className="logo" aria-label={`${BRAND} home`}>
+          <Link href={h('/')} className="logo" aria-label={`${BRAND} ${t('home.aria')}`}>
             <span className="logo-mark" aria-hidden>◎</span>
             <span className="hide-mobile">{BRAND}</span>
           </Link>
@@ -50,40 +67,19 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div className="layout">
           <Sidebar />
           <div>
-            <main id="main">{children}</main>
+            {/* Page bodies are English for now: say so, so screen readers and text direction stay right (I18N-001). */}
+            <main id="main" {...(locale !== 'en' ? { lang: 'en', dir: 'ltr' } : {})}>{children}</main>
             <footer className="footer">
-              <nav aria-label="Footer">
-                <Link href="/about">About</Link>
-                <Link href="/help">Help &amp; FAQ</Link>
-                <Link href="/support">Support</Link>
-                <Link href="/guides">Game guides</Link>
-                <Link href="/newsletter">Newsletter</Link>
-                <Link href="/accessibility">Accessibility</Link>
-                <Link href="/parents">For parents</Link>
-                <Link href="/guidelines">Community guidelines</Link>
-                <Link href="/privacy">Privacy</Link>
-                <Link href="/terms">Terms</Link>
-                <Link href="/cookies">Cookies</Link>
-                <Link href="/copyright">Copyright &amp; reporting</Link>
-                <Link href="/privacy-choices">Privacy choices</Link>
-                <Link href="/security">Security</Link>
-                <Link href="/developers">For developers</Link>
-                <Link href="/jams">Game jams</Link>
-                <Link href="/playtests">Try new games</Link>
-                <Link href="/create">Create</Link>
-                <Link href="/roadmap">Roadmap</Link>
-                <Link href="/performance">Performance Lab</Link>
-                <Link href="/premium">Premium</Link>
-                <Link href="/shop">Shop</Link>
-                <Link href="/press">Press</Link>
-                <Link href="/developers">For developers</Link>
-                <Link href="/status">Service status</Link>
+              <nav aria-label={t('footer.nav')}>
+                {FOOTER.map(([href, key]) => <Link key={href} href={h(href)}>{t(key)}</Link>)}
               </nav>
-              <p>© {new Date().getUTCFullYear()} {BRAND}. Free-to-play. No real-money gaming, ever. Virtual rewards have no cash value.</p>
+              <LanguageSelect />
+              <p>© {new Date().getUTCFullYear()} {BRAND}. {t('footer.line')}</p>{locale !== 'en' && <p className="small muted">{t('lang.draft')}</p>}
             </footer>
           </div>
         </div>
         <BottomNav />
+        </LocaleProvider>
       </body>
     </html>
   );

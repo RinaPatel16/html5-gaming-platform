@@ -1,7 +1,10 @@
 import type { Metadata } from 'next';
 import { GAMES_ORIGIN } from '@/lib/config';
+import { alt } from '@/lib/locale-server';
 
-export const metadata: Metadata = { title: 'Developer academy', description: 'How to make an HTML5 game for the platform: starter games for JavaScript and Phaser, the SDK, the rules, and guides for Construct and Unity.', alternates: { canonical: '/developers/academy' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Developer academy', description: 'How to make an HTML5 game for the platform: starter games for JavaScript and Phaser, the SDK, the rules, and guides for Construct and Unity.', alternates: await alt('/developers/academy') };
+}
 
 const Code = ({ children }: { children: string }) => <pre style={{ overflowX: 'auto', background: 'var(--panel, #11182a)', padding: 12, borderRadius: 8 }}><code>{children}</code></pre>;
 

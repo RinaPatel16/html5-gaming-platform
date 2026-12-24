@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { ForumCategory } from './ForumCategory';
+import { alt } from '@/lib/locale-server';
 
 export async function generateMetadata({ params }: { params: Promise<{ category: string }> }): Promise<Metadata> {
   const { category } = await params;
-  return { title: 'Forum', alternates: { canonical: `/forums/${category}` } };
+  return { title: 'Forum', alternates: await alt(`/forums/${category}`) };
 }
 export default async function Page({ params, searchParams }: { params: Promise<{ category: string }>; searchParams: Promise<{ game?: string }> }) {
   const { category } = await params;

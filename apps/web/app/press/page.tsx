@@ -4,9 +4,12 @@ import { getJson } from '@/lib/server-api';
 import type { GameCard } from '@/lib/types';
 import { BRAND } from '@/lib/config';
 import { guideFor } from '@/lib/guides';
+import { alt } from '@/lib/locale-server';
 
 export const revalidate = 3600;
-export const metadata: Metadata = { title: 'Press kit', description: `Facts, games and images for writing about ${BRAND}.`, alternates: { canonical: '/press' } };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: 'Press kit', description: `Facts, games and images for writing about ${BRAND}.`, alternates: await alt('/press') };
+}
 
 const VERIFY: Record<string, string> = { replay: 'every run is replayed on our server', plausibility: 'checked for plausible results' };
 

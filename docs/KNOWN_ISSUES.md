@@ -13,6 +13,7 @@
 9. CMP-006 sweepstakes and prize promotions: deferred until a legal review.
 
 ## Technical
+- Languages (Phase 7): the Hindi, Gujarati, Arabic, Spanish, French and Portuguese text is a first draft and needs review by native speakers before launch. Only the site shell is translated; page bodies, game text, emails and API messages are English. Links inside page bodies go to English addresses and are sent on to the saved language by a redirect.
 - Without REDIS_URL (the localhost default), rate limits, live-room presence and scheduled jobs are per API instance. Run Redis before running more than one instance.
 - Error and trace export works with any OpenTelemetry collector; picking a hosted tracker (Sentry, Grafana Cloud or other) is an owner decision because it may cost money.
 - Web push needs an HTTPS site and VAPID keys in the environment in production (dev keys are generated locally). Headless Chromium has no push service, so the E2E uses a local stand-in service; a real browser and push service have not been tried yet.
