@@ -11,6 +11,9 @@ export const MAX_REPLAY_BYTES = 48 * 1024;
 /** A player-made level or mini game (STU-011, STU-013): plain settings our own games read, never code. */
 export interface Creation { id: string; kind: 'level' | 'mini'; title: string; author: string; config: unknown }
 export const MAX_CREATION_BYTES = 16 * 1024;
+/** A partner reskin (CMP-004): two colours and a short label the game may show. Never changes rules or scoring. */
+export interface Skin { primary: string; accent: string; label: string }
+const HEX = /^#[0-9a-f]{6}$/i;
 /** A screenshot is the one message allowed to be bigger than MAX_MESSAGE_BYTES (SOC-016). */
 export const MAX_SCREENSHOT_BYTES = 1536 * 1024;
 
@@ -68,7 +71,7 @@ export interface ControlSettings { leftHanded?: boolean; sensitivity?: number; k
 
 export interface HostPayloadMap {
   /** reveal: card faces come from the server (seed is 0); variant: set when this mode fixes the variant (daily, events, challenges). */
-  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost; startLevel?: number; creation?: Creation };
+  HOST_INIT: { sessionNonce: string; mode: PlayMode; seed: number; muted: boolean; reducedMotion: boolean; locale: string; save?: unknown; reveal?: boolean; variant?: string; controls?: ControlSettings; ghost?: Ghost; startLevel?: number; creation?: Creation; skin?: Skin };
   HOST_PAUSE: Record<string, never>;
   HOST_RESUME: Record<string, never>;
   HOST_SETTINGS: { muted?: boolean; reducedMotion?: boolean; controls?: ControlSettings };
@@ -167,6 +170,8 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
     if (p.startLevel !== undefined && (!Number.isInteger(p.startLevel) || (p.startLevel as number) < 1 || (p.startLevel as number) > 1000)) return { ok: false, error: 'invalid start level' };
     if (p.creation !== undefined && (!isObj(p.creation) || !isShortString(p.creation.id, 64) || !['level', 'mini'].includes(p.creation.kind as string)
       || !isShortString(p.creation.title, 80) || !isShortString(p.creation.author, 40) || jsonSize(p.creation.config) > MAX_CREATION_BYTES)) return { ok: false, error: 'invalid creation' };
+    if (p.skin !== undefined && (!isObj(p.skin) || typeof p.skin.primary !== 'string' || !HEX.test(p.skin.primary) || typeof p.skin.accent !== 'string' || !HEX.test(p.skin.accent)
+      || !isShortString(p.skin.label, 24))) return { ok: false, error: 'invalid skin' };
   }
   if (raw.type === 'HOST_REVEAL') {
     if (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || !Array.isArray(p.faces) || p.faces.length > 1000

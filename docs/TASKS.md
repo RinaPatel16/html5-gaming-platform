@@ -15,7 +15,9 @@
 - [ ] CMP-007 official community space: owner creates the server/accounts and names moderators; then link it on /guidelines and the footer
 - [x] Phase 5: monetization framework, all off by default with a test payment provider (2026-12-24)
 - [x] Phase 6: developer platform, creator tools, store (off, test payments only), Redis, telemetry export, web push, admin site option (2026-12-24)
-- [ ] Phase 7: languages, regions, publisher portal (also closes FND-017), distribution and compliance
+- [x] Phase 7: languages, publisher portal (closed FND-017), distribution, white-label and school sites, phone and partner sign-in, educators, search engine option, publishing bridge, picture-in-picture (2026-12-24)
+- [ ] DIS-043 Flash preservation and MKT-011 preorders/crowdfunding: deferred until legal review
+- [ ] Owner decisions before Phase 7 features go live: SMS and carrier billing providers, Meilisearch hosting, educator and school-site privacy review, terms of any other portal a game is published on
 - [ ] Phase 8: innovation features
 - [ ] Owner decisions before the store goes live: platform share, store terms, real payout provider; developer terms legal review
 - [ ] CMP-006 sweepstakes/prize promotions: deferred until the owner arranges a legal review

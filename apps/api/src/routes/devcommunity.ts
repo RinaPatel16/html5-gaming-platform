@@ -7,7 +7,7 @@ import { ApiError, badRequest, conflict, forbidden, notFound, parse, rateLimit }
 import { notify } from '../services/engagement';
 import { isUnder16, screenText } from '../services/moderation';
 import { reputation } from '../services/reputation';
-import { rightsSql, viewerCountry } from '../services/rights';
+import { scopeSql } from '../services/rights';
 import { GAME_COLUMNS, toCard } from './games';
 
 const SLUG = z.string().regex(/^[a-z0-9-]{2,60}$/);
@@ -200,7 +200,7 @@ export function devCommunityRoutes(db: pg.Pool) {
     const c = (await db.query(`SELECT c.*, d.display_name FROM creator_collections c JOIN developers d ON d.user_id=c.developer_id
       WHERE d.slug=$1 AND c.slug=$2 AND d.status='active' AND c.status='visible'`, [req.params.slug, req.params.c])).rows[0];
     if (!c) throw notFound('Collection');
-    const games = (await db.query(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.id = ANY($1) AND g.status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [c.game_ids])).rows;
+    const games = (await db.query(`SELECT ${GAME_COLUMNS} FROM games g WHERE g.id = ANY($1) AND g.status='published' AND ${(await scopeSql(db, req))}`, [c.game_ids])).rows;
     const byId = new Map(games.map((g) => [g.id, g]));
     res.json({ slug: c.slug, title: c.title, description: c.description, by: { slug: req.params.slug, displayName: c.display_name }, games: (c.game_ids as string[]).filter((id) => byId.has(id)).map((id) => toCard(byId.get(id)!)) });
   });

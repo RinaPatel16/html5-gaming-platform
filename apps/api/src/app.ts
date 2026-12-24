@@ -33,11 +33,15 @@ import { creationRoutes } from './routes/creations';
 import { marketplaceRoutes } from './routes/marketplace';
 import { pushRoutes } from './routes/push';
 import { publisherRoutes } from './routes/publishers';
+import { tenantRoutes } from './routes/tenants';
+import { educationRoutes } from './routes/education';
+import { phoneRoutes } from './routes/phone';
 import { handleWebhook, WebhookError } from './services/payments';
 import { familyRoutes } from './routes/family';
 import { roomRoutes } from './routes/rooms';
 import { startSettingsRefresh } from './services/settings';
 import { openApiSpec } from './openapi';
+import { requestTenant, schoolClosed, tenantOrigins } from './services/tenants';
 
 function securityHeaders(_req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -50,16 +54,17 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction) {
 }
 
 /** CORS: only the portal origin, with credentials. Games origin is deliberately NOT allowed. */
+let tenantOriginList: string[] = []; // white-label sites (I18N-002), refreshed from the database
 function cors(req: Request, res: Response, next: NextFunction) {
   const origin = req.header('origin');
-  if (origin && (origin === config.webOrigin || (config.adminOrigin && origin === config.adminOrigin))) {
+  if (origin && (origin === config.webOrigin || (config.adminOrigin && origin === config.adminOrigin) || tenantOriginList.includes(origin))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition,Retry-After,X-Request-Id');
     if (req.method === 'OPTIONS') {
       res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE');
-      res.setHeader('Access-Control-Allow-Headers', 'content-type,x-h5-client,x-request-id');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type,x-h5-client,x-request-id,x-h5-tenant');
       res.setHeader('Access-Control-Max-Age', '600');
       res.status(204).end();
       return;
@@ -70,6 +75,9 @@ function cors(req: Request, res: Response, next: NextFunction) {
 
 export function createApp(db: pg.Pool) {
   startSettingsRefresh(db);
+  const refreshTenants = () => tenantOrigins(db).then((o) => { tenantOriginList = o; }).catch(() => undefined);
+  void refreshTenants();
+  setInterval(refreshTenants, 30_000).unref();
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.isProd ? 1 : false);
@@ -98,6 +106,13 @@ export function createApp(db: pg.Pool) {
 
   const v1 = express.Router();
   v1.use(loadUser(db), csrfGuard);
+  // CMP-003: school sites close social, user-content and commerce areas.
+  v1.use(async (req, _res, next) => {
+    try {
+      if (req.header('x-h5-tenant') && schoolClosed(req.path) && (await requestTenant(db, req))?.profile === 'school') throw new ApiError(403, 'school_site', 'This is not available on a school site.');
+      next();
+    } catch (e) { next(e); }
+  });
   v1.get('/openapi.json', (_req, res) => { res.json(openApiSpec); });
   v1.use('/auth', authRoutes(db));
   v1.use(gameRoutes(db));
@@ -129,6 +144,9 @@ export function createApp(db: pg.Pool) {
   v1.use(marketplaceRoutes(db));
   v1.use(pushRoutes(db));
   v1.use(publisherRoutes(db));
+  v1.use(tenantRoutes(db));
+  v1.use(phoneRoutes(db));
+  v1.use(educationRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

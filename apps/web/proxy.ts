@@ -38,6 +38,25 @@ async function embedAncestors(publisher: string): Promise<string[]> {
   return origins;
 }
 
+/** White-label sites (I18N-002): a request on a tenant's host is marked with the tenant, looked up in the API. */
+const MAIN_HOST = new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000').host;
+const tenantCache = new Map<string, { at: number; slug: string | null; school: boolean }>();
+async function tenantFor(host: string): Promise<{ slug: string; school: boolean } | null> {
+  if (!host || host === MAIN_HOST || !/^[a-z0-9.:-]{3,120}$/i.test(host)) return null;
+  const hit = tenantCache.get(host);
+  if (hit && Date.now() - hit.at < 30_000) return hit.slug ? { slug: hit.slug, school: hit.school } : null;
+  let slug: string | null = null; let school = false;
+  try {
+    const r = await fetch(`${API_INTERNAL}/api/v1/tenants/resolve?host=${encodeURIComponent(host.toLowerCase())}`, { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+    if (r.ok) { const t = ((await r.json()) as { tenant: { slug: string; profile?: string } | null }).tenant; slug = t?.slug ?? null; school = t?.profile === 'school'; }
+  } catch { /* API down: main site */ }
+  if (tenantCache.size > 500) tenantCache.clear();
+  tenantCache.set(host, { at: Date.now(), slug, school });
+  return slug ? { slug, school } : null;
+}
+/** CMP-003: pages closed on a school site (social, community, user content, shopping). */
+const SCHOOL_CLOSED = /^\/(friends|forums|community|groups|playlists|room|rooms|creations|create|store|shop|premium|checkout|jams|playtests|marketplace|publishers|developers|feed|players)(\/|$)/;
+
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   if (ADMIN_ORIGIN && !ADMIN_SITE && path.startsWith('/admin')) return NextResponse.redirect(new URL(path + request.nextUrl.search, ADMIN_ORIGIN));
@@ -78,6 +97,9 @@ export async function proxy(request: NextRequest) {
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set('x-locale', locale);
   requestHeaders.set('x-pathname', split.path);
+  const tenant = await tenantFor(request.headers.get('host') ?? '');
+  if (tenant) requestHeaders.set('x-tenant', tenant.slug); else requestHeaders.delete('x-tenant');
+  if (tenant?.school && SCHOOL_CLOSED.test(split.path)) return new NextResponse('This page is not available on a school site.', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
   requestHeaders.set('Content-Security-Policy', csp);
   const response = split.locale
     ? NextResponse.rewrite(new URL(split.path + request.nextUrl.search, request.url), { request: { headers: requestHeaders } })
@@ -88,7 +110,7 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [{
-    source: '/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest|robots.txt|sitemap.xml|\\.well-known).*)',
+    source: '/((?!api/v1/|_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest|robots.txt|sitemap.xml|\\.well-known).*)',
     missing: [{ type: 'header', key: 'next-router-prefetch' }, { type: 'header', key: 'purpose', value: 'prefetch' }],
   },
   // Language-prefixed pages must always be rewritten, prefetches included, or a prefetch would find no page.

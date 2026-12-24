@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api, getMe, refreshMe, ApiError } from '@/lib/client-api';
 import type { User } from '@/lib/types';
+import { PhoneLogin } from './Phone';
 
 export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   const router = useRouter();
@@ -72,6 +73,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
   );
   if (me?.kind === 'player') return <div className="notice">You&apos;re signed in as <b>{me.displayName}</b>. <Link href="/profile">Go to your profile</Link>.</div>;
   return (
+    <>
     <form onSubmit={submit} className="card" style={{ maxWidth: 440 }} noValidate>
       <h1>{mode === 'login' ? 'Sign in' : 'Create your account'}</h1>
       {mode === 'register' && ref && <p className="notice" data-testid="invite-note">A friend invited you. Welcome!</p>}
@@ -116,5 +118,7 @@ export function AuthForm({ mode }: { mode: 'login' | 'register' }) {
         {mode === 'login' ? <>New here? <Link href="/register">Create an account</Link>. <Link href="/forgot-password">Forgot your password?</Link></> : <>Already have an account? <Link href="/login">Sign in</Link>. By creating an account you agree to the <Link href="/terms">Terms</Link> and <Link href="/privacy">Privacy notice</Link>.</>}
       </p>
     </form>
+    {mode === 'login' && <div className="card" style={{ maxWidth: 440, marginTop: 12 }}><PhoneLogin onChallenge={setChallenge} /></div>}
+    </>
   );
 }

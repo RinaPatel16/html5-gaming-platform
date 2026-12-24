@@ -1,8 +1,7 @@
 'use client';
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { api } from '@/lib/client-api';
-import { API_URL } from '@/lib/config';
+import { api, apiBase } from '@/lib/client-api';
 
 /** Shows the buy box, or what an owner can do: play the game or download the asset pack. */
 export function OwnedBox({ id, kind, gameSlug, children }: { id: string; kind: string; gameSlug: string | null; children: ReactNode }) {
@@ -11,7 +10,7 @@ export function OwnedBox({ id, kind, gameSlug, children }: { id: string; kind: s
   if (owned === null) return null;
   if (!owned) return <>{children}</>;
   const download = async () => {
-    const res = await fetch(`${API_URL}/api/v1/store/products/${id}/download`, { credentials: 'include', headers: { 'x-h5-client': 'web' } });
+    const res = await fetch(`${apiBase()}/api/v1/store/products/${id}/download`, { credentials: 'include', headers: { 'x-h5-client': 'web' } });
     if (!res.ok) return;
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement('a'); a.href = url; a.download = 'assets.zip'; a.click(); URL.revokeObjectURL(url);

@@ -1,12 +1,14 @@
 import { badgeRules } from '../services/settings';
 import { Router } from 'express';
+import { searchEngine } from '../services/search';
+import { parseQuery } from '../services/nlsearch';
 import type pg from 'pg';
 import { z } from 'zod';
 import { config } from '../config';
 import { notFound, pagination, parse } from '../http';
 import { recommendationsFor } from '../services/recommendations';
 import { gameOfTheDay } from './daily';
-import { rightsSql, viewerCountry } from '../services/rights';
+import { scopeSql } from '../services/rights';
 
 const csv = z.string().max(200).transform((s) => s.split(',').map((x) => x.trim()).filter(Boolean)).optional();
 
@@ -84,11 +86,17 @@ export function gameRoutes(db: pg.Pool) {
 
   r.get('/games', async (req, res) => {
     const q = parse(listQuery, req.query);
-    const where: string[] = ["g.status='published'", rightsSql(await viewerCountry(db, req))];
+    const where: string[] = ["g.status='published'", (await scopeSql(db, req))];
     const params: unknown[] = [];
     const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
     let rank = '0';
-    if (q.q) {
+    const engineIds = q.q ? await searchEngine().ids(q.q) : null;
+    if (q.q && engineIds) {
+      // SRC-013: a dedicated engine supplies the candidates and their order; every filter below still applies.
+      const ids = p(engineIds);
+      where.push(`g.id = ANY(${ids}::uuid[])`);
+      rank = `-array_position(${ids}::uuid[], g.id)`;
+    } else if (q.q) {
       const tsq = p(q.q);
       const like = p(q.q);
       // Full-text match OR trigram similarity on title/tags (typo tolerance).
@@ -126,10 +134,17 @@ export function gameRoutes(db: pg.Pool) {
   });
 
   /** Autocomplete: titles, categories and tags, typo tolerant. */
+  /** SRC-012: parse a plain-language query into catalogue filters, shown to the player as removable chips. */
+  r.get('/search/parse', async (req, res) => {
+    const { q } = parse(z.object({ q: z.string().trim().min(1).max(120) }), req.query);
+    const cats = (await db.query<{ slug: string; name: string }>('SELECT slug, name FROM categories')).rows;
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json(parseQuery(q, cats));
+  });
   r.get('/search/suggest', async (req, res) => {
     const { q } = parse(z.object({ q: z.string().trim().min(1).max(40) }), req.query);
     const games = await db.query(
-      `SELECT slug, title FROM games g WHERE g.status='published' AND ${rightsSql(await viewerCountry(db, req))} AND (title ILIKE $1 || '%' OR title ILIKE '% ' || $1 || '%' OR similarity(title,$1) > 0.2 OR word_similarity($1,title) > 0.35)
+      `SELECT slug, title FROM games g WHERE g.status='published' AND ${(await scopeSql(db, req))} AND (title ILIKE $1 || '%' OR title ILIKE '% ' || $1 || '%' OR similarity(title,$1) > 0.2 OR word_similarity($1,title) > 0.35)
        ORDER BY (title ILIKE $1 || '%') DESC, similarity(title,$1) DESC LIMIT 6`, [q]);
     const cats = await db.query(`SELECT slug, name FROM categories WHERE name ILIKE $1 || '%' OR similarity(name,$1) > 0.3 ORDER BY sort LIMIT 4`, [q]);
     const tags = await db.query(`SELECT DISTINCT t AS tag FROM games, unnest(tags) t WHERE status='published' AND (t ILIKE $1 || '%' OR similarity(t,$1) > 0.4) LIMIT 4`, [q]);
@@ -158,7 +173,7 @@ export function gameRoutes(db: pg.Pool) {
   });
 
   r.get('/games/:slug', async (req, res) => {
-    const R = rightsSql(await viewerCountry(db, req));
+    const R = (await scopeSql(db, req));
     const out = await db.query(`SELECT ${GAME_COLUMNS}, g.description, g.how_to_play, g.controls, g.variants, g.default_variant, g.hint_policy FROM games g WHERE g.slug=$1 AND g.status='published' AND ${R}`, [req.params.slug]);
     const g = out.rows[0];
     if (!g) throw notFound('Game');
@@ -199,7 +214,7 @@ export function gameRoutes(db: pg.Pool) {
     const sections = await db.query('SELECT key, title, kind, config FROM homepage_sections WHERE visible ORDER BY sort');
     const userId = req.user?.id;
     const device = parse(z.object({ device: z.enum(['desktop', 'mobile', 'tablet']).optional() }), req.query).device;
-    const R = rightsSql(await viewerCountry(db, req));
+    const R = (await scopeSql(db, req));
     const rated = `SELECT ${GAME_COLUMNS} FROM games g WHERE g.status='published' AND ${R}`;
     const out = [];
     for (const s of sections.rows) {

@@ -17,7 +17,7 @@ import { rewardRules } from '../services/settings';
 import { awardSeasonRun, countriesIn, currentSeason, regionOf, REGIONS } from '../services/liveops';
 import { logVerdict, reveal, RevealError, replayMatchesLog, supportsReveal, type RevealLog } from '../services/reveal';
 import { eventChallenge, grantAchievements, maybeRewardReferral, notify, notifyCompletedQuests, prefsFor, type EventPeriod } from '../services/engagement';
-import { rightsSql, viewerCountry } from '../services/rights';
+import { scopeSql } from '../services/rights';
 import { assertSubscriberGame } from './premium';
 import { readPreviewToken } from './developers';
 
@@ -152,7 +152,7 @@ export function playRoutes(db: pg.Pool) {
       ? await db.query(`SELECT id, slug, capabilities, variants, default_variant, false AS subscriber_only FROM games g WHERE slug=$1 AND status IN ('published','hidden')`, [body.gameSlug])
       : previewBuild
       ? await db.query(`SELECT g.id, g.slug, g.capabilities, g.variants, g.default_variant, false AS subscriber_only FROM games g JOIN dev_games dg ON dg.game_id=g.id JOIN dev_builds b ON b.dev_game_id=dg.id WHERE b.id=$1 AND g.slug=$2`, [previewBuild, body.gameSlug])
-      : await db.query(`SELECT id, slug, capabilities, variants, default_variant, subscriber_only FROM games g WHERE slug=$1 AND status='published' AND ${rightsSql(await viewerCountry(db, req))}`, [body.gameSlug]);
+      : await db.query(`SELECT id, slug, capabilities, variants, default_variant, subscriber_only FROM games g WHERE slug=$1 AND status='published' AND ${(await scopeSql(db, req))}`, [body.gameSlug]);
     const game = g.rows[0];
     if (!game) throw notFound('Game');
     assertFamilyGate(await familyGate(db, user, game.id)); // UX-008: bedtime, daily time and family picks

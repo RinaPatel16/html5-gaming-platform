@@ -5,8 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { api, ApiError, getMe } from '@/lib/client-api';
-import { API_URL } from '@/lib/config';
+import { api, ApiError, getMe, apiBase } from '@/lib/client-api';
 
 interface Build { id: string; version: string; status: string; createdAt: string; rejectionReasons: string[] }
 interface DevGame { id: string; studio_id: string; slug: string; title: string; status: string; live_build_id: string | null; rollout_build_id: string | null; rollout_percent: number; allow_distribution?: boolean; builds: Build[] | null }
@@ -139,7 +138,7 @@ function GameCardDev({ g, run }: { g: DevGame; run: (f: () => Promise<unknown>, 
   const [health, setHealth] = useState<{ builds: { id: string; version: string; ok: number; failed: number }[] } | null>(null);
   const upload = async () => {
     if (!file) throw new Error('Choose a zip file');
-    const res = await fetch(`${API_URL}/api/v1/dev/games/${g.id}/builds?version=${encodeURIComponent(version)}&notes=${encodeURIComponent(notes)}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/zip', 'x-h5-client': 'web' }, body: file });
+    const res = await fetch(`${apiBase()}/api/v1/dev/games/${g.id}/builds?version=${encodeURIComponent(version)}&notes=${encodeURIComponent(notes)}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/zip', 'x-h5-client': 'web' }, body: file });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error?.message ?? `Upload failed (${res.status})`);
     setOpen(data.id);
@@ -292,7 +291,7 @@ function ThumbTest({ gameId, run }: { gameId: string; run: (f: () => Promise<unk
       {(!res || res.status !== 'running') && (
         <form className="row" onSubmit={(e) => { e.preventDefault(); void run(async () => {
           if (!file) throw new Error('Choose a PNG, JPEG or WebP picture');
-          const r = await fetch(`${API_URL}/api/v1/dev/games/${gameId}/thumb-test`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type || 'image/png', 'x-h5-client': 'web' }, body: file });
+          const r = await fetch(`${apiBase()}/api/v1/dev/games/${gameId}/thumb-test`, { method: 'POST', credentials: 'include', headers: { 'content-type': file.type || 'image/png', 'x-h5-client': 'web' }, body: file });
           if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error?.message ?? 'Upload failed');
           await load();
         }, 'Test started. Half of players now see the new picture.'); }}>
@@ -387,7 +386,7 @@ function StorePanel({ studioId, games, run }: { studioId: string; games: DevGame
     const file = e.target.files?.[0];
     if (!file) return;
     await act(async () => {
-      const res = await fetch(`${API_URL}/api/v1/dev/products/${id}/asset`, { method: 'POST', credentials: 'include', headers: { 'x-h5-client': 'web', 'Content-Type': 'application/zip' }, body: file });
+      const res = await fetch(`${apiBase()}/api/v1/dev/products/${id}/asset`, { method: 'POST', credentials: 'include', headers: { 'x-h5-client': 'web', 'Content-Type': 'application/zip' }, body: file });
       if (!res.ok) { const j = await res.json().catch(() => ({})); throw new Error(j.findings?.map((x: Finding) => x.message).join('; ') ?? j.error?.message ?? 'Upload failed'); }
     }, 'Asset pack uploaded and checked.');
   };

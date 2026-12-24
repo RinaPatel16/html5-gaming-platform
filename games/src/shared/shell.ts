@@ -128,7 +128,40 @@ export function createShell(opts: ShellOptions): Shell {
   // SOC-016: canvas games can hand the player a picture of the play area. Only games that declare 'screenshot' are asked.
   sdk.on('screenshot', () => { try { return canvas.toDataURL('image/jpeg', 0.85); } catch { return null; } });
 
-  return { sdk, app, canvas, ctx, hudLeft, hudRight, live, sound, overlay, fit, announce: (m) => { live.textContent = m; } };
+  const announce = (m: string) => { live.textContent = m; };
+  addPictureInPicture(canvas, hudRight, announce);
+  return { sdk, app, canvas, ctx, hudLeft, hudRight, live, sound, overlay, fit, announce };
+}
+
+/**
+ * Picture-in-picture (PLY-032): where the browser supports it, a HUD button shows the play area in a floating window.
+ * The game keeps running in its frame, so the run is never restarted; keys still go to the game while it has focus.
+ * Tab-switch auto-pause is skipped while the floating window is open.
+ */
+export function addPictureInPicture(canvas: HTMLCanvasElement, hud: HTMLElement, announce: (m: string) => void) {
+  if (typeof document === 'undefined' || !document.pictureInPictureEnabled || typeof canvas.captureStream !== 'function') return null;
+  let video: HTMLVideoElement | null = null;
+  const btn = iconButton('Pop out into a floating window', '⧉', async () => {
+    try {
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+      if (!video) {
+        video = document.createElement('video');
+        video.muted = true; video.playsInline = true;
+        video.setAttribute('aria-hidden', 'true');
+        video.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none';
+        video.srcObject = canvas.captureStream(30);
+        document.body.appendChild(video);
+        video.addEventListener('enterpictureinpicture', () => { btn.setAttribute('aria-pressed', 'true'); announce('Playing in a floating window'); });
+        video.addEventListener('leavepictureinpicture', () => { btn.setAttribute('aria-pressed', 'false'); announce('Back in the page'); canvas.focus(); });
+      }
+      await video.play();
+      await video.requestPictureInPicture();
+    } catch { announce('This browser could not open a floating window'); }
+  });
+  btn.dataset.pip = '';
+  btn.setAttribute('aria-pressed', 'false');
+  hud.appendChild(btn);
+  return btn;
 }
 
 export function iconButton(label: string, text: string, onClick: () => void): HTMLButtonElement {
@@ -142,7 +175,7 @@ export function iconButton(label: string, text: string, onClick: () => void): HT
 
 /** Pause automatically when the tab/page is hidden (charter §10 tab-switch auto-pause). */
 export function onHidden(fn: () => void) {
-  document.addEventListener('visibilitychange', () => { if (document.hidden) fn(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && !document.pictureInPictureElement) fn(); });
 }
 
 /** Swipe detection for touch steering. */

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { API_URL } from '@/lib/config';
-import { api, ApiError, getMe } from '@/lib/client-api';
+import { api, ApiError, getMe, apiBase } from '@/lib/client-api';
 import { ReportContent } from './ReportContent';
 
 interface Media { id: string; kind: 'image' | 'video'; mime: string; caption: string; credit: string; status: string; url: string; author?: string; mine: boolean; reviewNote?: string | null }
@@ -53,7 +53,7 @@ export function MediaShare({ slug, title }: { slug: string; title: string }) {
     setBusy(true);
     try {
       const q = new URLSearchParams({ game: slug, caption, credit, consent: 'yes' });
-      const res = await fetch(`${API_URL}/api/v1/media?${q}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream', 'x-h5-client': 'web' }, body: file });
+      const res = await fetch(`${apiBase()}/api/v1/media?${q}`, { method: 'POST', credentials: 'include', headers: { 'content-type': 'application/octet-stream', 'x-h5-client': 'web' }, body: file });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new ApiError(res.status, data?.error?.code ?? 'error', data?.error?.message ?? 'Upload failed');
       setMsg(data.note); setFile(null); setPreview(null); setCaption(''); setCredit(''); setConsent(false); load();

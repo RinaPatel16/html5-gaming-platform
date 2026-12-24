@@ -3,7 +3,8 @@
  * validated protocol messages to the parent portal and receives host commands.
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
-import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation } from './protocol';
+import { selectBridge, toBridgeEvents, type PortalBridge } from './bridge';
+import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation, type Skin } from './protocol';
 
 /** token is null when the game runs on its own, outside the platform. */
 export interface Identity { token: string | null; playerId: string; name: string | null; guest: boolean }
@@ -30,6 +31,8 @@ export class H5Game {
   private readonly win: Window;
   private readonly parentOrigin: string;
   readonly embedded: boolean;
+  /** Set when the game runs outside Joyloop through the publishing bridge (CMP-002). */
+  readonly bridge: PortalBridge | null;
   mode: PlayMode = 'practice';
   seed = 1;
   muted = false;
@@ -45,6 +48,8 @@ export class H5Game {
   startLevel: number | undefined;
   /** A player-made level or mini game to play instead of the built-in content (STU-011, STU-013). */
   creation: Creation | undefined;
+  /** A partner reskin, if the site set one (CMP-004): colours and a label only. */
+  skin: Skin | undefined;
   private revealSeq = 0;
   private pendingReveals = new Map<number, { resolve: (f: RevealFaces) => void; reject: (e: Error) => void }>();
   private requestSeq = 0;
@@ -54,13 +59,19 @@ export class H5Game {
 
   constructor(opts: SdkOptions = {}) {
     this.win = opts.win ?? window;
-    this.embedded = this.win.parent !== this.win;
+    this.bridge = selectBridge(this.win);
+    this.embedded = !this.bridge && this.win.parent !== this.win;
     // The portal origin is passed in the frame URL (?host=...). Messages are only accepted from it.
     const params = new URLSearchParams(this.win.location.search);
     this.parentOrigin = opts.parentOrigin ?? params.get('host') ?? '*';
     this.reducedMotion = this.win.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.seed = opts.standaloneSeed ?? (Date.now() >>> 0);
     this.win.addEventListener('message', (e: MessageEvent) => this.onMessage(e));
+    this.bridge?.listen?.((c) => {
+      if (c === 'pause') this.handlers.pause?.();
+      else if (c === 'resume') this.handlers.resume?.();
+      else { this.muted = c === 'mute'; this.handlers.settings?.({ muted: this.muted, reducedMotion: this.reducedMotion }); }
+    });
     if (!this.embedded) {
       // Standalone: simulate host init on next tick so games have one code path.
       setTimeout(() => this.handlers.init?.({ sessionNonce: 'standalone', mode: 'practice', seed: this.seed, muted: false, reducedMotion: this.reducedMotion, locale: 'en' }), 0);
@@ -77,7 +88,7 @@ export class H5Game {
       case 'HOST_INIT': {
         const p = msg.payload as HostPayloadMap['HOST_INIT'];
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed; this.muted = p.muted; this.reducedMotion = p.reducedMotion;
-        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.startLevel = p.startLevel; this.creation = p.creation; this.applyControls(p.controls ?? {});
+        this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.startLevel = p.startLevel; this.creation = p.creation; this.skin = p.skin; this.applyControls(p.controls ?? {});
         this.handlers.init?.(p); break;
       }
       case 'HOST_RESTART': {
@@ -127,6 +138,7 @@ export class H5Game {
   emit<T extends GameEventType>(type: T, payload: PayloadMap[T]): void {
     const msg = { protocol: PROTOCOL, v: PROTOCOL_VERSION, nonce: this.nonce, seq: this.seq++, type, payload };
     if (this.embedded) this.win.parent.postMessage(msg, this.parentOrigin);
+    else if (this.bridge) for (const [name, data] of toBridgeEvents(type, payload as Record<string, unknown>)) this.bridge.event(name, data);
   }
 
   loading(progress: number) { this.emit('GAME_LOADING', { progress: Math.max(0, Math.min(1, progress)) }); }
@@ -145,6 +157,14 @@ export class H5Game {
   private request(op: RequestOp, key?: string, value?: unknown): Promise<unknown> {
     if (!this.embedded) {
       if (op === 'identity') return Promise.resolve({ token: null, playerId: 'standalone', name: null, guest: true });
+      const st = this.bridge?.storage;
+      if (st) {
+        // Bridge builds keep saves on the device (localStorage), so progress survives a reload.
+        if (op === 'data.get') { const v = st.getItem(key!); return Promise.resolve(v === null ? null : JSON.parse(v)); }
+        if (op === 'data.set') { st.setItem(key!, JSON.stringify(value)); return Promise.resolve(true); }
+        if (op === 'data.delete') { st.removeItem(key!); return Promise.resolve(true); }
+        if (op === 'data.list') return Promise.resolve(st.keys());
+      }
       if (op === 'data.get') return Promise.resolve(this.localData.get(key!) ?? null);
       if (op === 'data.set') { this.localData.set(key!, value); return Promise.resolve(true); }
       if (op === 'data.delete') { this.localData.delete(key!); return Promise.resolve(true); }

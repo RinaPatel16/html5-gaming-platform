@@ -12,6 +12,8 @@ import { sendMail } from '../services/mailer';
 import { captureError } from '../logger';
 import { mergeGuestInto } from '../services/merge';
 import { openSecret, verifyTotp } from '../services/totp';
+import { checkCode, normalisePhone, sendCode, verifyPartnerToken } from '../services/phone';
+import { activeTenants } from '../services/tenants';
 
 const email = z.string().trim().toLowerCase().email().max(254);
 const password = z.string().min(10, 'Use at least 10 characters').max(200);
@@ -153,6 +155,73 @@ export function authRoutes(db: pg.Pool) {
       throw unauthorized('That code is not right. Check your authenticator app and try again.');
     }
     res.json(await completeLogin(req, res, out.user, out.guestId));
+  });
+
+  /**
+   * Phone sign-in (USR-011, flag phone-login): a code to a phone already verified on an account. The answer is the
+   * same whether or not the number is known. Accounts with two-step sign-in still need their authenticator code.
+   */
+  const phoneOn = async () => !!(await db.query("SELECT enabled FROM feature_flags WHERE key='phone-login'")).rows[0]?.enabled;
+  r.get('/phone', async (_req, res) => { res.json({ available: await phoneOn() }); });
+  r.post('/phone/start', authLimit, async (req, res) => {
+    if (!(await phoneOn())) throw new ApiError(404, 'not_found', 'Phone sign-in is not available');
+    const phone = normalisePhone(parse(z.object({ phone: z.string().max(30) }), req.body).phone);
+    if (!phone) throw badRequest('Enter the number with its country code, like +91 98765 43210');
+    const owner = (await db.query<{ user_id: string }>('SELECT p.user_id FROM user_phones p JOIN users u ON u.id=p.user_id WHERE p.phone=$1 AND u.deleted_at IS NULL', [phone])).rows[0];
+    if (owner) await sendCode(db, phone, 'login', owner.user_id, null, (c) => `${c} is your Joyloop sign-in code. It works for 5 minutes. Never share it.`);
+    res.status(202).json({ sent: true });
+  });
+  r.post('/phone/verify', authLimit, async (req, res) => {
+    if (!(await phoneOn())) throw new ApiError(404, 'not_found', 'Phone sign-in is not available');
+    const b = parse(z.object({ phone: z.string().max(30), code: z.string().trim().max(10), guestProgress: z.enum(['merge', 'discard']).default('merge') }), req.body);
+    const phone = normalisePhone(b.phone);
+    const hit = phone ? await withTx(db, (tx) => checkCode(tx, phone, 'login', b.code)) : null;
+    if (!hit?.userId) throw unauthorized('That code is not right or has expired');
+    const row = (await db.query('SELECT id, kind, role, username, display_name, mfa_enabled_at, suspended_at, suspended_until, suspend_reason FROM users WHERE id=$1 AND deleted_at IS NULL', [hit.userId])).rows[0];
+    if (!row) throw unauthorized('That code is not right or has expired');
+    if (row.suspended_at && (!row.suspended_until || new Date(row.suspended_until) > new Date())) throw new ApiError(403, 'suspended', 'This account is suspended');
+    if (row.mfa_enabled_at) {
+      const challenge = randomBytes(32).toString('base64url');
+      await db.query("INSERT INTO mfa_challenges(token_hash,user_id,guest_id,guest_progress,expires_at) VALUES ($1,$2,$3,$4, now() + interval '5 minutes')", [sha256(challenge), row.id, mergeableGuest(req), b.guestProgress]);
+      res.json({ mfaRequired: true, challenge });
+      return;
+    }
+    res.json(await completeLogin(req, res, row, b.guestProgress === 'merge' ? mergeableGuest(req) : null));
+  });
+
+  /**
+   * Partner sign-in (I18N-003): a white-label partner (telecom, school network, app) signs a short-lived assertion
+   * {iss: tenant, sub, birthYear, name?, iat, exp, jti} with its shared secret. It signs in to, or creates, the account
+   * linked to that partner subject. Under-13s are refused, as on sign-up; each assertion works once.
+   */
+  r.post('/partner-sso', authLimit, async (req, res) => {
+    const b = parse(z.object({ tenant: z.string().regex(/^[a-z0-9-]{2,40}$/), token: z.string().min(20).max(4000) }), req.body);
+    const t = (await activeTenants(db)).find((x) => x.slug === b.tenant);
+    const secret = t ? (await db.query<{ sso_secret: string | null }>('SELECT sso_secret FROM tenants WHERE id=$1', [t.id])).rows[0]?.sso_secret : null;
+    const claims = t && secret ? verifyPartnerToken(b.token, secret) : null;
+    const now = Math.floor(Date.now() / 1000);
+    const c = z.object({ iss: z.literal(b.tenant), sub: z.string().min(1).max(128), birthYear: z.number().int().min(1900).max(new Date().getUTCFullYear()), name: z.string().trim().max(40).optional(),
+      iat: z.number().int(), exp: z.number().int(), jti: z.string().min(8).max(100) }).safeParse(claims);
+    if (!t || !c.success || c.data.exp < now || c.data.iat > now + 60 || c.data.exp - c.data.iat > 300) throw unauthorized('This partner sign-in is not valid or has expired');
+    const band = ageBand(c.data.birthYear);
+    if (band === 'under-13') throw new ApiError(403, 'too_young', `You need to be ${config.minimumAge} or older to sign in with an account. You can keep playing as a guest.`);
+    const out = await withTx(db, async (tx) => {
+      const used = await tx.query("INSERT INTO partner_sso_nonces(tenant_id,jti,expires_at) VALUES ($1,$2, to_timestamp($3)) ON CONFLICT DO NOTHING", [t.id, c.data.jti, c.data.exp]);
+      if (!used.rowCount) return null; // replayed
+      await tx.query('DELETE FROM partner_sso_nonces WHERE expires_at < now()');
+      const link = (await tx.query<{ user_id: string }>('SELECT user_id FROM partner_identities WHERE tenant_id=$1 AND subject=$2', [t.id, c.data.sub])).rows[0];
+      let id = link?.user_id;
+      if (!id) {
+        const uname = `${t.slug.replace(/[^a-z0-9]/g, '').slice(0, 8)}_${randomBytes(4).toString('hex')}`;
+        id = (await tx.query<{ id: string }>("INSERT INTO users(kind,username,display_name,auth_source) VALUES ('player',$1,$2,'partner') RETURNING id", [uname, c.data.name || uname])).rows[0]!.id;
+        await tx.query("UPDATE users SET age_band=$2, show_on_leaderboards=$3, presence=CASE WHEN $2='13-15' THEN 'nobody' ELSE presence END, friend_requests=CASE WHEN $2='13-15' THEN 'code-only' ELSE friend_requests END, share_activity=($2 <> '13-15') WHERE id=$1", [id, band, band !== '13-15']);
+        await tx.query('INSERT INTO partner_identities(tenant_id,subject,user_id) VALUES ($1,$2,$3)', [t.id, c.data.sub, id]);
+      }
+      return (await tx.query('SELECT id, kind, role, username, display_name, suspended_at, suspended_until FROM users WHERE id=$1 AND deleted_at IS NULL', [id])).rows[0] ?? null;
+    });
+    if (!out) throw unauthorized('This partner sign-in is not valid or has expired');
+    if (out.suspended_at && (!out.suspended_until || new Date(out.suspended_until) > new Date())) throw new ApiError(403, 'suspended', 'This account is suspended');
+    res.json(await completeLogin(req, res, out, null));
   });
 
   async function completeLogin(req: Request, res: Response, row: { id: string; kind: string; role: string; username: string; display_name: string }, mergeGuestId: string | null) {

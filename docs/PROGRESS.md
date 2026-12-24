@@ -34,3 +34,4 @@ Percentages are count-based: requirements Tested ÷ requirements not excluded (A
 | P2 | 100 | 84 | 84% |
 | P3 | 40 | 26 | 65% |
 | P4 | 6 | 1 | 16.7% |
+| 2026-12-24 | Phase 7 complete apart from DIS-043 and MKT-011 (deferred for legal review); Phase 7 at 90.5% | 89.5% | 351/392 |

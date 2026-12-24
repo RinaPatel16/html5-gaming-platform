@@ -48,3 +48,13 @@
 - Performance Lab load times come from the anonymous load reports and only show after 20 loads in 7 days; on localhost almost every game shows "Not enough data".
 - Daily trivia answers give no rewards on purpose (the answer is public once anyone has answered).
 - Several Phase 4 innovation ideas are documented as experiments only (INN-005, 006, 007, 011, 012, 015, 016, 017); INN-015 and INN-017 also need owner approval (sponsorship terms, retro licences).
+- White-label sites share accounts, friends and leaderboards with the main site (ADR-017); a site only narrows the game list and changes the look. Separate per-site accounts are not built.
+- Site brand colours are checked for contrast against white only; dark-theme contrast for site colours is not checked.
+- White-label sites reach the API through a same-origin rewrite on the web server; a site on a host the web server doesn't serve will not work.
+- Phone sign-in and carrier billing use test adapters only (codes go to the admin "Test text messages" list). A real SMS provider and real carrier billing need owner approval, contracts and cost.
+- Partner sign-in uses a shared secret per site (HS256). Public-key (asymmetric) assertions and secret rotation with overlap are not built; a new secret replaces the old one at once.
+- The educator programme needs a privacy and legal review (children's data, school agreements) before it is switched on. Reports show nickname, play count and best score only.
+- School sites close social and shopping areas by path, in the API and the web app. A future feature in a new area must be added to the closed list (apps/api/src/services/tenants.ts SCHOOL_CLOSED and apps/web/proxy.ts). School sites need a policy review (children's data, school agreements) before one goes live.
+- Meilisearch is optional and not hosted anywhere: running it in production is a cost the owner must approve. The index is rebuilt every 10 minutes, so a newly published game reaches the engine's results within 10 minutes (hidden games are filtered out at once).
+- Publishing bridge builds run practice mode only: ranked play, daily challenges, live rooms and cloud saves need Joyloop. Adapters for specific other portals are not built; using another portal's SDK means accepting its terms, which needs the owner.
+- Picture-in-picture shows the play area in a floating video window; you control the game in the page. Switching browser tabs may freeze the floating window until you come back (the run is kept). Firefox has no picture-in-picture for pages, so the button is not shown there.

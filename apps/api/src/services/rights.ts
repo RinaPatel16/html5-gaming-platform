@@ -26,3 +26,9 @@ export function rightsSql(country: string | null, alias = 'g'): string {
   const c = country && CODE.test(country) ? `'${country}'` : 'NULL';
   return `rights_ok(${alias}.licence_id, ${c})`;
 }
+
+/** Rights and tenant scope together (LIC-002, I18N-002): what this viewer may see in the catalogue. */
+export async function scopeSql(db: pg.Pool | pg.PoolClient, req: Request, alias = 'g'): Promise<string> {
+  const { requestTenant, tenantSql } = await import('./tenants');
+  return `${rightsSql(await viewerCountry(db, req), alias)} AND ${tenantSql(await requestTenant(db, req), alias)}`;
+}

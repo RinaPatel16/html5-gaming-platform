@@ -1,3 +1,4 @@
+import { configuredSearch, setSearchEngine } from './services/search';
 import { createApp } from './app';
 import { config } from './config';
 import { createPool } from './db';
@@ -15,6 +16,7 @@ import { connect, RedisRateStore, startJobs, type ScheduledJob } from './service
 import { purgeAdViews } from './routes/ads';
 import { dispatchPush } from './services/push';
 import { dispatchWebhooks } from './services/partners';
+import { tenantOrigins } from './services/tenants';
 import { expireSubscriptions, renewTestSubscriptions } from './services/payments';
 
 const pool = createPool();
@@ -41,9 +43,17 @@ async function main() {
   // OPS-010: push new notifications every 15 seconds (each notice once, never in quiet hours).
   if (process.env.PUSH_JOB !== '0') jobs.push({ name: 'web-push', everyMs: 15_000, run: () => dispatchPush(pool) });
   if (process.env.WEBHOOK_JOB !== '0') jobs.push({ name: 'partner-webhooks', everyMs: 15_000, run: () => dispatchWebhooks(pool) });
+  // SRC-013: an optional dedicated search engine, reindexed every 10 minutes (Postgres search otherwise).
+  const engine = configuredSearch();
+  setSearchEngine(engine);
+  if (engine.name !== 'postgres') engine.reindex(pool).catch((e) => captureError(e, { job: 'search-reindex' }));
+  if (engine.name !== 'postgres') jobs.push({ name: 'search-reindex', everyMs: 600_000, run: () => engine.reindex(pool) });
   const scheduler = startJobs(jobs, { onError: (e, job) => captureError(e, { job }) });
   const api = createApp(pool).listen(config.apiPort, () => console.log(`[api] http://localhost:${config.apiPort}/api/v1`));
-  const games = createGamesApp().listen(config.gamesPort, () => console.log(`[games] ${config.gamesOrigin} (isolated games origin)`));
+  let tenantAncestors: string[] = [];
+  const refreshAncestors = () => tenantOrigins(pool).then((o) => { tenantAncestors = o.filter((x) => /^https?:\/\/[a-z0-9.:-]+$/i.test(x)); }).catch(() => undefined);
+  void refreshAncestors(); setInterval(refreshAncestors, 30_000).unref();
+  const games = createGamesApp(undefined, () => tenantAncestors).listen(config.gamesPort, () => console.log(`[games] ${config.gamesOrigin} (isolated games origin)`));
   const shutdown = () => {
     console.log('Shutting down...');
     api.close();

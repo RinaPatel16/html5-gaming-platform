@@ -12,7 +12,8 @@ export const GAMES_DIST = join(dirname(fileURLToPath(import.meta.url)), '../../.
  * cookies or storage, can only be framed by the portal, and get no network access beyond their own origin.
  * Production: per-game subdomains on a dedicated registrable domain behind a CDN (see ARCHITECTURE.md).
  */
-export function createGamesApp(dist = GAMES_DIST) {
+/** `extraAncestors`: white-label sites (I18N-002) that may also frame games. */
+export function createGamesApp(dist = GAMES_DIST, extraAncestors: () => string[] = () => []) {
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -24,7 +25,7 @@ export function createGamesApp(dist = GAMES_DIST) {
       res.setHeader('Content-Security-Policy', [
         "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
         "media-src 'self' blob:", "connect-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
-        `frame-ancestors ${config.webOrigin} http://127.0.0.1:${config.certPort}`,
+        `frame-ancestors ${[config.webOrigin, `http://127.0.0.1:${config.certPort}`, ...extraAncestors()].join(' ')}`,
       ].join('; '));
       res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
     }

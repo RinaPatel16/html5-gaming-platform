@@ -29,6 +29,11 @@ function rolloutBucket(): number {
 }
 export interface BuildChoice { buildId: string | null; rollout: { buildId: string; percent: number; entryUrl: string } | null }
 
+/** A white-label site's game skin (CMP-004), set by the layout; the SDK checks it again. */
+function readSkin(): { skin?: { primary: string; accent: string; label: string } } {
+  try { const raw = document.documentElement.dataset.skin; return raw ? { skin: JSON.parse(raw) } : {}; } catch { return {}; }
+}
+
 export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orientation, capabilities, initialMode = 'ranked', challengeCode, startLevel, build, previewToken, creationId, onLoadResult }: {
   slug: string; title: string; entryUrl: string; gamesOrigin: string; orientation: string; capabilities: string[]; initialMode?: PlayMode; startLevel?: number;
   /** Developer games: the live build and any staged rollout. */
@@ -262,7 +267,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     const prefs = readPrefs();
     const reducedMotion = prefs.reducedMotion || prefs.lite || lowMemory || matchMedia('(prefers-reduced-motion: reduce)').matches;
     initSentRef.current = true;
-    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: document.documentElement.lang || 'en', reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(s.creation ? { creation: s.creation } : {}), ...(startLevel && s.mode === 'practice' && !s.creation ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
+    bridgeRef.current?.send('HOST_INIT', { sessionNonce: s.nonce, mode: s.mode, seed: s.seed, muted, reducedMotion, locale: document.documentElement.lang || 'en', ...readSkin(), reveal: !!s.reveal, controls: readControls(), ...(s.variant ? { variant: s.variant } : {}), ...(s.ghost ? { ghost: s.ghost } : {}), ...(s.creation ? { creation: s.creation } : {}), ...(startLevel && s.mode === 'practice' && !s.creation ? { startLevel } : {}), ...(usesSave ? { save: saveRef.current.data } : {}) });
   }
 
   async function play(m: PlayMode = mode) {
@@ -338,7 +343,7 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
             src={typeof window !== 'undefined' ? frameSrc() : undefined}
             onLoad={onFrameLoad}
             sandbox="allow-scripts allow-same-origin allow-pointer-lock"
-            allow="fullscreen; autoplay; gamepad"
+            allow="fullscreen; autoplay; gamepad; picture-in-picture"
             referrerPolicy="no-referrer"
             loading="eager"
           />

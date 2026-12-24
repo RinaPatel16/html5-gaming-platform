@@ -45,7 +45,8 @@ function intro() {
   }
   const start = eligibleStart();
   const note = sdk.startLevel && sdk.startLevel > 1 && start === 1 ? `<p><small>Level ${sdk.startLevel} opens in practice once you have reached it.</small></p>` : '';
-  overlay.show(`${modeTag(sdk.mode)}<h1>Prism Breaker</h1>${progress.summaryHtml()}<p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>${note}`,
+  const skinTag = sdk.skin ? `<p class="tag" data-skin>${esc(sdk.skin.label)} edition</p>` : '';
+  overlay.show(`${modeTag(sdk.mode)}${skinTag}<h1>Prism Breaker</h1>${progress.summaryHtml()}<p>Keep the light ball in play and break every brick. Prism bricks are worth 50. Darker bricks need extra hits.</p><p><small>Mouse/touch or ←/→ to move. Space or tap to launch. P pauses.</small></p>${note}`,
     start > 1 ? [{ label: `Start at level ${start}`, onClick: () => begin(start) }, { label: 'Start at level 1', onClick: () => begin(1) }] : [{ label: 'Play', onClick: () => begin(1) }]);
 }
 
@@ -131,9 +132,9 @@ function draw() {
     ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 6); ctx.fill();
     if (!b.prism && b.hp > 1) { ctx.fillStyle = '#ffffffaa'; ctx.font = '700 13px system-ui'; ctx.textAlign = 'center'; ctx.fillText(String(b.hp), b.x + b.w / 2, b.y + b.h / 2 + 5); }
   }
-  ctx.fillStyle = '#f4f1ff';
+  ctx.fillStyle = sdk.skin?.primary ?? '#f4f1ff'; // CMP-004: a partner skin recolours the paddle and ball only
   ctx.beginPath(); ctx.roundRect(s.paddleX - s.paddleW / 2, pb.PB_PADDLE_Y, s.paddleW, 12, 6); ctx.fill();
-  ctx.shadowColor = '#ffffff'; ctx.shadowBlur = reduced ? 0 : 14;
+  ctx.shadowColor = sdk.skin?.accent ?? '#ffffff'; ctx.shadowBlur = reduced ? 0 : 14;
   ctx.beginPath(); ctx.arc(s.ball.x, s.ball.y, pb.PB_BALL_R, 0, Math.PI * 2); ctx.fill();
   ctx.shadowBlur = 0;
   for (const p of sparks) { ctx.globalAlpha = Math.max(0, p.life * 2); ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 3, 3); }

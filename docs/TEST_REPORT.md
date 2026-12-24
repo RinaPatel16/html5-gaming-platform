@@ -1,23 +1,31 @@
-# Test report: 2026-12-24 (Phase 6)
+# Test report: 2026-12-24 (Phase 7)
 
 Every result below comes from a command that was actually run, locally or in GitHub Actions. No result is reported for anything that was not run.
 
 | Suite | Command | Result |
 |---|---|---|
-| games-core unit | `pnpm --filter @h5/games-core test` (CI) | 34 / 34 passed |
-| SDK protocol | `pnpm --filter @h5/sdk test` (CI) | 12 / 12 passed |
-| API integration (real Postgres 16, Redis 7 for the Redis test) | `pnpm --filter @h5/api test` | 210 / 210 passed (15 files; new in Phase 6: developers, builds, devservices, creations, marketplace, redis, telemetry and admin-site, push) |
+| games-core unit | `pnpm --filter @h5/games-core test` | 36 / 36 passed |
+| SDK protocol and publishing bridge | `pnpm --filter @h5/sdk test` | 18 / 18 passed |
+| API integration (real Postgres 16; Redis 7 and Meilisearch 1.12 for their tests) | `pnpm --filter @h5/api test` | 225 / 225 passed (21 files; new in Phase 7: i18n, publishers, tenants, phone, education, search) |
 | Type check | `pnpm -r typecheck` | passed |
-| E2E, local Chromium desktop | `npx playwright test --project=desktop-chrome` | 66 / 66 passed (6.4 min) |
+| E2E, local Chromium desktop | `npx playwright test --project=desktop-chrome` | 72 / 72 passed (8.2 min) |
 | E2E, GitHub Actions on Chromium, Firefox and WebKit | CI run 51531376738 on main (a910f6b) | unit, API (182) and E2E: 167 passed, 15 skipped by design, 0 failed |
 | Core Web Vitals budget (Chromium, production build, lab) | `tests/e2e/perf.spec.ts` | LCP ≤ 304 ms, CLS ≤ 0.007, INP ≤ 64 ms on the 6 pages measured |
 | Load test (local, 25 virtual users, 30 s) | `node scripts/load-test.mjs` | p95 130.6 ms, 672.8 req/s, 0 errors (docs/perf/LOAD_TEST.md) |
+| Search benchmark (SRC-013) | `npx tsx apps/api/scripts/search-bench.ts 5000 20000 50000` | Postgres p95 65 / 236 / 552 ms, Meilisearch p95 66 / 66 / 68 ms at 5k / 20k / 50k games (docs/perf/SEARCH_BENCHMARK.md) |
 | Backup and restore | API test "backups and restore (SEC-015)" | restored data identical; bad checksum and non-empty target refused |
 
 Skipped by design: the Web Vitals tests on Firefox and WebKit (those engines do not expose LCP/layout-shift entries), the offline test on WebKit, and mobile-only or desktop-only flows on the other project.
 
 ## Docker compose
 Run 2026-12-24: `docker build` of api.Dockerfile and web.Dockerfile (through this environment's proxy, with its CA passed as the optional `ca` build secret), then `docker compose up` with ports moved off the local dev stack. Postgres became healthy; the API applied all 31 migrations and seeded; `/health` 200, `/api/v1/games` listed the catalogue; the games origin served `prism-breaker/index.html` (200); the web container rendered `/` and `/games` with the catalogue from the API. Stack and volume removed afterwards.
+
+## Phase 7 notes
+- Phone sign-in, carrier billing and partner sign-in run against test adapters (codes read from the test SMS outbox); no real SMS or carrier was used.
+- Picture-in-picture was opened for real in headless Chromium; Firefox has no page picture-in-picture, so the test checks the button is absent there.
+- The publishing bridge E2E serves an exported build from a separate local server standing in for another portal.
+- The white-label and school-site E2Es wait 31 seconds for the API to learn new site addresses.
+- GitHub Actions results for the Phase 7 commit are recorded below once the run finishes.
 
 ## Phase 6 notes
 - Web push E2E uses a local stand-in push service because headless Chromium has no push service; the server's real encryption and delivery run against it.

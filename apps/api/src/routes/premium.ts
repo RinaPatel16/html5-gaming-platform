@@ -113,7 +113,8 @@ export function premiumRoutes(db: pg.Pool) {
     if (so) { res.json({ plan: so.title, priceMinor: so.amount_minor, currency: so.currency, period: null, status: so.status === 'paid' ? 'completed' : so.status, testMode: true, kind: 'store' }); return; }
     const s = (await db.query("SELECT s.status, p.name, p.price_minor, p.currency, p.period FROM subscriptions s JOIN plans p ON p.id=s.plan_id WHERE s.provider='test' AND s.provider_ref=$1 AND s.user_id=$2", [req.params.ref, u.id])).rows[0];
     if (!s) throw notFound('Checkout');
-    res.json({ plan: s.name, priceMinor: s.price_minor, currency: s.currency, period: s.period, status: s.status, testMode: true });
+    const carrier = !!(await db.query("SELECT enabled FROM feature_flags WHERE key='carrier-billing'")).rows[0]?.enabled;
+    res.json({ plan: s.name, priceMinor: s.price_minor, currency: s.currency, period: s.period, status: s.status, testMode: true, carrier });
   });
 
   r.post('/payments/test/checkout/:ref', rateLimit('test-checkout', 10, 60_000), async (req, res) => {

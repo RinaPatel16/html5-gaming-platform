@@ -3,12 +3,13 @@ import Link from 'next/link';
 import { ChangePasswordForm } from '@/components/PasswordForms';
 import { PersonalisationSettings } from '@/components/PersonalisationSettings';
 import { AccountSettings, AVATAR_EMOJI } from '@/components/AccountSettings';
+import { PhoneSettings } from '@/components/Phone';
 import { Cosmetics } from '@/components/Cosmetics';
 import { UncountedScores } from '@/components/UncountedScores';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { api, getMe, refreshMe } from '@/lib/client-api';
-import { API_URL } from '@/lib/config';
+import { api, getMe, refreshMe, apiBase } from '@/lib/client-api';
+
 import type { GameCard, User } from '@/lib/types';
 
 interface ProfileData {
@@ -131,12 +132,13 @@ export function Profile() {
           <PersonalisationSettings />
           <p className="small"><Link href="/privacy-choices">Cookie and privacy choices</Link></p>
           <div className="row">
-            <a className="btn secondary" href={`${API_URL}/api/v1/me/export`} download>Download my data</a>
+            <a className="btn secondary" href={`${apiBase()}/api/v1/me/export`} download>Download my data</a>
             {isGuest && <button className="btn danger" onClick={resetGuest}>Reset guest progress</button>}
             {!isGuest && <button className="btn secondary" onClick={() => logout(true)}>Sign out everywhere</button>}
             {!isGuest && <button className="btn danger" onClick={deleteAccount}>Delete account</button>}
           </div>
           {!isGuest && <ChangePasswordForm />}
+          {!isGuest && <PhoneSettings />}
         </section>
       )}
     </div>

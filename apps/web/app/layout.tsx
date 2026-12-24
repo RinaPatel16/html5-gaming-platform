@@ -12,24 +12,31 @@ import { Sidebar } from '@/components/Sidebar';
 import { LocaleProvider } from '@/components/LocaleProvider';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { getLocale, hreflangLinks } from '@/lib/locale-server';
+import { getTenant } from '@/lib/tenant';
 import { dirOf, localePath, translator, type MessageKey } from '@/lib/i18n';
 
 const FOOTER: [string, MessageKey][] = [
   ['/about', 'footer.about'], ['/help', 'footer.help'], ['/support', 'footer.support'], ['/guides', 'footer.guides'], ['/newsletter', 'footer.newsletter'],
   ['/accessibility', 'footer.accessibility'], ['/parents', 'footer.parents'], ['/guidelines', 'footer.guidelines'], ['/privacy', 'footer.privacy'], ['/terms', 'footer.terms'],
-  ['/cookies', 'footer.cookies'], ['/copyright', 'footer.copyright'], ['/privacy-choices', 'footer.privacyChoices'], ['/security', 'footer.security'], ['/developers', 'footer.developers'],
+  ['/cookies', 'footer.cookies'], ['/copyright', 'footer.copyright'], ['/privacy-choices', 'footer.privacyChoices'], ['/security', 'footer.security'], ['/developers', 'footer.developers'], ['/educators', 'footer.educators'],
   ['/jams', 'footer.jams'], ['/playtests', 'footer.playtests'], ['/create', 'footer.create'], ['/roadmap', 'footer.roadmap'], ['/performance', 'footer.performance'],
   ['/premium', 'footer.premium'], ['/shop', 'footer.shop'], ['/press', 'footer.press'], ['/status', 'footer.status'],
 ];
 
-export const metadata: Metadata = {
+export async function generateMetadata(): Promise<Metadata> {
+  const tenant = await getTenant();
+  const name = tenant?.name ?? BRAND;
+  return {
   metadataBase: new URL(SITE_URL),
-  title: { default: `${BRAND}: free browser games, instantly`, template: `%s · ${BRAND}` },
+  title: { default: tenant ? `${name}: ${tenant.theme.tagline ?? 'free browser games'}` : `${BRAND}: free browser games, instantly`, template: `%s · ${name}` },
   description: 'Play original, fair and fast-loading browser games instantly. No downloads, no sign-up required.',
   manifest: '/manifest.webmanifest',
-  openGraph: { siteName: BRAND, type: 'website' },
+  openGraph: { siteName: name, type: 'website' },
   icons: { icon: '/icon.svg' },
-};
+  // CMP-003: school sites are for the school's own network, so search engines are asked not to list them.
+  ...(tenant?.profile === 'school' ? { robots: { index: false, follow: false } } : {}),
+  };
+}
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -45,10 +52,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const locale = await getLocale();
   const t = translator(locale); const h = (p: string) => localePath(locale, p);
   const alternates = await hreflangLinks();
+  const tenant = await getTenant();
+  const brand = tenant?.name ?? BRAND;
+  // A tenant's colours (contrast-checked when staff save them) replace the main brand colours.
+  const tenantStyle = tenant ? ({ ...(tenant.theme.brand ? { '--brand': tenant.theme.brand } : {}), ...(tenant.theme.accent ? { '--accent': tenant.theme.accent, '--brand-2': tenant.theme.accent } : {}) } as React.CSSProperties) : undefined;
   // Embeds, TV and kiosk screens (MKT-007, MKT-010) show only the page, without the site header, menus and footer.
   const bare = /^\/(embed|tv|kiosk)(\/|$)/.test((await headers()).get('x-pathname') ?? '');
   return (
-    <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning>
+    <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning data-tenant={tenant?.slug} data-skin={tenant?.skin ? JSON.stringify(tenant.skin) : undefined} style={tenantStyle}>
       <head>
         <script nonce={nonce} dangerouslySetInnerHTML={{ __html: prefsScript }} />
         {alternates.map((a) => <link key={a.hrefLang} rel="alternate" hrefLang={a.hrefLang} href={a.href} />)}
@@ -60,9 +71,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ServiceWorker />
         <PageViews />
         <header className="header">
-          <Link href={h('/')} className="logo" aria-label={`${BRAND} ${t('home.aria')}`}>
+          <Link href={h('/')} className="logo" aria-label={`${brand} ${t('home.aria')}`}>
             <span className="logo-mark" aria-hidden>◎</span>
-            <span className="hide-mobile">{BRAND}</span>
+            <span className="hide-mobile">{brand}</span>
           </Link>
           <SearchBox />
           <HeaderActions />
@@ -77,7 +88,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 {FOOTER.map(([href, key]) => <Link key={href} href={h(href)}>{t(key)}</Link>)}
               </nav>
               <LanguageSelect />
-              <p>© {new Date().getUTCFullYear()} {BRAND}. {t('footer.line')}</p>{locale !== 'en' && <p className="small muted">{t('lang.draft')}</p>}
+              <p>© {new Date().getUTCFullYear()} {brand}. {t('footer.line')}{tenant && <> Games by {BRAND}.</>}</p>{locale !== 'en' && <p className="small muted">{t('lang.draft')}</p>}
             </footer>
           </div>
         </div>

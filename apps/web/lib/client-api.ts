@@ -7,11 +7,16 @@ export class ApiError extends Error {
 }
 
 /** Client fetch with cookie credentials and the CSRF header required for writes. */
+/** On a white-label site the API is reached through the site's own host (see next.config rewrites), else directly. */
+export function apiBase() {
+  return typeof document !== 'undefined' && document.documentElement.dataset.tenant ? '' : API_URL;
+}
+
 export async function api<T = unknown>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`${API_URL}/api/v1${path}`, {
+  const res = await fetch(`${apiBase()}/api/v1${path}`, {
     method: init.method ?? 'GET',
     credentials: 'include',
-    headers: { 'content-type': 'application/json', 'x-h5-client': 'web' },
+    headers: { 'content-type': 'application/json', 'x-h5-client': 'web', ...(typeof document !== 'undefined' && document.documentElement.dataset.tenant ? { 'x-h5-tenant': document.documentElement.dataset.tenant } : {}) },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
   if (res.status === 204) return undefined as T;

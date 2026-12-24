@@ -142,6 +142,13 @@ describe('level deep links (PLY-028)', () => {
     expect(validateHostMessage(init({ creation: { ...c, config: 'x'.repeat(20_000) } })).ok).toBe(false);
     expect(validateHostMessage(init({ creation: { ...c, title: '' } })).ok).toBe(false);
   });
+  it('carries a partner reskin of two colours and a short label only (CMP-004)', () => {
+    const skin = { primary: '#ff6600', accent: '#0066ff', label: 'Acme' };
+    expect(validateHostMessage(init({ skin })).ok).toBe(true);
+    expect(validateHostMessage(init({ skin: { ...skin, primary: 'red' } })).ok).toBe(false);
+    expect(validateHostMessage(init({ skin: { ...skin, accent: 'url(javascript:x)' } })).ok).toBe(false);
+    expect(validateHostMessage(init({ skin: { ...skin, label: 'x'.repeat(30) } })).ok).toBe(false);
+  });
 });
 
 describe('platform services (DEV-007, DEV-009, DEV-010)', () => {

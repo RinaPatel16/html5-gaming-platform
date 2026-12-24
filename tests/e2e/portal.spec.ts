@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/publishers', '/publishers/docs', '/tv', '/kiosk', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/publishers', '/publishers/docs', '/educators', '/class', '/tv', '/kiosk', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -897,7 +897,7 @@ test('admin users: suspend a player from the console; they see why at sign-in; l
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await page.getByRole('button', { name: `sus_${id}`.slice(0, 20) }).click();
   await page.getByLabel('Reason (audit log; shown to the player when suspending)').fill('spam in display name');
-  await page.getByRole('button', { name: 'Suspend', exact: true }).click();
+  await page.getByLabel(/^Account sus_/).getByRole('button', { name: 'Suspend', exact: true }).click();
   await expect(page.getByText('Suspended: done.')).toBeVisible();
   await expect(page.getByText(/Suspended until .*: spam in display name/)).toBeVisible();
 
@@ -1883,4 +1883,169 @@ test('publisher portal: sandbox key, allowed site, embed on that site only, veri
     partner.close();
     await api.patch('/api/v1/admin/flags/publisher-portal', { headers: auth, data: { enabled: false, reason: 'e2e done' } });
   }
+});
+
+test('white-label site: own host, name and colours, only its games, a game reskin, and a CMS page (I18N-002, CMP-004, ADM-013)', async ({ page, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const auth = { Authorization: `Bearer ${(await adminLogin(api)).token}` };
+  const tag = Date.now().toString(36);
+  const host = `t${tag}.localhost:3000`;
+  const site = { slug: `t-${tag}`, name: `Sunny ${tag}`, hosts: [host], status: 'active', theme: { brand: '#0b6e4f', accent: '#ffb000', tagline: 'Bright little games' }, skin: { primary: '#ff6a00', accent: '#00a3ff', label: 'Sunny' }, gameScope: 'list', games: ['prism-breaker', 'pair-bloom'], reason: 'e2e white label' };
+  expect((await api.post('/api/v1/admin/tenants', { headers: auth, data: site })).status()).toBe(201);
+  expect((await api.put('/api/v1/admin/pages/e2e-help-' + tag, { headers: auth, data: { title: 'Sunny help', body: '## Getting started\n\nPick a game and press Play.', status: 'published', reason: 'e2e page' } })).status()).toBe(200);
+  // The API learns new site addresses within 30 seconds.
+  await page.waitForTimeout(31_000);
+  await page.goto(`http://${host}/games`);
+  await expect(page.locator('header .logo')).toContainText(site.name);
+  await expect(page).toHaveTitle(new RegExp(site.name));
+  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--brand').trim())).toBe('#0b6e4f');
+  await expect(page.getByText(/^2 games$/)).toBeVisible();
+  const notListed = await page.goto(`http://${host}/game/glowworm`);
+  expect(notListed?.status()).toBe(404);
+  await page.goto(`http://${host}/game/prism-breaker`);
+  await page.getByRole('button', { name: /Play now/ }).click();
+  await expect(page.frameLocator('iframe[title$="game"]').locator('[data-skin]')).toHaveText('Sunny edition', { timeout: 20_000 });
+  // The main site is unchanged.
+  await page.goto('/games');
+  await expect(page.locator('header .logo')).toContainText('Joyloop');
+  await page.goto(`/info/e2e-help-${tag}`);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Sunny help');
+  await expect(page.getByRole('heading', { name: 'Getting started' })).toBeVisible();
+  await api.put(`/api/v1/admin/tenants/${site.slug}`, { headers: auth, data: { ...site, status: 'paused', reason: 'e2e done' } });
+});
+
+test('educator class and phone sign-in: apply, verified by staff, class by code, learner by nickname, report; phone code sign-in (UX-010, USR-011)', async ({ page, browser, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const auth = { Authorization: `Bearer ${(await adminLogin(api)).token}` };
+  for (const key of ['educator-programme', 'phone-login']) expect((await api.patch(`/api/v1/admin/flags/${key}`, { headers: auth, data: { enabled: true, reason: 'e2e educator check' } })).ok()).toBe(true);
+  const lastCode = async (phone: string) => {
+    const items = (await (await api.get('/api/v1/admin/sms-outbox', { headers: auth })).json()).items as { phone: string; body: string }[];
+    return /(\d{6})/.exec(items.find((x) => x.phone === phone)?.body ?? '')?.[1] ?? '';
+  };
+  try {
+    const username = await registerIn(page, 'teach', 1984);
+    await page.goto('/educators');
+    await page.getByLabel('School or organisation').fill('Hill School');
+    await page.getByLabel('Your role').fill('Teacher');
+    await page.getByLabel(/I am an adult educator/).check();
+    await page.getByRole('button', { name: 'Apply as an educator' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'We will check your details' })).toBeVisible();
+    const ed = ((await (await api.get('/api/v1/admin/educators', { headers: auth })).json()).items as { userId: string; username: string }[]).find((x) => x.username === username)!;
+    expect((await api.post(`/api/v1/admin/educators/${ed.userId}/verify`, { headers: auth, data: { reason: 'e2e checked school' } })).ok()).toBe(true);
+    await page.reload();
+    await page.getByLabel('Class name').fill('Class 5B');
+    await page.getByLabel(/^Games/).fill('sprint-sums');
+    await page.getByRole('button', { name: 'Create class' }).click();
+    const code = (await page.getByTestId('join-code').textContent())!.trim();
+    expect(code).toMatch(/^[A-Z2-9]{6}$/);
+
+    // A learner joins as a guest with a nickname.
+    const kidCtx = await browser.newContext();
+    const kid = await kidCtx.newPage();
+    await kid.goto('/class');
+    await kid.getByLabel('Class code').fill(code.toLowerCase());
+    await kid.getByLabel('Nickname').fill('Star Fox');
+    await kid.getByRole('button', { name: 'Join class' }).click();
+    await expect(kid.getByRole('heading', { name: 'Class 5B' })).toBeVisible();
+    await expect(kid.getByRole('link', { name: 'Sprint Sums' })).toBeVisible();
+    await kidCtx.close();
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('class-report').getByRole('cell', { name: 'Star Fox', exact: true })).toBeVisible();
+
+    // Phone: verify on the profile, then sign in with a code from a fresh browser.
+    const phone = `+9198${String(Date.now()).slice(-8)}`;
+    await page.goto('/profile?tab=privacy');
+    await page.getByLabel('Phone number, with country code').fill(phone);
+    await page.getByRole('button', { name: 'Send code' }).click();
+    await page.getByLabel(/Code sent to/).fill(await lastCode(phone));
+    await page.getByRole('button', { name: 'Verify phone' }).click();
+    await expect(page.getByText(/Phone verified/)).toBeVisible();
+    const fresh = await browser.newContext();
+    const p2 = await fresh.newPage();
+    await p2.goto('/login');
+    await p2.getByRole('button', { name: 'Sign in with a phone code instead' }).click();
+    await p2.getByLabel('Phone number, with country code').fill(phone);
+    await p2.getByRole('button', { name: 'Send code' }).click();
+    await expect(p2.getByText('If this number is on an account, we sent it a code.')).toBeVisible();
+    await p2.getByLabel('Code', { exact: true }).fill(await lastCode(phone));
+    await p2.getByTestId('phone-login').getByRole('button', { name: 'Sign in' }).click();
+    await expect(p2).toHaveURL(/\/profile/);
+    await expect(p2.getByText(username).first()).toBeVisible();
+    await fresh.close();
+  } finally {
+    for (const key of ['educator-programme', 'phone-login']) await api.patch(`/api/v1/admin/flags/${key}`, { headers: auth, data: { enabled: false, reason: 'e2e educator check done' } });
+  }
+});
+
+test('publishing bridge: an exported game runs on another site and talks the bridge protocol; picture-in-picture keeps the run (CMP-002, PLY-032)', async ({ page, browserName }) => {
+  const { spawnSync } = await import('node:child_process');
+  const { createServer } = await import('node:http');
+  const { readFileSync, existsSync } = await import('node:fs');
+  const { join, normalize } = await import('node:path');
+  const games = join(process.cwd(), 'games');
+  expect(spawnSync('node', ['scripts/export.mjs', 'prism-breaker', '--out=export-e2e'], { cwd: games }).status).toBe(0);
+  const dir = join(games, 'export-e2e', 'prism-breaker-postmessage');
+  // A stand-in for another portal: its own origin, framing the exported build.
+  const parent = `<!doctype html><title>Other portal</title><iframe id="g" title="bridged game" src="/game/index.html" width="640" height="480" allow="picture-in-picture"></iframe>
+    <script>window.events=[];addEventListener('message',e=>{if(e.data&&e.data.protocol==='joyloop-bridge/1')events.push(e.data.event)});</script>`;
+  const server = createServer((req, res) => {
+    const url = (req.url ?? '/').split('?')[0]!;
+    if (url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); res.end(parent); return; }
+    const file = normalize(join(dir, url.replace(/^\/game\//, '')));
+    if (!file.startsWith(dir) || !existsSync(file)) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'content-type': file.endsWith('.html') ? 'text/html' : file.endsWith('.js') ? 'text/javascript' : file.endsWith('.svg') ? 'image/svg+xml' : 'application/octet-stream' });
+    res.end(readFileSync(file));
+  });
+  await new Promise<void>((r) => server.listen(4799, '127.0.0.1', () => r()));
+  try {
+    await page.goto('http://127.0.0.1:4799/');
+    const frame = page.frameLocator('#g');
+    await expect.poll(() => page.evaluate(() => (window as unknown as { events: string[] }).events)).toContain('ready');
+    await frame.getByRole('button', { name: 'Play', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { events: string[] }).events)).toContain('gameplayStart');
+    // The portal pauses the game through the bridge.
+    await page.evaluate(() => (document.getElementById('g') as HTMLIFrameElement).contentWindow!.postMessage({ protocol: 'joyloop-bridge/1', command: 'pause' }, '*'));
+    await expect(frame.getByRole('heading', { name: 'Paused' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { events: string[] }).events)).toContain('gameplayStop');
+    await frame.getByRole('button', { name: 'Resume' }).click();
+
+    // PLY-032: the floating window shows the same running canvas; the run is not restarted. Browsers without the
+    // picture-in-picture API for pages (Firefox) are not offered the button.
+    const supported = await page.frame({ url: /\/game\/index\.html/ })!.evaluate(() => !!document.pictureInPictureEnabled);
+    if (!supported) { expect(browserName).not.toBe('chromium'); await expect(frame.getByRole('button', { name: 'Pop out into a floating window' })).toHaveCount(0); return; }
+    const pip = frame.getByRole('button', { name: 'Pop out into a floating window' });
+    await expect(pip).toBeVisible();
+    await pip.click();
+    await expect(pip).toHaveAttribute('aria-pressed', 'true');
+    const g = page.frame({ url: /\/game\/index\.html/ })!;
+    expect(await g.evaluate(() => !!document.pictureInPictureElement)).toBe(true);
+    await expect(frame.getByRole('heading', { name: 'Paused' })).toBeHidden();
+    await pip.click();
+    await expect(pip).toHaveAttribute('aria-pressed', 'false');
+    expect((await page.evaluate(() => (window as unknown as { events: string[] }).events)).filter((e) => e === 'ready')).toHaveLength(1);
+  } finally { server.close(); }
+});
+
+test('school site: all-ages games only, social and shopping pages closed, not indexed (CMP-003)', async ({ page, playwright }) => {
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const auth = { Authorization: `Bearer ${(await adminLogin(api)).token}` };
+  const tag = Date.now().toString(36);
+  const host = `s${tag}.localhost:3000`;
+  const site = { slug: `s-${tag}`, name: `Hill School ${tag}`, hosts: [host], status: 'active', profile: 'school', agreementRef: 'E2E-AGREEMENT-1', gameScope: 'all', reason: 'e2e school site' };
+  expect((await api.post('/api/v1/admin/tenants', { headers: auth, data: { ...site, agreementRef: null } })).status()).toBe(400);
+  expect((await api.post('/api/v1/admin/tenants', { headers: auth, data: site })).status()).toBe(201);
+  try {
+    await page.waitForTimeout(31_000); // site addresses refresh every 30 seconds
+    await page.goto(`http://${host}/games`);
+    await expect(page.locator('header .logo')).toContainText(site.name);
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    const nav = page.getByRole('navigation', { name: /main/i });
+    await expect(nav.getByRole('link', { name: 'All games' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: /Forums/ })).toHaveCount(0);
+    for (const path of ['/forums', '/friends', '/store', '/premium']) expect((await page.goto(`http://${host}${path}`))?.status(), path).toBe(404);
+    expect((await page.goto(`http://${host}/daily`))?.status()).toBe(200);
+  } finally { await api.put(`/api/v1/admin/tenants/${site.slug}`, { headers: auth, data: { ...site, status: 'paused', reason: 'e2e done' } }); }
 });

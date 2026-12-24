@@ -3,8 +3,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HostBridge } from '@h5/sdk/host';
 import type { GameMessage, RoomState } from '@h5/sdk/protocol';
-import { API_URL, SITE_URL } from '@/lib/config';
-import { api, ensureUser } from '@/lib/client-api';
+import { SITE_URL } from '@/lib/config';
+import { api, ensureUser, apiBase } from '@/lib/client-api';
 import { readPrefs } from '@/components/PrefsMenu';
 
 interface Room extends RoomState { code: string; game: string; kind: string; rematch: number[]; gamesPlayed: number }
@@ -51,7 +51,7 @@ export function RoomPlayer({ code, games: preloaded }: { code: string; games: Re
         await ensureUser();
         await api(`/rooms/${code}/join`, { method: 'POST' });
         if (cancelled) return;
-        es = new EventSource(`${API_URL}/api/v1/rooms/${code}/events`, { withCredentials: true });
+        es = new EventSource(`${apiBase()}/api/v1/rooms/${code}/events`, { withCredentials: true });
         es.addEventListener('room', (e) => { const r = JSON.parse((e as MessageEvent).data) as Room; roomRef.current = r; setRoom(r); setOnline(true); push(r); });
         es.onerror = () => setOnline(false); // the browser retries on its own
       } catch (e) { setErr((e as Error).message); }
@@ -121,7 +121,7 @@ export function RoomPlayer({ code, games: preloaded }: { code: string; games: Re
         <p role="status" aria-live="polite" style={{ margin: 0 }}><b>{status}</b></p>
         <div className="player">
           <iframe ref={frameRef} title={`${game.title} game`} src={`${game.entryUrl}?host=${encodeURIComponent(typeof window !== 'undefined' ? location.origin : '')}`} onLoad={onLoad}
-            sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; autoplay; gamepad" referrerPolicy="no-referrer" />
+            sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen; autoplay; gamepad; picture-in-picture" referrerPolicy="no-referrer" />
         </div>
         {err && <p className="error-text" role="alert">{err}</p>}
       </div>

@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { API_URL } from '@/lib/config';
-import { api } from '@/lib/client-api';
+
+import { api, apiBase } from '@/lib/client-api';
 
 interface Game { slug: string; title: string; status: string; featured: boolean }
 interface Report { id: string; slug: string; kind: string; message: string }
@@ -34,7 +34,7 @@ export function AdminTools({ isAdmin, games, reports, onChange }: { isAdmin: boo
   }
   async function download(name: string) {
     try {
-      const res = await fetch(`${API_URL}/api/v1/admin/export/${name}.csv`, { credentials: 'include', headers: { 'x-h5-client': 'web' } });
+      const res = await fetch(`${apiBase()}/api/v1/admin/export/${name}.csv`, { credentials: 'include', headers: { 'x-h5-client': 'web' } });
       if (!res.ok) throw new Error(`Export failed (${res.status})`);
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
