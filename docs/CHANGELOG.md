@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 (2026-12-24): Phase 5 (monetization framework, all off by default)
+- Provider operations: sync history and versions with restore, link health checks with automatic quarantine, licence records with territories and dates enforced on every listing and game start, quality reports, publisher-ads badge.
+- Ads (flag 'ads'): our own house ads only, labelled; banner, native, between-run interstitial and opt-in rewarded ads (+20 XP after watching, at most 3 a day, never for clicks). No ads for under-16s, child profiles, ad-free players, games with publisher ads, or where the licence forbids them. Separate ad-consent choice; caps; invalid-traffic flags; reconciliation against network numbers.
+- Premium (flag 'subscriptions'): plans seeded without a price; test payment provider with signed webhooks; renewals, 3-day grace on failed payment, cancel and resume, receipts by email and on the page, refunds. Benefits enforced: ad-free, 6 save slots, premium cosmetics, detailed stats, Premium games. Contracts register and revenue reconciliation for admins.
+- Coins and shop (flags 'coins', 'item-shop', 'gifting'): coins earned from quests only (never bought, sold or cashed out), shop with fixed contents, streak shields, gifts between friends, money purchases through the test provider with refund take-back.
+- Sponsored events need a signed sponsor contract and a second admin's approval.
+- Sweepstakes (CMP-006) not built: deferred for a legal review.
+- Fix: a family profile's bedtime could not be cleared.
+
 ## 0.6.0 (2026-12-17): Phase 4
 - Seven new originals: Number Garden, Word Weave (project-owned word list), Pop Drift, Trail Runner, Lane Dodge, Cross and Ring, Tower Tactics. Every one is verified by server replay; design docs added.
 - Multiplayer and community: friends and presence, rooms and quick match, live room updates, events, seasons, tournaments, rankings, forums, reviews, polls, feature ideas, moderation queue, teams and clubs, follows, upcoming games and wishlists, screenshot and clip sharing (moderated, metadata stripped from pictures).

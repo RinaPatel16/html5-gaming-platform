@@ -9,7 +9,12 @@
 6. CMP-007 (official community space such as Discord): needs the owner to create the server and accounts and name moderators. Nothing is built until then.
 7. Phase 0 sign-off: RISK_REGISTER reviewed by owner 2026-12-12 (risks to be worked after product completion); BUSINESS_MODEL, research/COMPETITOR_ANALYSIS and PRD still with owner.
 
+8. Monetization (Phase 5) is built but every part is off. Switching any of it on needs the owner: Premium prices, the payment provider and its agreement (only a test provider exists, refused in production), any ad network (only house ads exist), and whether coins, the shop and gifting go live. BUSINESS_MODEL.md is not yet confirmed by the owner, so its choices are treated as unconfirmed.
+9. CMP-006 sweepstakes and prize promotions: deferred until a legal review.
+
 ## Technical
+- Buying coins is deliberately refused; the data model keeps earned and purchased coins apart in case a legal review ever allows it.
+- Ad frequency caps are enforced on the server only for players who opt in to ad linking; for others the browser keeps a gap between interstitials.
 - Dockerfiles and compose untested (images unavailable in build environment).
 - Locally, E2E runs only on Chromium (desktop + mobile emulation); Firefox and WebKit run in CI.
 - Offline vault E2E: full offline visit tested on Chromium; on Firefox the test checks the caches instead (Playwright's offline mode also blocks service-worker responses there); skipped on WebKit (service workers on http://localhost); Web Vitals budget test is Chromium-only (LCP/CLS entries).

@@ -618,7 +618,7 @@ test('privacy choices, security reports and a nonce-based CSP', async ({ page, r
   await expect(page.getByLabel(/Help us improve/)).not.toBeChecked();
   await page.getByLabel(/Help us improve/).check();
   await expect(page.getByRole('status')).toHaveText('Your choices are saved.');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('h5consent')!))).toEqual({ analytics: true, marketing: false });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('h5consent')!))).toEqual({ analytics: true, marketing: false, ads: false });
   await page.goto('/security');
   await page.getByLabel('Summary').fill('Test report from E2E');
   await page.getByLabel('Steps to reproduce and impact').fill('This is an automated test report with enough detail to pass validation.');
