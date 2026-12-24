@@ -1,3 +1,4 @@
+import { scopeSql } from '../services/rights';
 import { Router, type Request } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -13,13 +14,18 @@ const device = z.enum(['desktop', 'mobile', 'tablet']).optional();
 const reason = z.string().trim().min(3).max(300);
 const localLink = z.string().regex(/^\/(?!\/)[A-Za-z0-9/_?=&.-]*$/, 'Links must be site paths like /games/puzzle').max(200); // no protocol-relative //host
 
-async function collectionView(db: pg.Pool, s: string, includeHidden = false) {
-  const c = await db.query('SELECT id, slug, title, description, kind, visible, sort FROM collections WHERE slug=$1 AND deleted_at IS NULL', [s]);
+/** DIS-027: a game may sit in a licensed collection only under a current third-party licence that allows commercial use. */
+const LICENSED = `EXISTS (SELECT 1 FROM licences l WHERE l.id=g.licence_id AND l.source <> 'original' AND l.commercial_use AND (l.expires_at IS NULL OR l.expires_at >= CURRENT_DATE))`;
+
+async function collectionView(db: pg.Pool, s: string, includeHidden = false, scope = 'TRUE') {
+  const c = await db.query('SELECT id, slug, title, description, kind, visible, sort, licensed_only FROM collections WHERE slug=$1 AND deleted_at IS NULL', [s]);
   const row = c.rows[0];
   if (!row || (!row.visible && !includeHidden)) throw notFound('Collection');
-  const games = await db.query(`SELECT ${GAME_COLUMNS}, cg.note FROM collection_games cg JOIN games g ON g.id=cg.game_id
-    WHERE cg.collection_id=$1 AND g.status='published' ORDER BY cg.sort, g.title`, [row.id]);
-  return { slug: row.slug, title: row.title, description: row.description, kind: row.kind, visible: row.visible, sort: row.sort, games: games.rows.map((g) => ({ ...toCard(g), note: g.note })) };
+  const games = await db.query(`SELECT ${GAME_COLUMNS}, cg.note, (SELECT json_build_object('owner', l.owner, 'provenance', l.provenance) FROM licences l WHERE l.id=g.licence_id) AS licence
+    FROM collection_games cg JOIN games g ON g.id=cg.game_id
+    WHERE cg.collection_id=$1 AND g.status='published' AND ${scope} ${row.licensed_only ? `AND ${LICENSED}` : ''} ORDER BY cg.sort, g.title`, [row.id]);
+  return { slug: row.slug, title: row.title, description: row.description, kind: row.kind, visible: row.visible, sort: row.sort, licensedOnly: row.licensed_only,
+    games: games.rows.map((g) => ({ ...toCard(g), note: g.note, ...(row.licensed_only ? { licensedFrom: g.licence?.owner ?? null } : {}) })) };
 }
 
 /** Discovery (Phase 3 batch B): collections, series, banners, ratings, recommendations and their admin. */
@@ -29,16 +35,17 @@ export function discoveryRoutes(db: pg.Pool) {
   const audit = (tx: pg.PoolClient, actor: string, action: string, target: string, details: object) =>
     tx.query('INSERT INTO audit_logs(actor_id,action,target,details) VALUES ($1,$2,$3,$4)', [actor, action, target, details]);
 
-  r.get('/collections', async (_req, res) => {
-    const out = await db.query(`SELECT c.slug, c.title, c.description, c.kind, count(g.id)::int AS games FROM collections c
-      LEFT JOIN collection_games cg ON cg.collection_id=c.id LEFT JOIN games g ON g.id=cg.game_id AND g.status='published'
-      WHERE c.visible AND c.deleted_at IS NULL GROUP BY c.id ORDER BY c.sort, c.title`);
+  r.get('/collections', async (req, res) => {
+    const { licensed } = parse(z.object({ licensed: z.enum(['0', '1']).optional() }), req.query);
+    const out = await db.query(`SELECT c.slug, c.title, c.description, c.kind, c.licensed_only AS "licensedOnly", count(g.id)::int AS games FROM collections c
+      LEFT JOIN collection_games cg ON cg.collection_id=c.id LEFT JOIN games g ON g.id=cg.game_id AND g.status='published' AND ${await scopeSql(db, req)} AND (NOT c.licensed_only OR ${LICENSED})
+      WHERE c.visible AND c.deleted_at IS NULL ${licensed === '1' ? 'AND c.licensed_only' : licensed === '0' ? 'AND NOT c.licensed_only' : ''} GROUP BY c.id ORDER BY c.sort, c.title`);
     res.setHeader('Cache-Control', 'public, max-age=60');
     res.json({ items: out.rows });
   });
 
   r.get('/collections/:slug', async (req, res) => {
-    res.json(await collectionView(db, parse(slug, req.params.slug)));
+    res.json(await collectionView(db, parse(slug, req.params.slug), false, await scopeSql(db, req)));
   });
 
   /** Series pages (DIS-038). */
@@ -74,7 +81,7 @@ export function discoveryRoutes(db: pg.Pool) {
   r.get('/recommendations', rateLimit('recs', 120, 60_000), async (req, res) => {
     const q = parse(z.object({ device, limit: z.coerce.number().int().min(1).max(24).default(12) }), req.query);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json(await recommendationsFor(db, req.user?.id, q.device, q.limit));
+    res.json(await recommendationsFor(db, req.user?.id, q.device, q.limit, await scopeSql(db, req)));
   });
 
   /** Personalisation controls (REC-002): turn off, or reset so earlier play is ignored. */
@@ -113,12 +120,15 @@ export function discoveryRoutes(db: pg.Pool) {
     res.json({ items: await Promise.all(out.rows.map((c) => collectionView(db, c.slug, true))) });
   });
 
-  const collectionBody = z.object({ title: z.string().trim().min(2).max(80), description: z.string().trim().max(300).default(''), kind: z.enum(['editor-picks', 'playlist']).default('playlist'), visible: z.boolean().default(true), sort: z.number().int().min(0).max(10000).default(100) });
+  const collectionFields = { title: z.string().trim().min(2).max(80), description: z.string().trim().max(300), kind: z.enum(['editor-picks', 'playlist']), visible: z.boolean(), sort: z.number().int().min(0).max(10000), licensedOnly: z.boolean() };
+  const collectionBody = z.object({ ...collectionFields, description: collectionFields.description.default(''), kind: collectionFields.kind.default('playlist'), visible: collectionFields.visible.default(true), sort: collectionFields.sort.default(100), licensedOnly: collectionFields.licensedOnly.default(false) });
+  // PATCH changes only the fields sent (no defaults, so an edit never resets visibility or order).
+  const collectionPatch = z.object(collectionFields).partial();
   r.post('/admin/collections', async (req, res) => {
     const actor = staff(req);
     const body = parse(collectionBody.extend({ slug, reason }), req.body);
     await withTx(db, async (tx) => {
-      const ins = await tx.query('INSERT INTO collections(slug,title,description,kind,visible,sort) VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT (slug) DO NOTHING', [body.slug, body.title, body.description, body.kind, body.visible, body.sort]);
+      const ins = await tx.query('INSERT INTO collections(slug,title,description,kind,visible,sort,licensed_only) VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (slug) DO NOTHING', [body.slug, body.title, body.description, body.kind, body.visible, body.sort, body.licensedOnly]);
       if (!ins.rowCount) throw new ApiError(409, 'exists', 'A collection with that address already exists (check the trash if it was deleted)');
       await audit(tx, actor.id, 'collection.create', `collection:${body.slug}`, { reason: body.reason, title: body.title });
     });
@@ -128,13 +138,20 @@ export function discoveryRoutes(db: pg.Pool) {
   r.patch('/admin/collections/:slug', async (req, res) => {
     const actor = staff(req);
     const s = parse(slug, req.params.slug);
-    const body = parse(collectionBody.partial().extend({ reason, games: z.array(z.object({ slug, note: z.string().trim().max(200).default('') })).max(48).optional() }), req.body);
+    const body = parse(collectionPatch.extend({ reason, games: z.array(z.object({ slug, note: z.string().trim().max(200).default('') })).max(48).optional() }), req.body);
     await withTx(db, async (tx) => {
       const c = await tx.query<{ id: string }>('SELECT id FROM collections WHERE slug=$1 AND deleted_at IS NULL FOR UPDATE', [s]);
       const id = c.rows[0]?.id;
       if (!id) throw notFound('Collection');
       const { reason: why, games, ...fields } = body;
-      for (const [k, v] of Object.entries(fields)) if (v !== undefined) await tx.query(`UPDATE collections SET ${k}=$2, updated_at=now() WHERE id=$1`, [id, v]);
+      const COLS: Record<string, string> = { title: 'title', description: 'description', kind: 'kind', visible: 'visible', sort: 'sort', licensedOnly: 'licensed_only' };
+      for (const [k, v] of Object.entries(fields)) if (v !== undefined && COLS[k]) await tx.query(`UPDATE collections SET ${COLS[k]}=$2, updated_at=now() WHERE id=$1`, [id, v]);
+      const licensedOnly = (await tx.query<{ l: boolean }>('SELECT licensed_only AS l FROM collections WHERE id=$1', [id])).rows[0]!.l;
+      if (licensedOnly) {
+        const slugs = games ? games.map((g) => g.slug) : (await tx.query<{ slug: string }>('SELECT g.slug FROM collection_games cg JOIN games g ON g.id=cg.game_id WHERE cg.collection_id=$1', [id])).rows.map((x) => x.slug);
+        const bad = (await tx.query<{ slug: string }>(`SELECT g.slug FROM games g WHERE g.slug = ANY($1) AND NOT ${LICENSED}`, [slugs])).rows.map((x) => x.slug);
+        if (bad.length) throw new ApiError(400, 'not_licensed', `These games have no current third-party licence for commercial use: ${bad.join(', ')}`);
+      }
       if (games) {
         const found = await tx.query<{ id: string; slug: string }>("SELECT id, slug FROM games WHERE slug = ANY($1) AND status='published'", [games.map((g) => g.slug)]);
         const ids = new Map(found.rows.map((g) => [g.slug, g.id]));

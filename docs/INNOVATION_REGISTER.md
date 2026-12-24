@@ -114,3 +114,43 @@ Each entry states a hypothesis, what is built, the measure, and how the experime
 - **Measure:** visits to the collection and crossover into originals.
 - **Experiment:** only after licences are signed (owner approval for agreements).
 - **Status:** hypothesis only; blocked on licensing and owner approval. No code.
+
+## Phase 8 entries
+
+No results are recorded; each experiment needs real players (localhost only, ADR-011).
+
+### INN-001 AI Play Concierge
+- **Hypothesis:** players who can't decide start a game sooner when they can describe a mood in their own words and get two or three real games with a reason each.
+- **Built:** `POST /concierge` reads the message with the same parser as plain-language search, returns only published games with "why", drops the weakest condition out loud when nothing fits, and abstains when unsure. Rule-based; no AI service. `apps/api/src/routes/innovation.ts`, `apps/web/app/concierge`.
+- **Measure:** share of concierge sessions that start a game within 2 minutes; abstain rate; games started from search for comparison.
+- **Experiment:** flag A/B of the sidebar link (shown vs hidden), 2 weeks, 500 visitors per arm. Guardrail: search starts must not fall.
+
+### INN-002 Yearbook
+- **Hypothesis:** an opt-in year summary brings lapsed players back in December and January.
+- **Built:** `GET/PUT /me/yearbook`, `/yearbook`; nothing is shown until the player opts in.
+- **Measure:** opt-in rate; 28-day return rate of opted-in players against similar players who did not open it.
+- **Experiment:** home prompt shown vs not shown, December–January.
+
+### INN-003 Skill Journey
+- **Hypothesis:** showing the next stage and its target score lifts repeat runs of the same game.
+- **Built:** `GET /me/skill-journey`, stages from percentiles of verified scores (3 own runs, 5 players minimum), `/journey`.
+- **Measure:** runs per player per game in the week after first seeing a stage.
+- **Experiment:** journey link on the result screen shown vs hidden, 2 weeks.
+
+### INN-008 Universal Game Profile
+- **Hypothesis:** partners will show Joyloop profiles if players can share them safely.
+- **Built:** revocable profile codes (max 5, stored hashed), `GET /partner/v1/profiles/:code`.
+- **Measure:** codes made, partner reads per code, revocations.
+- **Experiment:** pilot with one publisher once the portal is live.
+
+### INN-009 AI Game Coach
+- **Hypothesis:** a short tip after a practice run lifts the next practice score and the move to ranked play.
+- **Built:** `GET /game-sessions/:id/coach`, practice only (ranked returns 403), shown on the result screen.
+- **Measure:** score change on the next practice run; share of players who go on to ranked within a day.
+- **Experiment:** tip shown vs hidden on practice results, 2 weeks, 500 players per arm.
+
+### INN-010 Replay Studio
+- **Hypothesis:** sharing a verified run brings new visitors who trust the score.
+- **Built:** `/me/replays` (private until shared), `/replay/<id>` public view with the verification note.
+- **Measure:** shares per active player; visits and first plays from shared links.
+- **Experiment:** share button on the result screen shown vs only in /replays.

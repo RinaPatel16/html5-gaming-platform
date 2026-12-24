@@ -1,3 +1,4 @@
+import { trainCoPlay } from './services/recommendations';
 import { configuredSearch, setSearchEngine } from './services/search';
 import { createApp } from './app';
 import { config } from './config';
@@ -43,6 +44,8 @@ async function main() {
   // OPS-010: push new notifications every 15 seconds (each notice once, never in quiet hours).
   if (process.env.PUSH_JOB !== '0') jobs.push({ name: 'web-push', everyMs: 15_000, run: () => dispatchPush(pool) });
   if (process.env.WEBHOOK_JOB !== '0') jobs.push({ name: 'partner-webhooks', everyMs: 15_000, run: () => dispatchWebhooks(pool) });
+  // REC-003: retrain the co-play model daily; it only switches on when the data is enough and it beats "most played".
+  if (process.env.REC_JOB !== '0') jobs.push({ name: 'rec-coplay', everyMs: 24 * 3600_000, run: () => trainCoPlay(pool) });
   // SRC-013: an optional dedicated search engine, reindexed every 10 minutes (Postgres search otherwise).
   const engine = configuredSearch();
   setSearchEngine(engine);

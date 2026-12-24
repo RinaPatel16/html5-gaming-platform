@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HostBridge, type InspectorEntry } from '@h5/sdk/host';
-import type { GameMessage, PayloadMap, PlayMode } from '@h5/sdk/protocol';
+import type { GameMessage, HostPayloadMap, PayloadMap, PlayMode } from '@h5/sdk/protocol';
 import { api, ensureUser, refreshMe } from '@/lib/client-api';
 import { SITE_URL } from '@/lib/config';
 import { readPrefs, readControls, ControlsPanel } from './PrefsMenu';
@@ -227,6 +227,24 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     }
   }, [slug]); // eslint-disable-line react-hooks/exhaustive-deps -- save handling goes through refs so the bridge is not rebuilt mid-game
 
+  // INN-009 and PLY-031: after a practice run, a coach tip; with the player's consent, help after a rough patch.
+  const [coach, setCoach] = useState<{ tip: string; note: string } | null>(null);
+  const [adaptive, setAdaptive] = useState<{ reason: string; suggestVariant: string | null } | null>(null);
+  useEffect(() => {
+    setCoach(null); setAdaptive(null);
+    const s = sessionRef.current;
+    if (phase !== 'result' || !s || s.mode !== 'practice' || verdict?.status !== 'finished') return;
+    api<{ tip: string; note: string }>(`/game-sessions/${s.sessionId}/coach`).then(setCoach).catch(() => undefined);
+    api<{ enabled: boolean; struggling?: boolean; reason?: string; suggestVariant?: string | null }>(`/games/${slug}/adaptive`)
+      .then((a) => { if (a.enabled && a.struggling) setAdaptive({ reason: a.reason ?? '', suggestVariant: a.suggestVariant ?? null }); }).catch(() => undefined);
+  }, [phase, verdict, slug]);
+  // SOC-010: buttons from a paired phone controller arrive as h5:pad events and go to the game as key presses.
+  useEffect(() => {
+    const onPad = (e: Event) => { const d = (e as CustomEvent<{ button: string; pressed: boolean }>).detail; bridgeRef.current?.send('HOST_INPUT', d as HostPayloadMap['HOST_INPUT']); };
+    window.addEventListener('h5:pad', onPad);
+    return () => window.removeEventListener('h5:pad', onPad);
+  }, []);
+
   // Create the bridge once the iframe exists.
   useEffect(() => {
     if (phase === 'idle') return;
@@ -391,6 +409,8 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
                   <p style={{ maxWidth: 360 }}>{verdict.message ?? 'This score could not be confirmed, so it was not added to leaderboards.'} If you think this is wrong, you can <a href="/profile#scores" style={{ color: '#fff' }}>ask for a review</a> from your profile.</p>
                 </>
               )}
+              {coach && <p className="small" data-testid="coach-tip" style={{ margin: 0, maxWidth: 380 }}>🧭 <b>Coach:</b> {coach.note} {coach.tip}</p>}
+              {adaptive && <p className="small" data-testid="adaptive-help" style={{ margin: 0, maxWidth: 380 }}>🤝 {adaptive.reason} <a href="#how-to-play" style={{ color: '#fff' }}>How to play</a>{adaptive.suggestVariant && <> · Try the <b>{adaptive.suggestVariant}</b> board from the mode menu.</>}</p>}
               <div className="row" style={{ justifyContent: 'center' }}>
                 <button className="btn" style={{ background: 'var(--accent)', color: '#1a1330' }} onClick={() => play(session?.mode === 'daily' ? 'practice' : mode)}>Play again</button>
                 {canChallenge && session && <ChallengeButton sessionId={session.sessionId} text={`I scored ${verdict.score} in ${title}. Can you beat it?`} />}

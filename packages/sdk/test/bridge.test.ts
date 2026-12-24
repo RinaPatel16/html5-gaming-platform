@@ -49,3 +49,31 @@ describe('CMP-002: publishing bridge', () => {
     expect(await sdk.data.list()).toEqual(['level']);
   });
 });
+
+describe('SOC-010: phone controller input', () => {
+  it('HOST_INPUT is validated and becomes a key press inside the game', async () => {
+    const { validateHostMessage, PROTOCOL, PROTOCOL_VERSION } = await import('../src/protocol');
+    const m = (payload: unknown) => ({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_INPUT', payload });
+    expect(validateHostMessage(m({ button: 'left', pressed: true })).ok).toBe(true);
+    expect(validateHostMessage(m({ button: 'jump', pressed: true })).ok).toBe(false);
+    expect(validateHostMessage(m({ button: 'a', pressed: 'yes' })).ok).toBe(false);
+  });
+});
+
+describe('PRF-006: React Native WebView bridge', () => {
+  it('an exported game inside a React Native WebView reports to the app and takes its commands', () => {
+    const sent: string[] = [];
+    const listeners: ((e: MessageEvent) => void)[] = [];
+    const win = { location: { search: '', pathname: '/g/index.html' }, addEventListener: (_: string, fn: (e: MessageEvent) => void) => listeners.push(fn), matchMedia: () => ({ matches: false }),
+      ReactNativeWebView: { postMessage: (s: string) => sent.push(s) }, __JOYLOOP_BRIDGE__: 'local' } as unknown as Window;
+    (win as unknown as { parent: Window }).parent = win; // top level in the WebView
+    const sdk = new H5Game({ win });
+    expect(sdk.bridge?.name).toBe('react-native');
+    const seen: string[] = [];
+    sdk.on('pause', () => seen.push('pause'));
+    sdk.start();
+    expect(JSON.parse(sent[0]!)).toEqual({ protocol: BRIDGE_PROTOCOL, event: 'gameplayStart', data: {} });
+    listeners.forEach((fn) => fn({ data: JSON.stringify({ protocol: BRIDGE_PROTOCOL, command: 'pause' }) } as MessageEvent));
+    expect(seen).toEqual(['pause']);
+  });
+});

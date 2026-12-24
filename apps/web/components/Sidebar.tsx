@@ -24,6 +24,8 @@ const MAIN = [
   ['/playlists', '🎶', 'nav.playlists'],
   ['/family', '👪', 'nav.family'],
   ['/a-z', '🔤', 'nav.az'],
+  ['/concierge', '🧭', 'nav.concierge'],
+  ['/swipe', '📱', 'nav.swipe'],
   ['/profile', '⭐', 'nav.profile'],
 ] as const satisfies readonly (readonly [string, string, MessageKey])[];
 

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import type { GameCard } from '@/lib/types';
 import { Player } from './Player';
+import { PadPairing } from './PadPairing';
 
 /**
  * Big-screen grid for TV and kiosk modes (MKT-010): large tiles, arrow keys (and TV remotes, which send arrow keys)
@@ -59,6 +60,7 @@ export function BigPlay({ game, back, idleSeconds }: { game: G; back: string; id
         <a className="btn" href={back}>← All games</a>
         {idleSeconds ? <span className="small muted">Returns to all games after {Math.round(idleSeconds / 60)} minutes without play.</span> : <span className="small muted">Press Back or Escape for all games</span>}
       </div>
+      {!idleSeconds && <PadPairing />}
       <Player slug={game.slug} title={game.title} entryUrl={game.entryUrl} gamesOrigin={game.gamesOrigin} orientation={game.orientation} capabilities={game.capabilities} initialMode="practice" />
     </div>
   );

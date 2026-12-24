@@ -241,7 +241,7 @@ export function gameRoutes(db: pg.Pool) {
           break;
         case 'for-you':
           if (userId) {
-            const recs = await recommendationsFor(db, userId, device, 12);
+            const recs = await recommendationsFor(db, userId, device, 12, R);
             if (recs.personal) { out.push({ key: s.key, title: s.title, kind: s.kind, games: recs.items }); continue; }
           }
           break;

@@ -1,3 +1,4 @@
+import { sharedProfile } from './innovation';
 import { randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type pg from 'pg';
@@ -245,6 +246,13 @@ export function publisherRoutes(db: pg.Pool) {
       WHERE pg.publisher_id=$1 AND ${DISTRIBUTABLE} AND ($2::text IS NULL OR $2 = ANY(g.languages)) AND ($3::timestamptz IS NULL OR g.updated_at >= $3)
       ORDER BY g.title LIMIT $4 OFFSET $5`, [pub.id, q.language ?? null, q.updatedSince ?? null, q.limit, q.offset]);
     res.json({ items: out.rows.map((g) => partnerGame(g, pub.slug)), total: out.rows[0]?.total ?? 0, limit: q.limit, offset: q.offset, environment: req.partner!.env });
+  });
+  /** INN-008: a player's public profile summary, read with the code the player gave this partner. */
+  r.get('/partner/v1/profiles/:code', partnerAuth('catalogue:read'), async (req: PartnerReq, res) => {
+    const code = parse(z.string().regex(/^jp_[A-Za-z0-9_-]{24}$/), req.params.code);
+    const profile = await sharedProfile(db, code);
+    if (!profile) throw notFound('Profile');
+    res.json(profile);
   });
   r.get('/partner/v1/games/:slug', partnerAuth('catalogue:read'), async (req: PartnerReq, res) => {
     const pub = req.partner!.publisher;

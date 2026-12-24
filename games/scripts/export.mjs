@@ -1,5 +1,5 @@
 // Publishing bridge export (CMP-002): packages a built game to run outside Joyloop.
-// Usage (from games/, after `node scripts/build.mjs`): node scripts/export.mjs <slug> [--bridge=postmessage|local] [--out=export]
+// Usage (from games/, after `node scripts/build.mjs`): node scripts/export.mjs <slug> [--bridge=postmessage|local|react-native] [--out=export]
 // The output folder (and a .zip when the `zip` tool is present) holds index.html, game.js and media, with the bridge
 // switched on. Ranked play, daily challenges, live rooms and cloud saves stay Joyloop-only; saves are kept on the device.
 // Publishing a game on another portal means accepting that portal's terms: that needs the owner's approval.
@@ -13,8 +13,8 @@ const args = process.argv.slice(2);
 const slug = args.find((a) => !a.startsWith('--'));
 const opt = (k, d) => args.find((a) => a.startsWith(`--${k}=`))?.split('=')[1] ?? d;
 const bridge = opt('bridge', 'postmessage');
-if (!slug || !/^[a-z0-9-]{2,60}$/.test(slug)) { console.error('usage: node scripts/export.mjs <slug> [--bridge=postmessage|local] [--out=export]'); process.exit(2); }
-if (!['postmessage', 'local'].includes(bridge)) { console.error('bridge must be postmessage or local'); process.exit(2); }
+if (!slug || !/^[a-z0-9-]{2,60}$/.test(slug)) { console.error('usage: node scripts/export.mjs <slug> [--bridge=postmessage|local|react-native] [--out=export]'); process.exit(2); }
+if (!['postmessage', 'local', 'react-native'].includes(bridge)) { console.error('bridge must be postmessage, local or react-native'); process.exit(2); }
 const src = join(root, 'dist', slug);
 if (!existsSync(join(src, 'index.html'))) { console.error(`dist/${slug} not found: run node scripts/build.mjs first`); process.exit(1); }
 const outRoot = join(root, opt('out', 'export'));

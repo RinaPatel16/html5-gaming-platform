@@ -82,7 +82,7 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <section className="card">
             <h2>About {g.title}</h2>
             <p>{g.description}</p>
-            <h3>How to play</h3>
+            <h3 id="how-to-play">How to play</h3>
             <p>{g.howToPlay}</p>
             <h3>Controls</h3>
             <dl className="kv">{Object.entries(g.controls).map(([k, v]) => <Fragment key={k}><dt>{k[0]!.toUpperCase() + k.slice(1)}</dt><dd>{v}</dd></Fragment>)}</dl>

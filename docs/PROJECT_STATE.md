@@ -1,9 +1,9 @@
 # Project state
 
-Last updated: 2026-12-24 (Phase 7 complete apart from DIS-043 Flash preservation and MKT-011 preorders and crowdfunding, both deferred for legal review)
+Last updated: 2026-12-24 (Phase 8 complete: all 13 innovation requirements tested. Every phase is now built; what is left needs the owner or an outside party)
 
 ## Progress (count-based, see ADR-010)
-**Overall: 89.5% complete** (351 of 392 requirements tested; 14 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
+**Overall: 92.9% complete** (364 of 392 requirements tested; 14 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
 
 | Phase | Requirements | Tested | Implemented (untested) | % complete |
 |---|---|---|---|---|
@@ -15,17 +15,15 @@ Last updated: 2026-12-24 (Phase 7 complete apart from DIS-043 Flash preservation
 | 5 | 20 | 19 | 0 | 95% |
 | 6 | 38 | 37 | 1 | 97.4% |
 | 7 | 21 | 19 | 0 | 90.5% |
-| 8 | 13 | 0 | 0 | 0% |
+| 8 | 13 | 13 | 0 | 100% |
 
 | Priority | Requirements | Tested | % complete |
 |---|---|---|---|
 | P0 | 167 | 150 | 89.8% |
 | P1 | 79 | 74 | 93.7% |
-| P2 | 100 | 90 | 90% |
-| P3 | 40 | 34 | 85% |
+| P2 | 100 | 97 | 97% |
+| P3 | 40 | 40 | 100% |
 | P4 | 6 | 3 | 50% |
-
-% = requirements with status **Tested** ÷ all non-excluded requirements in `docs/requirements/REQUIREMENTS.csv`. Regenerate with `pnpm req:stats --md`.
 
 ## What works today (locally verified)
 - Phase 7 additions (every new business feature is behind a flag that is off, or needs staff to set it up): seven languages (Hindi, Gujarati, Arabic right to left, Spanish, French, Portuguese) for the site shell with hreflang and per-game language filter; publisher portal with sandbox and live API keys, a partner catalogue API, signed webhooks and embeds framed only by each publisher's sites; TV and kiosk modes; white-label sites with their own host, colours, game list, game reskins and CMS pages; school sites (all-ages games, no social or shopping, need a school agreement); phone sign-in, partner sign-in and carrier billing through test adapters; educator classrooms; a Meilisearch search option with a benchmark (Postgres stays the default below about 10,000 games); a publishing bridge and export script so a game runs on other sites; picture-in-picture for canvas games
@@ -41,6 +39,7 @@ Last updated: 2026-12-24 (Phase 7 complete apart from DIS-043 Flash preservation
 Brand Joyloop · localhost hosting until complete · owner does legal review · owner Gmail as temporary sender (app password needed for real delivery).
 
 ## Recently added
+2026-12-24: Phase 8 complete (100%, 13/13): plain-language search, Play Concierge, yearbook, skill journey, practice coach, adaptive help, replay sharing, portable profile codes, phone as controller, co-play recommendations, licensed retro collections, swipe feed, React Native readiness.
 2026-12-24: Phase 7 complete (90.5%; DIS-043 and MKT-011 deferred for legal review). Search benchmark in docs/perf/SEARCH_BENCHMARK.md.
 2026-12-24: Phase 6 complete (94.7%). Docker check, competitor rechecks, Phase 7 and Phase 8 are next.
 2026-12-17: Phase 4 complete apart from CMP-007 (official community space: owner must create the server and name moderators). CI green on Chromium, Firefox and WebKit (run 50128611055: 158 passed, 15 skipped by design).
@@ -59,5 +58,9 @@ Forgotten-password and change-password flows with an email outbox (USR-019..021)
 - DIS-043 Flash game preservation (e.g. Ruffle) and MKT-011 preorders, crowdfunding and paid early access: deferred until a legal (and for MKT-011 financial) review, as planned.
 - Before switching any Phase 7 feature on for real: the owner's approval and, where noted in KNOWN_ISSUES.md, a provider contract (SMS, carrier billing), a hosting decision (Meilisearch), a privacy and legal review (educator programme, school sites) or portal terms (publishing bridge).
 
+## Phase 8: notes
+- The Play Concierge and the coach are rule-based (no AI model or outside service), so they cannot invent games; using an LLM later would need the owner's approval (cost, provider terms).
+- Co-play recommendations stay off until at least 50 players allow personalisation and the model beats most-played on held-out games. The retro collection page is empty until the owner signs real licences.
+
 ## Next
-Phase 8 (innovation) per ROADMAP.md, carried on without stopping at the owner's request. Phase 0 sign-off of BUSINESS_MODEL, COMPETITOR_ANALYSIS and PRD is still with the owner.
+All phases are built. What remains needs the owner: Phase 0 sign-off (BUSINESS_MODEL, COMPETITOR_ANALYSIS, PRD), legal review, hosting, provider and price decisions, CMP-007 community space, then the risk register (ADR-011).

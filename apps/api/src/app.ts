@@ -35,6 +35,8 @@ import { pushRoutes } from './routes/push';
 import { publisherRoutes } from './routes/publishers';
 import { tenantRoutes } from './routes/tenants';
 import { educationRoutes } from './routes/education';
+import { innovationRoutes } from './routes/innovation';
+import { padRoutes } from './routes/pads';
 import { phoneRoutes } from './routes/phone';
 import { handleWebhook, WebhookError } from './services/payments';
 import { familyRoutes } from './routes/family';
@@ -147,6 +149,8 @@ export function createApp(db: pg.Pool) {
   v1.use(tenantRoutes(db));
   v1.use(phoneRoutes(db));
   v1.use(educationRoutes(db));
+  v1.use(innovationRoutes(db));
+  v1.use(padRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

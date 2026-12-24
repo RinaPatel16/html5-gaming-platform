@@ -9,6 +9,7 @@ import { SearchBox } from '@/components/SearchBox';
 import { HeaderActions } from '@/components/HeaderActions';
 import { BottomNav } from '@/components/BottomNav';
 import { Sidebar } from '@/components/Sidebar';
+import { NativeShell } from '@/components/NativeShell';
 import { LocaleProvider } from '@/components/LocaleProvider';
 import { LanguageSelect } from '@/components/LanguageSelect';
 import { getLocale, hreflangLinks } from '@/lib/locale-server';
@@ -57,7 +58,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // A tenant's colours (contrast-checked when staff save them) replace the main brand colours.
   const tenantStyle = tenant ? ({ ...(tenant.theme.brand ? { '--brand': tenant.theme.brand } : {}), ...(tenant.theme.accent ? { '--accent': tenant.theme.accent, '--brand-2': tenant.theme.accent } : {}) } as React.CSSProperties) : undefined;
   // Embeds, TV and kiosk screens (MKT-007, MKT-010) show only the page, without the site header, menus and footer.
-  const bare = /^\/(embed|tv|kiosk)(\/|$)/.test((await headers()).get('x-pathname') ?? '');
+  const bare = /^\/(embed|tv|kiosk|pad)(\/|$)/.test((await headers()).get('x-pathname') ?? '');
   return (
     <html lang={locale} dir={dirOf(locale)} suppressHydrationWarning data-tenant={tenant?.slug} data-skin={tenant?.skin ? JSON.stringify(tenant.skin) : undefined} style={tenantStyle}>
       <head>
@@ -93,6 +94,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           </div>
         </div>
         <BottomNav />
+        <NativeShell />
         </>}
         </LocaleProvider>
       </body>

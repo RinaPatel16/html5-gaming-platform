@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased (Phase 7: global reach)
+## Unreleased (Phase 8: innovation)
+- Plain-language search (SRC-012): "relaxing puzzle games" is read into filters shown as chips under "We read this as"; each chip says which words it came from and can be removed; "search exactly" turns it off.
+- Play Concierge (/concierge, INN-001): describe what you feel like playing and get real catalogue games with the reason for each. If nothing fits, it says which condition it dropped; if it can't tell, it says so. Rule-based, no AI service.
+- Yearbook (/yearbook, INN-002, opt-in), skill journey (/journey, INN-003) from verified scores, a coach tip after practice runs only (INN-009), and help when stuck (PLY-031: how-to and an easier variant, only if the player turns it on).
+- Replays (/replays, INN-010): private until shared; a shared link shows the verified run. Portable profile codes (INN-008) that partners read through the partner API and players can revoke.
+- Phone as controller (SOC-010): the big-screen player shows a QR code; one phone pairs and its buttons play the game.
+- Co-play recommendations (REC-003): trained daily, used only when there is enough data and they beat most-played. Licensed retro collections (DIS-027, /retro), swipe feed (DIS-042, /swipe), React Native readiness (PRF-006, docs/mobile/REACT_NATIVE.md).
+- Fix: changing one field of a collection no longer resets its visibility, sort and kind.
+
+## Phase 7: global reach
 - Publisher portal (flag 'publisher-portal', off): businesses sign up, try everything with sandbox keys, and get live keys once staff verify them. They pick games whose rights allow distribution (developers opt in per game), list the sites allowed to embed, and get embed code, QR launch codes, signed webhooks and daily counts. Partner API for the catalogue and counts, with per-key limits. Integration guide at /publishers/docs.
 - Embeds: one game or a publisher's whole list, framed only by that publisher's allowed sites. TV mode (/tv) for remotes and keyboards and kiosk mode (/kiosk) for shared screens, which resets after 3 idle minutes.
 - Languages: English, Hindi, Gujarati, Arabic (right to left), Spanish, French and Portuguese at /hi/..., /ar/... and so on. The header, navigation and footer are translated; page bodies are still English and marked so. A footer selector remembers the choice. Every page has hreflang links and a canonical in its own language; the sitemap lists the language versions. Game pages list the languages a game is in; staff set them.

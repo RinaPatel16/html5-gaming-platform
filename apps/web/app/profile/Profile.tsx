@@ -4,6 +4,7 @@ import { ChangePasswordForm } from '@/components/PasswordForms';
 import { PersonalisationSettings } from '@/components/PersonalisationSettings';
 import { AccountSettings, AVATAR_EMOJI } from '@/components/AccountSettings';
 import { PhoneSettings } from '@/components/Phone';
+import { AdaptiveHelpToggle, ProfileLinks, ProfileShares } from '@/components/ProfileExtras';
 import { Cosmetics } from '@/components/Cosmetics';
 import { UncountedScores } from '@/components/UncountedScores';
 import { useRouter } from 'next/navigation';
@@ -97,6 +98,7 @@ export function Profile() {
       {tab === 'overview' && (
         <>
           <Cosmetics avatar={AVATAR_EMOJI[p.user.avatar ?? 'star'] ?? '⭐'} />
+          <ProfileLinks />
           <section className="card"><h2>Achievements ({p.achievements.length})</h2>
             {p.achievements.length ? <div className="chips">{p.achievements.map((a) => <span key={a.id} className="chip" title={a.description}>🏅 {a.name}</span>)}</div> : <p className="muted">Finish a game to earn your first achievement.</p>}
           </section>
@@ -139,6 +141,8 @@ export function Profile() {
           </div>
           {!isGuest && <ChangePasswordForm />}
           {!isGuest && <PhoneSettings />}
+          {!isGuest && <AdaptiveHelpToggle />}
+          {!isGuest && <ProfileShares />}
         </section>
       )}
     </div>

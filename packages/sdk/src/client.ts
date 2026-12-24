@@ -4,7 +4,7 @@
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
 import { selectBridge, toBridgeEvents, type PortalBridge } from './bridge';
-import { PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation, type Skin } from './protocol';
+import { PAD_KEYS, PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation, type Skin } from './protocol';
 
 /** token is null when the game runs on its own, outside the platform. */
 export interface Identity { token: string | null; playerId: string; name: string | null; guest: boolean }
@@ -103,6 +103,18 @@ export class H5Game {
         const { requestId } = msg.payload as HostPayloadMap['HOST_SCREENSHOT'];
         const dataUrl = this.handlers.screenshot?.();
         if (dataUrl) this.emit('GAME_SCREENSHOT', { requestId, dataUrl });
+        break;
+      }
+      case 'HOST_INPUT': {
+        // SOC-010: a phone controller button becomes the same key press a keyboard would make.
+        const p = msg.payload as HostPayloadMap['HOST_INPUT'];
+        const k = PAD_KEYS[p.button];
+        const doc = this.win.document;
+        const target = doc.activeElement ?? doc.body;
+        const ev = new KeyboardEvent(p.pressed ? 'keydown' : 'keyup', { key: k.key, code: k.code, bubbles: true, cancelable: true });
+        const notHandled = (target ?? this.win).dispatchEvent(ev);
+        // A made-up key press doesn't press buttons by itself, so A and B press the focused button, as Space and Enter would.
+        if (p.pressed && notHandled && (p.button === 'a' || p.button === 'b') && target && typeof (target as HTMLElement).click === 'function' && (target.tagName === 'BUTTON' || target.getAttribute('role') === 'button')) (target as HTMLElement).click();
         break;
       }
       case 'HOST_PAUSE': this.handlers.pause?.(); break;

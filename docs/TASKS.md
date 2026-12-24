@@ -18,7 +18,8 @@
 - [x] Phase 7: languages, publisher portal (closed FND-017), distribution, white-label and school sites, phone and partner sign-in, educators, search engine option, publishing bridge, picture-in-picture (2026-12-24)
 - [ ] DIS-043 Flash preservation and MKT-011 preorders/crowdfunding: deferred until legal review
 - [ ] Owner decisions before Phase 7 features go live: SMS and carrier billing providers, Meilisearch hosting, educator and school-site privacy review, terms of any other portal a game is published on
-- [ ] Phase 8: innovation features
+- [x] Phase 8: plain-language search, Play Concierge, yearbook, skill journey, coach, adaptive help, replays, profile codes, phone controller, co-play recommendations, licensed retro, swipe feed, React Native readiness (2026-12-24)
+- [ ] Owner decisions before Phase 8 extras: an AI model for the concierge (cost, terms), real retro licences, a React Native app build and store accounts
 - [ ] Owner decisions before the store goes live: platform share, store terms, real payout provider; developer terms legal review
 - [ ] CMP-006 sweepstakes/prize promotions: deferred until the owner arranges a legal review
 - [ ] Owner decisions before any monetization is switched on: Premium prices; payment provider (Razorpay, Stripe or other) and its agreement; whether to use an ad network (only house ads exist); whether the shop, coins and gifting go live; BUSINESS_MODEL.md confirmation

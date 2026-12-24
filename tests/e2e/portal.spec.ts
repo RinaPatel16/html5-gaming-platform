@@ -154,7 +154,7 @@ test('SEO basics: canonical, JSON-LD, sitemap and robots', async ({ page, reques
 
 test('accessibility: no serious axe violations on key pages', async ({ page }) => {
   test.setTimeout(180_000);
-  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/publishers', '/publishers/docs', '/educators', '/class', '/tv', '/kiosk', '/verify-email?token=x']) {
+  for (const path of ['/', '/games', '/game/pair-bloom', '/game/mine-meadow', '/game/stack-four', '/daily', '/quests', '/notifications', '/collections', '/collections/editors-picks', '/series/brain-gym', '/a-z', '/a-z/p', '/categories', '/leaderboards', '/profile', '/login', '/register', '/forgot-password', '/reset-password?token=x', '/help', '/support', '/guides', '/guides/mine-meadow', '/newsletter', '/press', '/friends', '/game/stack-four', '/events', '/season', '/tournaments', '/rankings', '/forums', '/forums/general', '/community', '/groups', '/upcoming', '/family', '/playlists', '/performance', '/premium', '/shop', '/privacy', '/parents', '/accessibility', '/guidelines', '/roadmap', '/admin', '/privacy-choices', '/security', '/developers', '/developers/inspector', '/developers/academy', '/jams', '/playtests', '/create', '/create/level', '/create/mini', '/creations', '/store', '/store/library', '/ar', '/hi/games', '/publishers', '/publishers/docs', '/educators', '/class', '/concierge', '/swipe', '/retro', '/yearbook', '/journey', '/replays', '/tv', '/kiosk', '/verify-email?token=x']) {
     await page.goto(path);
     await page.waitForLoadState('networkidle');
     const results = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).exclude('iframe').analyze();
@@ -1757,6 +1757,8 @@ test('web push: a player turns push on in this browser and a test notice reaches
     const make = () => ({ endpoint: s.endpoint, toJSON: () => s, unsubscribe: async () => { current = null; return true; } });
     PushManager.prototype.subscribe = async function () { current = make(); return current as PushSubscription; };
     PushManager.prototype.getSubscription = async function () { return current as PushSubscription | null; };
+    // WebKit's headless permission prompt doesn't always answer; the permission itself is not what is tested here.
+    try { Object.defineProperty(Notification, 'permission', { get: () => 'granted' }); Notification.requestPermission = async () => 'granted'; } catch { /* read-only */ }
   }, sub);
   try {
     await context.grantPermissions(['notifications'], { origin: 'http://localhost:3000' });
@@ -2048,4 +2050,119 @@ test('school site: all-ages games only, social and shopping pages closed, not in
     for (const path of ['/forums', '/friends', '/store', '/premium']) expect((await page.goto(`http://${host}${path}`))?.status(), path).toBe(404);
     expect((await page.goto(`http://${host}/daily`))?.status()).toBe(200);
   } finally { await api.put(`/api/v1/admin/tenants/${site.slug}`, { headers: auth, data: { ...site, status: 'paused', reason: 'e2e done' } }); }
+});
+
+test('plain-language search, the Play Concierge, swipe to play and retro collections (SRC-012, INN-001, DIS-042, DIS-027)', async ({ page }) => {
+  await page.goto('/search?q=relaxing%20puzzle%20games');
+  const chips = page.getByTestId('understood-as');
+  await expect(chips).toContainText('Mood: relax');
+  await expect(chips).toContainText('Category: Puzzle');
+  await expect(page.locator('main').getByRole('link', { name: /^Pair Bloom/ }).first()).toBeVisible();
+  await chips.getByRole('link', { name: 'Remove Category: Puzzle' }).click();
+  // The remaining chip becomes an ordinary filter the player can change.
+  await expect(page).toHaveURL(/[?&]mood=relax/);
+  expect(page.url()).not.toContain('category=');
+  await page.goto('/search?q=relaxing%20puzzle%20games&exact=1');
+  await expect(page.getByTestId('understood-as')).toHaveCount(0);
+
+  await page.goto('/concierge');
+  await page.getByLabel('What do you feel like playing?').fill('a relaxing puzzle');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByTestId('concierge-reply').first()).toContainText(/fit/);
+  await expect(page.getByText(/Why: .*relax/).first()).toBeVisible();
+  await page.getByLabel('What do you feel like playing?').fill('qwxz blorp');
+  await page.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(page.getByTestId('concierge-reply').first()).toContainText("I'm not sure");
+
+  await page.goto('/swipe');
+  const feed = page.getByTestId('swipe-feed');
+  const first = feed.locator('article').first();
+  await first.focus();
+  const title1 = await first.locator('h2').textContent();
+  await page.keyboard.press('ArrowDown');
+  await expect(feed.locator('article').nth(1)).toBeFocused();
+  const title2 = await feed.locator('article').nth(1).locator('h2').textContent();
+  expect(title2).not.toBe(title1);
+  await feed.locator('article').nth(1).getByRole('button', { name: /^▶ Play/ }).click();
+  await feed.locator('article').nth(1).getByRole('button', { name: '▶ Play now' }).click();
+  await expect(feed.locator('iframe[title$="game"]')).toHaveCount(1);
+
+  await page.goto('/retro');
+  await expect(page.getByTestId('retro-empty')).toBeVisible(); // nothing is licensed yet, so nothing is shown
+});
+
+test('after a practice run: coach tip, and adaptive help only with consent; yearbook, journey and replays (INN-009, PLY-031, INN-002, INN-003, INN-010)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await registerIn(page, 'coach');
+  await startGame(page, 'glowworm', 'Practice');
+  const f = page.frameLocator('iframe[title$="game"]');
+  const verified = page.getByText('✓ Verified score');
+  await f.getByRole('button', { name: 'Play' }).click();
+  await expect(verified).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('coach-tip')).toContainText('Coach:');
+  await expect(page.getByTestId('adaptive-help')).toHaveCount(0); // no consent yet
+
+  await page.goto('/profile?tab=privacy');
+  await page.getByLabel(/Offer help when I'm stuck/).check();
+  await expect(page.getByLabel(/Offer help when I'm stuck/)).toBeChecked();
+  await startGame(page, 'glowworm', 'Practice');
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) await page.getByRole('button', { name: 'Play again' }).click();
+    await f.getByRole('button', { name: 'Play' }).click();
+    await expect(verified).toBeVisible({ timeout: 20_000 });
+  }
+  await expect(page.getByTestId('adaptive-help')).toContainText('how-to');
+
+  await page.goto('/yearbook');
+  await page.getByRole('button', { name: 'Turn on my yearbook' }).click();
+  await expect(page.getByRole('heading', { name: /in games$/ })).toBeVisible();
+  await expect(page.getByTestId('yearbook')).toContainText('Glowworm');
+
+  await page.goto('/journey');
+  await expect(page.getByRole('link', { name: 'Glowworm' })).toBeVisible();
+
+  await page.goto('/replays');
+  await page.getByRole('button', { name: 'Share Glowworm replay' }).first().click();
+  await expect(page.getByRole('status')).toContainText('Anyone with the link');
+  const href = await page.getByRole('link', { name: 'Open' }).first().getAttribute('href');
+  const anon = await page.context().browser()!.newContext();
+  const p2 = await anon.newPage();
+  await p2.goto(href!);
+  await expect(p2.getByTestId('replay-view')).toContainText('The server replayed every move');
+  await anon.close();
+});
+
+test('phone as controller: a big screen pairs a phone by code and its buttons reach the game (SOC-010)', async ({ page, browser }) => {
+  await page.goto('/tv/play/glowworm');
+  await page.getByRole('button', { name: '📱 Use a phone as a controller' }).click();
+  const code = (await page.getByTestId('pad-code').textContent())!.trim();
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  const frame = page.frameLocator('iframe[title$="game"]');
+  await expect(frame.getByRole('button', { name: 'Play' })).toBeVisible({ timeout: 20_000 });
+  const phoneCtx = await browser.newContext({ viewport: { width: 390, height: 800 }, hasTouch: true });
+  const phone = await phoneCtx.newPage();
+  await phone.goto(`/pad/${code}`);
+  await expect(phone.getByTestId('phone-pad')).toBeVisible();
+  await expect(page.getByTestId('pad-pairing')).toContainText('Phone connected');
+  // A (Space) presses the game's focused button, just like the keyboard. The big screen keeps focus on the game's Play button.
+  await frame.getByRole('button', { name: 'Play' }).focus();
+  await phone.getByRole('button', { name: 'A (Space)' }).dispatchEvent('pointerdown');
+  await phone.getByRole('button', { name: 'A (Space)' }).dispatchEvent('pointerup');
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 25_000 });
+  await phoneCtx.close();
+});
+
+test('React Native WebView: the site tells the app shell about pages and scores, and games play (PRF-006)', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36' });
+  await ctx.addInitScript(() => { (window as unknown as { ReactNativeWebView: unknown; rnLog: string[] }).rnLog = []; (window as unknown as { ReactNativeWebView: { postMessage(s: string): void } }).ReactNativeWebView = { postMessage: (s: string) => (window as unknown as { rnLog: string[] }).rnLog.push(s) }; });
+  const page = await ctx.newPage();
+  await page.goto('/game/glowworm');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rnLog: string[] }).rnLog.map((s) => JSON.parse(s)))).toContainEqual(expect.objectContaining({ protocol: 'joyloop-app/1', type: 'route', path: '/game/glowworm' }));
+  expect(await page.evaluate(() => document.documentElement.dataset.native)).toBe('react-native');
+  await page.getByRole('button', { name: 'Practice', exact: true }).click();
+  await page.getByRole('button', { name: '▶ Play now' }).click();
+  await page.frameLocator('iframe[title$="game"]').getByRole('button', { name: 'Play' }).click();
+  await expect(page.getByText('✓ Verified score')).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { rnLog: string[] }).rnLog.map((s) => JSON.parse(s).type))).toContain('score');
+  await ctx.close();
 });

@@ -8,7 +8,7 @@ import { LOCALES, localePath } from '@/lib/i18n';
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const statics = ['', '/games', '/categories', '/a-z', '/daily', '/quests', '/events', '/season', '/tournaments', '/rankings', '/forums', '/community', '/groups', '/upcoming', '/family', '/performance', '/collections', '/leaderboards', '/about', '/help', '/support', '/guides', '/newsletter', '/press', '/accessibility', '/parents', '/developers', '/educators', '/roadmap', '/security', '/privacy-choices'];
+  const statics = ['', '/games', '/categories', '/a-z', '/daily', '/quests', '/events', '/season', '/tournaments', '/rankings', '/forums', '/community', '/groups', '/upcoming', '/family', '/performance', '/collections', '/leaderboards', '/about', '/help', '/support', '/guides', '/newsletter', '/press', '/accessibility', '/parents', '/developers', '/educators', '/concierge', '/swipe', '/retro', '/roadmap', '/security', '/privacy-choices'];
   const out: MetadataRoute.Sitemap = statics.map((p) => ({ url: `${SITE_URL}${p}`, changeFrequency: 'daily', priority: p === '' ? 1 : 0.6 }));
   GUIDES.forEach((g) => out.push({ url: `${SITE_URL}/guides/${g.slug}`, lastModified: g.updated, changeFrequency: 'monthly', priority: 0.5 }));
   try {

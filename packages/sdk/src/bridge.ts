@@ -66,6 +66,29 @@ export function postMessageBridge(win: Window, targetOrigin: string, gameId: str
   };
 }
 
+/**
+ * PRF-006: inside a React Native WebView (react-native-webview), events go to the app through
+ * window.ReactNativeWebView.postMessage as JSON strings, and the app sends commands with postMessage/injectJavaScript.
+ */
+export function reactNativeBridge(win: Window, gameId: string): PortalBridge {
+  const rn = (win as Window & { ReactNativeWebView?: { postMessage(s: string): void } }).ReactNativeWebView!;
+  return {
+    name: 'react-native',
+    event: (event, data) => rn.postMessage(JSON.stringify({ protocol: BRIDGE_PROTOCOL, event, data })),
+    storage: prefixedStorage(win, `joyloop:${gameId}:`),
+    listen(fn) {
+      const on = (e: Event) => {
+        let d: unknown = (e as MessageEvent).data;
+        if (typeof d === 'string') { try { d = JSON.parse(d); } catch { return; } }
+        const c = d as { protocol?: string; command?: string } | null;
+        if (c?.protocol === BRIDGE_PROTOCOL && ['pause', 'resume', 'mute', 'unmute'].includes(c.command ?? '')) fn(c.command as BridgeCommand);
+      };
+      win.addEventListener('message', on);
+      win.document?.addEventListener?.('message', on); // Android WebView delivers to document
+    },
+  };
+}
+
 export function localBridge(win: Window, gameId: string): PortalBridge {
   return { name: 'local', event: () => undefined, storage: prefixedStorage(win, `joyloop:${gameId}:`) };
 }
@@ -83,6 +106,8 @@ export function selectBridge(win: Window): PortalBridge | null {
     const c = choice as Partial<PortalBridge> & Pick<PortalBridge, 'event'>;
     return { name: c.name ?? 'custom', event: c.event.bind(c), storage: c.storage ?? prefixedStorage(win, `joyloop:${gameId}:`), listen: c.listen?.bind(c) };
   }
+  const inApp = !!(win as Window & { ReactNativeWebView?: unknown }).ReactNativeWebView;
+  if (choice === 'react-native' || (choice && inApp && win.parent === win)) return inApp ? reactNativeBridge(win, gameId) : localBridge(win, gameId);
   if (choice === 'postmessage') return postMessageBridge(win, params.get('origin') ?? '*', gameId);
   if (choice === 'local') return localBridge(win, gameId);
   return null;

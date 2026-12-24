@@ -24,7 +24,7 @@ export const GAME_EVENTS = [
 ] as const;
 export type GameEventType = (typeof GAME_EVENTS)[number];
 
-export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL', 'HOST_ROOM', 'HOST_SCREENSHOT', 'HOST_RESPONSE'] as const;
+export const HOST_COMMANDS = ['HOST_INIT', 'HOST_PAUSE', 'HOST_RESUME', 'HOST_SETTINGS', 'HOST_RESTART', 'HOST_REVEAL', 'HOST_ROOM', 'HOST_SCREENSHOT', 'HOST_RESPONSE', 'HOST_INPUT'] as const;
 export type HostCommandType = (typeof HOST_COMMANDS)[number];
 
 /** Capabilities a game may declare in GAME_READY. The portal shows features only for declared capabilities. */
@@ -83,7 +83,14 @@ export interface HostPayloadMap {
   HOST_SCREENSHOT: { requestId: number };
   /** The answer to a GAME_REQUEST. */
   HOST_RESPONSE: { requestId: number; ok: boolean; result?: unknown; error?: string };
+  /** A button on a paired phone controller (SOC-010). The SDK turns it into the matching key press. */
+  HOST_INPUT: { button: PadButton; pressed: boolean };
 }
+
+export const PAD_BUTTONS = ['up', 'down', 'left', 'right', 'a', 'b', 'start'] as const;
+export type PadButton = (typeof PAD_BUTTONS)[number];
+/** Keys the phone controller's buttons press: arrows, Space (A), Enter (B) and Escape (Start). */
+export const PAD_KEYS: Record<PadButton, { key: string; code: string }> = { up: { key: 'ArrowUp', code: 'ArrowUp' }, down: { key: 'ArrowDown', code: 'ArrowDown' }, left: { key: 'ArrowLeft', code: 'ArrowLeft' }, right: { key: 'ArrowRight', code: 'ArrowRight' }, a: { key: ' ', code: 'Space' }, b: { key: 'Enter', code: 'Enter' }, start: { key: 'Escape', code: 'Escape' } };
 
 /** A verified earlier run on the same seed, drawn as a ghost to race against (SOC-011). */
 export interface Ghost { name: string; replay: unknown }
@@ -178,6 +185,7 @@ export function validateHostMessage(raw: unknown): ValidationResult<HostMessage>
       || !p.faces.every((f) => isObj(f) && isNonNegInt(f.index, 1000) && isNonNegInt(f.face, 1000))) return { ok: false, error: 'invalid reveal' };
   }
   if (raw.type === 'HOST_SCREENSHOT' && !isNonNegInt(p.requestId, 1e9)) return { ok: false, error: 'invalid screenshot request' };
+  if (raw.type === 'HOST_INPUT' && (!(PAD_BUTTONS as readonly string[]).includes(p.button as string) || typeof p.pressed !== 'boolean')) return { ok: false, error: 'invalid input' };
   if (raw.type === 'HOST_RESPONSE' && (!isNonNegInt(p.requestId, 1e9) || typeof p.ok !== 'boolean' || (p.error !== undefined && typeof p.error !== 'string'))) return { ok: false, error: 'invalid response' };
   if (raw.type === 'HOST_ROOM') {
     const ok = Number.isInteger(p.seat) && (p.seat as number) >= -1 && (p.seat as number) <= 1
