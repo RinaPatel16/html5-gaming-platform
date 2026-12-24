@@ -3,17 +3,17 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, ensureUser } from '@/lib/client-api';
 
-export interface Consent { analytics: boolean; marketing: boolean }
+export interface Consent { analytics: boolean; marketing: boolean; ads: boolean }
 const KEY = 'h5consent';
 /** Read the visitor's current choice. Anything optional stays off until a choice exists (SEC-013). */
 export function readConsent(): Consent {
-  try { const c = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (c && typeof c.analytics === 'boolean') return c; } catch { /* ignore */ }
-  return { analytics: false, marketing: false };
+  try { const c = JSON.parse(localStorage.getItem(KEY) ?? 'null'); if (c && typeof c.analytics === 'boolean') return { ads: false, ...c }; } catch { /* ignore */ }
+  return { analytics: false, marketing: false, ads: false };
 }
 
 /** Consent centre (SEC-013): strictly necessary storage is always on; everything else is opt-in and can be changed any time. */
 export function ConsentCentre() {
-  const [c, setC] = useState<Consent>({ analytics: false, marketing: false });
+  const [c, setC] = useState<Consent>({ analytics: false, marketing: false, ads: false });
   const [saved, setSaved] = useState<string | null>(null);
   useEffect(() => { setC(readConsent()); }, []);
   async function save(next: Consent) {
@@ -38,6 +38,10 @@ export function ConsentCentre() {
       <section>
         <h2>Marketing</h2>
         <label><input type="checkbox" checked={c.marketing} onChange={(e) => save({ ...c, marketing: e.target.checked })} /> Let us measure our own promotions (for example, which announcement brought you here). We do not run third-party ads.</label>
+      </section>
+      <section>
+        <h2>Ads</h2>
+        <label><input type="checkbox" checked={c.ads} onChange={(e) => save({ ...c, ads: e.target.checked })} /> Link the ads I see to my account so you can limit how often I see them and spot fake clicks. Without this, ads (when they are on) are still shown but not linked to you. We never show ads to under-16s or on child profiles, and we never sell this data.</label>
       </section>
       {saved && <p className="notice" role="status">{saved}</p>}
       <p className="small muted">Read the <Link href="/privacy">privacy notice</Link> and <Link href="/cookies">cookie notice</Link>.</p>

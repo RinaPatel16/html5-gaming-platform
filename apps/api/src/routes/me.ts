@@ -216,7 +216,8 @@ export function meRoutes(db: pg.Pool) {
     const data = {
       exportedAt: new Date().toISOString(),
       user: (await q('SELECT id, kind, email, email_verified_at, username, display_name, avatar, xp, locale, country, age_band, show_on_leaderboards, (mfa_enabled_at IS NOT NULL) AS mfa_enabled, created_at FROM users WHERE id=$1'))[0],
-      consent: await q('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
+      consent: await q('SELECT analytics, marketing, ads, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id'),
+      adViews: await q('SELECT placement, issued_at, impression_at, click_at, completed_at, rewarded_xp FROM ad_views WHERE user_id=$1 ORDER BY issued_at'),
       analyticsEvents: await q('SELECT name, props, path, occurred_at FROM analytics_events WHERE user_id=$1 ORDER BY occurred_at'),
       newsletter: await q(`SELECT status, consent_text, created_at, confirmed_at, unsubscribed_at FROM newsletter_subscriptions WHERE email=(SELECT email FROM users WHERE id=$1)`),
       items: await q('SELECT item_id, source_ref, granted_at FROM user_items WHERE user_id=$1 ORDER BY granted_at'),
@@ -294,6 +295,7 @@ export function meRoutes(db: pg.Pool) {
       }
       for (const t of ['group_members', 'follows', 'wishlists']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM playlists WHERE owner_id=$1', [u.id]);
+      await tx.query('UPDATE ad_views SET user_id=NULL WHERE user_id=$1', [u.id]);
       // Family (UX-008): child profiles go with the parent account; trusted devices stop working.
       await tx.query('UPDATE user_sessions SET revoked_at=now() WHERE revoked_at IS NULL AND user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);
       await tx.query('DELETE FROM family_settings WHERE user_id IN (SELECT id FROM users WHERE managed_by=$1)', [u.id]);
@@ -386,14 +388,16 @@ export function meRoutes(db: pg.Pool) {
    */
   r.get('/me/consent', async (req, res) => {
     const u = requireUser(req);
-    const row = (await db.query('SELECT analytics, marketing, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [u.id])).rows[0];
-    res.json(row ? { analytics: row.analytics, marketing: row.marketing, policyVersion: row.policy_version, decidedAt: row.created_at, current: row.policy_version === CONSENT_POLICY_VERSION }
-      : { analytics: false, marketing: false, policyVersion: null, decidedAt: null, current: false });
+    const row = (await db.query('SELECT analytics, marketing, ads, policy_version, created_at FROM consent_records WHERE user_id=$1 ORDER BY id DESC LIMIT 1', [u.id])).rows[0];
+    res.json(row ? { analytics: row.analytics, marketing: row.marketing, ads: row.ads, policyVersion: row.policy_version, decidedAt: row.created_at, current: row.policy_version === CONSENT_POLICY_VERSION }
+      : { analytics: false, marketing: false, ads: false, policyVersion: null, decidedAt: null, current: false });
   });
   r.put('/me/consent', rateLimit('consent', 20, 60_000), async (req, res) => {
     const u = requireUser(req);
-    const body = parse(z.object({ analytics: z.boolean(), marketing: z.boolean() }), req.body);
-    await db.query('INSERT INTO consent_records(user_id,analytics,marketing,policy_version) VALUES ($1,$2,$3,$4)', [u.id, body.analytics, body.marketing, CONSENT_POLICY_VERSION]);
+    const body = parse(z.object({ analytics: z.boolean(), marketing: z.boolean(), ads: z.boolean().default(false) }), req.body);
+    await db.query('INSERT INTO consent_records(user_id,analytics,marketing,ads,policy_version) VALUES ($1,$2,$3,$4,$5)', [u.id, body.analytics, body.marketing, body.ads, CONSENT_POLICY_VERSION]);
+    // Withdrawing ad consent unlinks past ad views from the account (MON-002); rewarded views keep their link only for the reward record.
+    if (!body.ads) await db.query('UPDATE ad_views SET user_id=NULL WHERE user_id=$1 AND rewarded_xp = 0', [u.id]);
     // Withdrawing analytics consent also erases the analytics events already collected (ANA-001).
     const erased = body.analytics ? 0 : (await db.query('DELETE FROM analytics_events WHERE user_id=$1', [u.id])).rowCount ?? 0;
     res.json({ ...body, policyVersion: CONSENT_POLICY_VERSION, erasedEvents: erased });

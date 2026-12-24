@@ -21,6 +21,7 @@ import { communityRoutes } from './routes/community';
 import { groupRoutes } from './routes/groups';
 import { dailyRoutes } from './routes/daily';
 import { providerRoutes } from './routes/providers';
+import { adRoutes } from './routes/ads';
 import { familyRoutes } from './routes/family';
 import { roomRoutes } from './routes/rooms';
 import { startSettingsRefresh } from './services/settings';
@@ -96,6 +97,7 @@ export function createApp(db: pg.Pool) {
   v1.use(familyRoutes(db));
   v1.use(dailyRoutes(db));
   v1.use(providerRoutes(db));
+  v1.use(adRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

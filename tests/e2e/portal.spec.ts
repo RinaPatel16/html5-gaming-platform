@@ -1304,3 +1304,55 @@ test('daily extras and playlists: Game of the Day, trivia, a fact, Performance L
   await expect(other.getByRole('link', { name: /^Word Weave/ }).first()).toBeVisible();
   await other.close();
 });
+
+test('ads (off by default): labelled house ads, rewarded XP for watching, ad consent, and the admin reconciliation view', async ({ page, playwright }) => {
+  test.setTimeout(150_000);
+  await page.goto('/');
+  await expect(page.getByTestId('ad-banner')).toHaveCount(0);
+  const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
+  const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });
+  const admin = await adminLogin(api);
+  const auth = { Authorization: `Bearer ${admin.token}` };
+  const rules = (await (await api.get('/api/v1/admin/ads', { headers: auth })).json()).rules;
+  try {
+    expect((await api.patch('/api/v1/admin/flags/ads', { headers: auth, data: { enabled: true, reason: 'e2e ads check' } })).ok()).toBe(true);
+    expect((await api.put('/api/v1/admin/ads/rules', { headers: auth, data: { ...rules, minViewSeconds: 5, reason: 'shorter for e2e' } })).ok()).toBe(true);
+    await page.goto('/');
+    const banner = page.getByTestId('ad-banner');
+    await expect(banner).toBeVisible();
+    await expect(banner.getByText('Ad', { exact: true })).toBeVisible();
+    await expect(banner.getByRole('link', { name: 'Why am I seeing this?' })).toBeVisible();
+
+    await page.goto('/register');
+    const id = Date.now().toString(36);
+    await page.getByLabel('Email').fill(`ads-${id}@example.test`);
+    await page.getByLabel('Username').fill(`ads_${id}`.slice(0, 20));
+    await page.getByLabel('Year you were born').fill('1990');
+    await page.getByLabel('Password').fill('a long test password');
+    await page.getByRole('button', { name: 'Create account' }).click();
+    await expect(page).toHaveURL(/\/profile/);
+
+    await page.goto('/privacy-choices');
+    await page.getByLabel(/Link the ads I see to my account/).check();
+    await expect(page.getByText('Your choices are saved.')).toBeVisible();
+
+    await page.goto('/game/glowworm');
+    await expect(page.getByTestId('ad-native').getByText('Sponsored')).toBeVisible();
+    const offer = page.getByTestId('rewarded-offer');
+    await offer.getByRole('button', { name: 'Watch an ad for XP' }).click();
+    await expect(offer.getByRole('timer')).toContainText('Clicking earns nothing');
+    await expect(offer.getByText(/\+20 XP added/)).toBeVisible({ timeout: 30_000 });
+
+    await page.context().clearCookies();
+    await adminSignIn(page);
+    await page.goto('/admin');
+    const panel = page.locator('section', { has: page.getByRole('heading', { name: 'Ads', exact: true }) });
+    await expect(panel.getByText('Ads are on')).toBeVisible();
+    await expect(panel.getByTestId('ads-reconciliation')).toBeVisible();
+    await expect(panel.getByRole('cell', { name: /^Originals/ })).toBeVisible();
+  } finally {
+    await api.put('/api/v1/admin/ads/rules', { headers: auth, data: { ...rules, reason: 'restore after e2e' } });
+    await api.patch('/api/v1/admin/flags/ads', { headers: auth, data: { enabled: false, reason: 'e2e ads check done' } });
+    await api.dispose();
+  }
+});

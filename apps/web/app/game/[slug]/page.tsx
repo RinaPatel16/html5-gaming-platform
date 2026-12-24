@@ -11,6 +11,7 @@ import { notFound } from 'next/navigation';
 import { getJson, NotFoundError } from '@/lib/server-api';
 import type { GameDetail } from '@/lib/types';
 import { Player } from '@/components/Player';
+import { AdSlot, InterstitialAds, RewardedOffer } from '@/components/Ads';
 import { Leaderboard } from '@/components/Leaderboard';
 import { ReportForm } from '@/components/ReportForm';
 import { guideFor } from '@/lib/guides';
@@ -108,6 +109,9 @@ export default async function GamePage({ params, searchParams }: { params: Promi
           <MediaShare slug={g.slug} title={g.title} />
         </div>
         <aside className="stack">
+          <InterstitialAds game={g.slug} />
+          <RewardedOffer game={g.slug} />
+          <AdSlot format="native" game={g.slug} />
           <Leaderboard slug={g.slug} hasDaily={g.capabilities.includes('daily')} variants={g.variants ?? ['standard']} defaultVariant={g.defaultVariant ?? 'standard'} />
           <section className="card">
             <h2>Game info</h2>

@@ -410,3 +410,11 @@ export const EDITORIAL: { key: string; kind: 'trivia' | 'fact'; body: string; ch
   { key: 'trivia-tower-rocks', kind: 'trivia', body: 'How many rocks are on a Tower Tactics board?', choices: ['None', 'Three', 'Five', 'Seven'], answer: 1, explanation: 'Three rocks sit on the 7 by 7 board, placed by the seed.', source: 'Tower Tactics rules' },
   { key: 'trivia-lanes', kind: 'trivia', body: 'How many lanes does the road have in Lane Dodge?', choices: ['Two', 'Three', 'Four'], answer: 1, explanation: 'Three lanes, and every row of traffic always leaves one free.', source: 'Lane Dodge rules' },
 ];
+
+/** House ads (MON-001): our own promotions, used until an ad provider is approved. Only shown when the 'ads' flag is on. */
+export const HOUSE_ADS: { key: string; name: string; format: 'banner' | 'native' | 'interstitial' | 'rewarded'; title: string; body: string; link: string; durationS: number }[] = [
+  { key: 'house-daily', name: 'Daily trivia', format: 'banner', title: 'New daily trivia every day', body: 'One question, one fact and a reaction test. Takes a minute.', link: '/daily', durationS: 0 },
+  { key: 'house-garden', name: 'Number Garden', format: 'native', title: 'Number Garden', body: 'Plant 1 to 9 so every row, column and bed has each once. No timer.', link: '/game/number-garden', durationS: 0 },
+  { key: 'house-playlists', name: 'Playlists', format: 'interstitial', title: 'Line up your favourites', body: 'Make a playlist of games and share it with a link.', link: '/playlists', durationS: 5 },
+  { key: 'house-originals', name: 'Originals', format: 'rewarded', title: 'Fifteen original games, all free', body: 'Every score on our boards is checked by the server. Find your next favourite.', link: '/games', durationS: 15 },
+];
