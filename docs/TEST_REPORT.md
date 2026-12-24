@@ -16,12 +16,14 @@ Every result below comes from a command that was actually run, locally or in Git
 
 Skipped by design: the Web Vitals tests on Firefox and WebKit (those engines do not expose LCP/layout-shift entries), the offline test on WebKit, and mobile-only or desktop-only flows on the other project.
 
+## Docker compose
+Run 2026-12-24: `docker build` of api.Dockerfile and web.Dockerfile (through this environment's proxy, with its CA passed as the optional `ca` build secret), then `docker compose up` with ports moved off the local dev stack. Postgres became healthy; the API applied all 31 migrations and seeded; `/health` 200, `/api/v1/games` listed the catalogue; the games origin served `prism-breaker/index.html` (200); the web container rendered `/` and `/games` with the catalogue from the API. Stack and volume removed afterwards.
+
 ## Phase 6 notes
 - Web push E2E uses a local stand-in push service because headless Chromium has no push service; the server's real encryption and delivery run against it.
 - Separate admin site: API refusal tested; the web redirects were checked by hand with curl on a second local instance (ADMIN_SITE=1 on port 3001: / and /games redirect, /admin and /login serve).
 - Competitor recheck (RES-006): all three sites still unreachable from this environment; recorded in research/COMPETITOR_EVIDENCE.md.
 
 ## Not yet run
-- Docker images (Dockerfiles untested in this environment).
 - Real-device tests and a manual screen-reader pass (UX-003 needs a specialist).
 - Load tests against production-like hosting (localhost only until the owner decides, ADR-011).

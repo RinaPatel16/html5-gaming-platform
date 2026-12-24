@@ -19,7 +19,7 @@
 - The separate admin site is a second instance of the web app with ADMIN_SITE=1 rather than its own codebase. The API check and the redirects were checked locally; the admin site's own domain comes with hosting.
 - Buying coins is deliberately refused; the data model keeps earned and purchased coins apart in case a legal review ever allows it.
 - Ad frequency caps are enforced on the server only for players who opt in to ad linking; for others the browser keeps a gap between interstitials.
-- Dockerfiles and compose untested (images unavailable in build environment).
+- Docker compose checked locally on 2026-12-24 (see TEST_REPORT). The images are for local development, not production.
 - Locally, E2E runs only on Chromium (desktop + mobile emulation); Firefox and WebKit run in CI.
 - Offline vault E2E: full offline visit tested on Chromium; on Firefox the test checks the caches instead (Playwright's offline mode also blocks service-worker responses there); skipped on WebKit (service workers on http://localhost); Web Vitals budget test is Chromium-only (LCP/CLS entries).
 - Suspended players' existing leaderboard entries stay visible; staff can remove individual scores.

@@ -13,12 +13,12 @@ Percentages are count-based: requirements Tested ÷ requirements not excluded (A
 | 2026-12-24 | Phase 5 complete apart from CMP-006 (deferred for legal review); Phase 5 at 95% | 74.7% | 293/392 |
 | 2026-12-24 | Phase 6 complete apart from DEV-014 (Construct and Unity guides untested) and FND-017 (publisher portal in Phase 7); Phase 6 at 94.7% | 84.2% | 330/392 |
 
-**Overall: 84.2% complete** (330 of 392 requirements tested; 16 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
+**Overall: 84.4% complete** (331 of 392 requirements tested; 15 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
 
 | Phase | Requirements | Tested | Implemented (untested) | % complete |
 |---|---|---|---|---|
 | 0 | 18 | 2 | 13 | 11.1% |
-| 1 | 14 | 13 | 1 | 92.9% |
+| 1 | 14 | 14 | 0 | 100% |
 | 2 | 145 | 145 | 0 | 100% |
 | 3 | 70 | 63 | 0 | 90% |
 | 4 | 53 | 52 | 0 | 98.1% |
@@ -29,7 +29,7 @@ Percentages are count-based: requirements Tested ÷ requirements not excluded (A
 
 | Priority | Requirements | Tested | % complete |
 |---|---|---|---|
-| P0 | 167 | 149 | 89.2% |
+| P0 | 167 | 150 | 89.8% |
 | P1 | 79 | 70 | 88.6% |
 | P2 | 100 | 84 | 84% |
 | P3 | 40 | 26 | 65% |
