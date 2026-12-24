@@ -1,3 +1,4 @@
+import { sharedBus } from '../services/redis';
 import { assertFamilyGate, familyGate } from './family';
 import { Router, type Request, type Response } from 'express';
 import type pg from 'pg';
@@ -47,7 +48,11 @@ export function roomRoutes(db: pg.Pool) {
       spectators: new Set(watchers.map((w) => w.userId)).size, rematch: room.rematch, gamesPlayed: room.games_played,
     };
   }
-  async function broadcast(c: string) {
+  /** Tells every API instance that a room changed; each sends the new view to its own streams (FND-015). */
+  const bus = sharedBus();
+  bus.subscribe('rooms', (c) => { void localBroadcast(c).catch(() => undefined); });
+  async function broadcast(c: string) { await bus.publish('rooms', c); }
+  async function localBroadcast(c: string) {
     const set = subs.get(c);
     if (!set?.size) return;
     const room = await load(db, c);

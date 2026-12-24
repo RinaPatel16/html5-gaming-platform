@@ -14,5 +14,9 @@
 - [x] Phase 4: multiplayer and community, tournaments, 7 more originals (ADR-016), family, daily content, playlists, innovation experiments (2026-12-17)
 - [ ] CMP-007 official community space: owner creates the server/accounts and names moderators; then link it on /guidelines and the footer
 - [x] Phase 5: monetization framework, all off by default with a test payment provider (2026-12-24)
+- [x] Phase 6: developer platform, creator tools, store (off, test payments only), Redis, telemetry export, web push, admin site option (2026-12-24)
+- [ ] Phase 7: languages, regions, publisher portal (also closes FND-017), distribution and compliance
+- [ ] Phase 8: innovation features
+- [ ] Owner decisions before the store goes live: platform share, store terms, real payout provider; developer terms legal review
 - [ ] CMP-006 sweepstakes/prize promotions: deferred until the owner arranges a legal review
 - [ ] Owner decisions before any monetization is switched on: Premium prices; payment provider (Razorpay, Stripe or other) and its agreement; whether to use an ad network (only house ads exist); whether the shop, coins and gifting go live; BUSINESS_MODEL.md confirmation

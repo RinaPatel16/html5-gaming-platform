@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (Phase 6: developer platform)
+- Scale and operations (all optional on localhost): with REDIS_URL set, rate limits are shared across API instances, live-room messages reach every instance, and scheduled jobs (billing, daily rights, provider sync, push delivery) run once per interval through BullMQ; errors and request traces can go to any OpenTelemetry collector (OTEL_EXPORTER_OTLP_ENDPOINT), with route patterns only and no personal data.
+- Web push notifications: players turn push on per browser in notification settings; per-type preferences and quiet hours apply, payloads are encrypted, only real push services are accepted, and dead subscriptions are removed.
+- Separate admin site: with ADMIN_ORIGIN set, staff tools in the API only answer the admin site, and a web instance started with ADMIN_SITE=1 serves only staff pages and sign-in.
 - Developer portal (flag 'developer-portal', off): adult developer sign-up with draft terms, public profiles with a staff-verified badge, look-alike and official-sounding names refused; studios with roles and password-confirmed ownership transfer.
 - Build pipeline: zip upload with size, file and zip-bomb limits; file checks (paths, types, disguised executables, outside scripts, miner and EICAR patterns); certification in headless Chromium (SDK handshake, errors, outside requests, 360 px fit, load size); human review with rights and content gates, fixed rejection reasons with advice, appeals to a second reviewer, resubmission cooldown and daily limits.
 - Release: owner previews and expiring playtest links (practice only, no rewards), staged rollout to 5–100% of players with automatic stop when loads fail, release history and rollback, load health per build. Game pages show the studio and its AI-use statement.

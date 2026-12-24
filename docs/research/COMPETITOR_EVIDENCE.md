@@ -208,3 +208,14 @@ Caveat on quotes: quotes are as returned by the fetch tool's summariser (short e
 - itch.io asset side replaced by Kenney to avoid double counting.
 - MSN Games URL replaced by zone.msn.com (search-only).
 - Facebook Instant Games: Web Games product sunset on 2026-09-30; Instant Games (Zero Permissions) remain.
+
+## Recheck 2026-12-24 (RES-006)
+Second attempt to reach the three benchmarks blocked in the first pass. No content was retrieved, so nothing about these sites is claimed.
+
+| Site | Direct HTTPS from the build environment | Fetch service | Result |
+|---|---|---|---|
+| Armor Games (armorgames.com) | refused by the environment's network policy (proxy HTTP 403) | client error from the site | still blocked |
+| Newgrounds (newgrounds.com/games) | refused by the environment's network policy (proxy HTTP 403) | client error from the site | still blocked |
+| MSN Games (msn.com/en-us/play) | refused by the environment's network policy (proxy HTTP 403) | refused: the site's robots.txt disallows automated fetching | still blocked |
+
+Next step: these need a manual visit in a normal browser, or the owner allowing these hosts in the environment's network settings. RES-005 (game page and account-flow audit of 18 benchmarks) has the same dependency and stays Planned.

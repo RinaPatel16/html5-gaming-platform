@@ -67,6 +67,9 @@ export function requirePlayer(req: Request): AuthUser {
 export function requireRole(req: Request, ...roles: AuthUser['role'][]): AuthUser {
   const u = requirePlayer(req);
   if (!roles.includes(u.role)) throw forbidden();
+  // FND-016: with a separate admin site, a browser on the player site can't use staff tools, even with a staff session.
+  const origin = req.header('origin');
+  if (config.adminOrigin && origin && origin !== config.adminOrigin) throw new ApiError(403, 'admin_site_only', 'Staff tools are only available on the admin site.');
   if (config.requireStaffMfa && !u.mfa) throw new ApiError(403, 'mfa_required', 'Turn on two-step sign-in in your profile before using staff tools.');
   return u;
 }

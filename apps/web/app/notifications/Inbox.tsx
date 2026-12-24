@@ -3,9 +3,10 @@ import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError, getMe } from '@/lib/client-api';
 import type { User } from '@/lib/types';
+import { PushToggle } from './PushToggle';
 
 interface Note { id: string; kind: string; title: string; body: string; link: string | null; created_at: string; read_at: string | null }
-interface Prefs { challengeBeaten: boolean; quests: boolean; achievements: boolean; referrals: boolean; emailDigest: boolean; quietStart: number; quietEnd: number }
+interface Prefs { challengeBeaten: boolean; quests: boolean; achievements: boolean; referrals: boolean; emailDigest: boolean; push?: boolean; quietStart: number; quietEnd: number }
 
 const TOGGLES: [keyof Prefs, string][] = [
   ['challengeBeaten', 'When someone beats a challenge I shared'],
@@ -85,11 +86,12 @@ export function Inbox() {
                   <div className="row small">
                     <label>Quiet hours from <select value={prefs.quietStart} onChange={(e) => save({ quietStart: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select></label>
                     <label>to <select value={prefs.quietEnd} onChange={(e) => save({ quietEnd: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}</select></label>
-                    <span className="muted">(UTC). We never send email during quiet hours.</span>
+                    <span className="muted">(UTC). We never send email or push notifications during quiet hours.</span>
                   </div>
                 </>
               ) : <p className="small muted"><Link href="/register">Create an account</Link> to get optional email summaries.</p>}
-              <p className="small muted">Push notifications are not available yet.</p>
+              <h3>Push</h3>
+              {me.kind === 'player' ? <PushToggle /> : <p className="small muted"><Link href="/register">Create an account</Link> to get push notifications.</p>}
             </section>
           )}
         </>

@@ -8,7 +8,20 @@ const GAMES = process.env.NEXT_PUBLIC_GAMES_ORIGIN ?? 'http://localhost:4100';
  * via 'strict-dynamic') can run, so injected inline script is blocked. Styles still allow inline style attributes,
  * which React uses for layout; style attributes cannot run code.
  */
+/**
+ * Separate admin site (FND-016). With ADMIN_ORIGIN set (read at run time), the player site sends /admin there; an instance
+ * started with ADMIN_SITE=1 is the admin site and serves only staff pages and sign-in. The API answers staff calls only
+ * from that origin.
+ */
+const ADMIN_ORIGIN = process.env.ADMIN_ORIGIN ?? '';
+const WEB_ORIGIN = process.env.PLAYER_SITE_ORIGIN ?? 'http://localhost:3000';
+const ADMIN_SITE = process.env.ADMIN_SITE === '1';
+const ADMIN_PATHS = /^\/(admin|login|profile|offline)(\/|$)/;
+
 export function proxy(request: NextRequest) {
+  const path = request.nextUrl.pathname;
+  if (ADMIN_ORIGIN && !ADMIN_SITE && path.startsWith('/admin')) return NextResponse.redirect(new URL(path + request.nextUrl.search, ADMIN_ORIGIN));
+  if (ADMIN_SITE && !ADMIN_PATHS.test(path)) return NextResponse.redirect(new URL(path === '/' ? '/admin' : path + request.nextUrl.search, path === '/' ? ADMIN_ORIGIN || request.url : WEB_ORIGIN));
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const isDev = process.env.NODE_ENV === 'development';
   const csp = [

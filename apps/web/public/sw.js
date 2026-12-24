@@ -31,3 +31,19 @@ self.addEventListener('fetch', (event) => {
     })));
   }
 });
+
+/* Web push (OPS-010): show the notice the server pushed; a click opens its page on this site. */
+self.addEventListener('push', (event) => {
+  let d = {};
+  try { d = event.data ? event.data.json() : {}; } catch { d = {}; }
+  const title = typeof d.title === 'string' ? d.title : 'Joyloop';
+  event.waitUntil(self.registration.showNotification(title, { body: typeof d.body === 'string' ? d.body : '', icon: '/icon.svg', tag: d.tag, data: { link: typeof d.link === 'string' && d.link.startsWith('/') ? d.link : '/notifications' } }));
+});
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const link = (event.notification.data && event.notification.data.link) || '/notifications';
+  event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) if (new URL(c.url).origin === self.location.origin && 'focus' in c) { c.navigate(link); return c.focus(); }
+    return self.clients.openWindow(link);
+  }));
+});

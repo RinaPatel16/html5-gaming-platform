@@ -13,6 +13,10 @@
 9. CMP-006 sweepstakes and prize promotions: deferred until a legal review.
 
 ## Technical
+- Without REDIS_URL (the localhost default), rate limits, live-room presence and scheduled jobs are per API instance. Run Redis before running more than one instance.
+- Error and trace export works with any OpenTelemetry collector; picking a hosted tracker (Sentry, Grafana Cloud or other) is an owner decision because it may cost money.
+- Web push needs an HTTPS site and VAPID keys in the environment in production (dev keys are generated locally). Headless Chromium has no push service, so the E2E uses a local stand-in service; a real browser and push service have not been tried yet.
+- The separate admin site is a second instance of the web app with ADMIN_SITE=1 rather than its own codebase. The API check and the redirects were checked locally; the admin site's own domain comes with hosting.
 - Buying coins is deliberately refused; the data model keeps earned and purchased coins apart in case a legal review ever allows it.
 - Ad frequency caps are enforced on the server only for players who opt in to ad linking; for others the browser keeps a gap between interstitials.
 - Dockerfiles and compose untested (images unavailable in build environment).

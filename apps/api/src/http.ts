@@ -1,3 +1,4 @@
+import { MemoryRateStore, type RateStore } from './services/redis';
 import { captureError, log } from './logger';
 import type { NextFunction, Request, Response } from 'express';
 import { z } from 'zod';
@@ -51,28 +52,29 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     res.status(400).json({ error: { code: 'bad_json', message: 'Malformed JSON', requestId } });
     return;
   }
-  captureError(err, { requestId, method: req.method, path: req.path });
+  captureError(err, { requestId, method: req.method, path: (req.route?.path as string | undefined) ?? req.path, trace: res.locals.trace });
   res.status(500).json({ error: { code: 'internal', message: 'Something went wrong', requestId } });
 }
 
 /** In-memory fixed-window limiter. Single-instance only; move to Redis for multiple instances (ADR-006). */
+let rateStore: RateStore = new MemoryRateStore();
+/** Shared rate limits across instances (FND-015): server start swaps in the Redis store when REDIS_URL is set. */
+export function setRateStore(store: RateStore) { rateStore = store; }
+const fallback = new MemoryRateStore();
+
 export function rateLimit(name: string, max: number, windowMs: number) {
-  const hits = new Map<string, { n: number; reset: number }>();
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     if (process.env.H5_DISABLE_RATE_LIMIT === '1') return next();
     const key = `${name}:${req.ip}`;
-    const now = Date.now();
-    let e = hits.get(key);
-    if (!e || e.reset < now) { e = { n: 0, reset: now + windowMs }; hits.set(key, e); }
-    e.n++;
+    // If Redis is unreachable, keep limiting in this process rather than letting everything through.
+    const e = await rateStore.hit(key, windowMs).catch(() => fallback.hit(key, windowMs));
     res.setHeader('RateLimit-Limit', String(max));
     res.setHeader('RateLimit-Remaining', String(Math.max(0, max - e.n)));
     if (e.n > max) {
-      res.setHeader('Retry-After', String(Math.ceil((e.reset - now) / 1000)));
+      res.setHeader('Retry-After', String(Math.ceil(e.resetMs / 1000)));
       next(new ApiError(429, 'rate_limited', 'Too many requests, please slow down'));
       return;
     }
-    if (hits.size > 50_000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
     next();
   };
 }

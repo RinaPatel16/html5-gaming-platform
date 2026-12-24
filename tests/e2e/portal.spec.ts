@@ -1735,3 +1735,42 @@ test('store (off by default): a studio accepts a contract, lists a pay-what-you-
     await api.dispose();
   }
 });
+
+test('web push: a player turns push on in this browser and a test notice reaches the push service (OPS-010)', async ({ page, context }) => {
+  // Headless Chromium has no real push service, so the browser's subscribe call is replaced by one that points at a
+  // local stand-in service (loopback endpoints are allowed outside production). Everything else is real: the service
+  // worker registration, the API, the server's encryption and delivery job.
+  const { createServer } = await import('node:http');
+  const { createECDH, randomBytes } = await import('node:crypto');
+  const got: { method: string; encoding?: string; ttl?: string; bytes: number }[] = [];
+  const svc = createServer((req, res) => {
+    let n = 0;
+    req.on('data', (c: Buffer) => { n += c.length; });
+    req.on('end', () => { got.push({ method: req.method ?? '', encoding: req.headers['content-encoding'] as string, ttl: req.headers.ttl as string, bytes: n }); res.writeHead(201).end(); });
+  });
+  await new Promise<void>((r) => svc.listen(0, '127.0.0.1', () => r()));
+  const port = (svc.address() as { port: number }).port;
+  const ecdh = createECDH('prime256v1'); ecdh.generateKeys();
+  const sub = { endpoint: `http://127.0.0.1:${port}/push/${Date.now()}`, keys: { p256dh: ecdh.getPublicKey().toString('base64url'), auth: randomBytes(16).toString('base64url') } };
+  await page.addInitScript((s) => {
+    let current: unknown = null;
+    const make = () => ({ endpoint: s.endpoint, toJSON: () => s, unsubscribe: async () => { current = null; return true; } });
+    PushManager.prototype.subscribe = async function () { current = make(); return current as PushSubscription; };
+    PushManager.prototype.getSubscription = async function () { return current as PushSubscription | null; };
+  }, sub);
+  try {
+    await context.grantPermissions(['notifications'], { origin: 'http://localhost:3000' });
+    await registerIn(page, 'push');
+    await page.goto('/notifications');
+    const box = page.getByTestId('push-toggle');
+    await box.getByRole('button', { name: 'Turn on push' }).click();
+    await expect(box.getByText('On in this browser.')).toBeVisible({ timeout: 20_000 });
+    await box.getByRole('button', { name: 'Send a test' }).click();
+    await expect(box.getByRole('status')).toHaveText('Test sent.');
+    await expect.poll(() => got.length, { timeout: 40_000 }).toBeGreaterThan(0); // the delivery job runs every 15 s
+    expect(got[0]).toMatchObject({ method: 'POST', encoding: 'aes128gcm' });
+    expect(got[0].bytes).toBeGreaterThan(80); // encrypted, never the plain text
+    await box.getByRole('button', { name: 'Turn off push' }).click();
+    await expect(box.getByRole('button', { name: 'Turn on push' })).toBeVisible();
+  } finally { svc.close(); }
+});

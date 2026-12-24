@@ -174,11 +174,12 @@ export const notificationPrefsSchema = z.object({
   achievements: z.boolean(),
   referrals: z.boolean(),
   emailDigest: z.boolean(),        // weekly email summary; off by default (consent)
+  push: z.boolean(),               // web push to browsers the player turned it on in; off by default (OPS-010)
   quietStart: z.number().int().min(0).max(23),
   quietEnd: z.number().int().min(0).max(23),
 });
 export type NotificationPrefs = z.infer<typeof notificationPrefsSchema>;
-export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { challengeBeaten: true, quests: true, achievements: true, referrals: true, emailDigest: false, quietStart: 22, quietEnd: 7 };
+export const DEFAULT_NOTIFICATION_PREFS: NotificationPrefs = { challengeBeaten: true, quests: true, achievements: true, referrals: true, emailDigest: false, push: false, quietStart: 22, quietEnd: 7 };
 
 export async function prefsFor(db: Db, userId: string): Promise<NotificationPrefs> {
   const r = await db.query<{ prefs: unknown }>('SELECT prefs FROM notification_prefs WHERE user_id=$1', [userId]);
@@ -186,7 +187,7 @@ export async function prefsFor(db: Db, userId: string): Promise<NotificationPref
   return { ...DEFAULT_NOTIFICATION_PREFS, ...(p.success ? p.data : {}) };
 }
 
-/** Quiet hours apply to email only (in-app notices wait silently in the inbox). Hours are UTC until locale time zones ship. */
+/** Quiet hours apply to email and push (in-app notices wait silently in the inbox). Hours are UTC until locale time zones ship. */
 export function inQuietHours(prefs: NotificationPrefs, now = new Date()): boolean {
   const h = now.getUTCHours();
   if (prefs.quietStart === prefs.quietEnd) return false;

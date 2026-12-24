@@ -4,6 +4,7 @@ import type pg from 'pg';
 import { config } from './config';
 import { csrfGuard, loadUser } from './auth';
 import { ApiError, correlationId, errorHandler, requestLog } from './http';
+import { telemetryFromEnv, tracing } from './services/telemetry';
 import { authRoutes } from './routes/auth';
 import { gameRoutes } from './routes/games';
 import { playRoutes } from './routes/play';
@@ -30,6 +31,7 @@ import { devCommunityRoutes } from './routes/devcommunity';
 import { devTestingRoutes } from './routes/devtesting';
 import { creationRoutes } from './routes/creations';
 import { marketplaceRoutes } from './routes/marketplace';
+import { pushRoutes } from './routes/push';
 import { handleWebhook, WebhookError } from './services/payments';
 import { familyRoutes } from './routes/family';
 import { roomRoutes } from './routes/rooms';
@@ -49,7 +51,7 @@ function securityHeaders(_req: Request, res: Response, next: NextFunction) {
 /** CORS: only the portal origin, with credentials. Games origin is deliberately NOT allowed. */
 function cors(req: Request, res: Response, next: NextFunction) {
   const origin = req.header('origin');
-  if (origin && origin === config.webOrigin) {
+  if (origin && (origin === config.webOrigin || (config.adminOrigin && origin === config.adminOrigin))) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
     res.setHeader('Vary', 'Origin');
@@ -70,7 +72,7 @@ export function createApp(db: pg.Pool) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.isProd ? 1 : false);
-  app.use(correlationId, requestLog, securityHeaders, cors);
+  app.use(correlationId, tracing(telemetryFromEnv()), requestLog, securityHeaders, cors);
   // Payment webhooks are verified against the exact bytes the provider signed, so keep them.
   app.use(express.json({ limit: '64kb', verify: (req, _res, buf) => { if ((req as { url?: string }).url?.startsWith('/api/v1/payments/webhook/')) (req as unknown as { rawBody: Buffer }).rawBody = buf; } }));
   app.use(cookieParser());
@@ -124,6 +126,7 @@ export function createApp(db: pg.Pool) {
   v1.use(devTestingRoutes(db));
   v1.use(creationRoutes(db));
   v1.use(marketplaceRoutes(db));
+  v1.use(pushRoutes(db));
   v1.use((_req, _res, next) => next(new ApiError(404, 'not_found', 'Unknown API route')));
   app.use('/api/v1', v1);
   app.use((_req, res) => { res.status(404).json({ error: { code: 'not_found', message: 'Not found' } }); });

@@ -306,7 +306,7 @@ export function meRoutes(db: pg.Pool) {
           await tx.query('UPDATE groups SET owner_id=$2 WHERE id=$1', [g.id, next.user_id]);
         } else await tx.query("UPDATE groups SET status='removed' WHERE id=$1", [g.id]);
       }
-      for (const t of ['group_members', 'follows', 'wishlists', 'game_data']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
+      for (const t of ['group_members', 'follows', 'wishlists', 'game_data', 'push_subscriptions']) await tx.query(`DELETE FROM ${t} WHERE user_id=$1`, [u.id]);
       await tx.query('DELETE FROM creations WHERE author_id=$1', [u.id]);
       await tx.query('DELETE FROM playlists WHERE owner_id=$1', [u.id]);
       await tx.query('UPDATE ad_views SET user_id=NULL WHERE user_id=$1', [u.id]);

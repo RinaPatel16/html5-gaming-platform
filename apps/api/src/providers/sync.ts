@@ -98,6 +98,11 @@ async function upsertOne(db: pg.Pool, adapter: ProviderAdapter, g: ProviderGame,
 }
 
 /** Scheduled sync (PRV-003): runs every adapter while the provider flag is on. Off unless PROVIDER_SYNC_HOURS is set. */
+/** One scheduled sync of every registered provider; "switched off" is not an error. */
+export async function runProviderSync(db: pg.Pool, adapters: ProviderAdapter[]) {
+  for (const a of adapters) await syncProvider(db, a, { trigger: 'scheduled' }).catch((e) => { if (!/switched off/.test(String((e as Error).message))) throw e; });
+}
+
 export function startProviderSyncJob(db: pg.Pool, adapters: ProviderAdapter[], everyMs: number, onError: (e: unknown) => void) {
   const t = setInterval(() => {
     for (const a of adapters) syncProvider(db, a, { trigger: 'scheduled' }).catch((e) => { if (!/switched off/.test(String((e as Error).message))) onError(e); });
