@@ -21,6 +21,7 @@ Skipped by design: the Web Vitals tests on Firefox and WebKit (those engines do 
 Run 2026-12-24: `docker build` of api.Dockerfile and web.Dockerfile (through this environment's proxy, with its CA passed as the optional `ca` build secret), then `docker compose up` with ports moved off the local dev stack. Postgres became healthy; the API applied all 31 migrations and seeded; `/health` 200, `/api/v1/games` listed the catalogue; the games origin served `prism-breaker/index.html` (200); the web container rendered `/` and `/games` with the catalogue from the API. Stack and volume removed afterwards.
 
 ## Phase 8 notes
+- CI runs 51584933696 (65e6208) and 51588485298 (d25aea7): API, unit and most E2E passed; failures were the phone step of the educator test (Chromium and Firefox: the test read the text code before it was sent) and the kiosk idle reset on Firefox (the clock was moved once while the idle timer was still being set). Both tests now wait properly and passed locally on Chromium; the next CI run checks Firefox and WebKit.
 - New E2E tests: plain-language search, concierge, swipe feed and retro page; coach tip and adaptive help after practice runs, yearbook, journey and shared replays; phone as controller (two browser contexts); React Native WebView (Android WebView profile with a stand-in app bridge, not a real device).
 
 ## Phase 7 notes

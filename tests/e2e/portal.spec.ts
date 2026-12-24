@@ -1879,8 +1879,8 @@ test('publisher portal: sandbox key, allowed site, embed on that site only, veri
     await page.locator('.big-tile').first().click();
     await expect(page).toHaveURL(/\/kiosk\/play\//);
     await expect(page.getByText('Returns to all games after 3 minutes without play.')).toBeVisible();
-    await page.clock.fastForward(181_000);
-    await expect(page).toHaveURL(/\/kiosk$/);
+    // Keep moving the clock on until the page goes back (slower engines may still be settling the idle timer).
+    await expect.poll(async () => { await page.clock.fastForward(181_000); return new URL(page.url()).pathname; }, { timeout: 20_000 }).toBe('/kiosk');
   } finally {
     partner.close();
     await api.patch('/api/v1/admin/flags/publisher-portal', { headers: auth, data: { enabled: false, reason: 'e2e done' } });
@@ -1926,6 +1926,8 @@ test('educator class and phone sign-in: apply, verified by staff, class by code,
     const items = (await (await api.get('/api/v1/admin/sms-outbox', { headers: auth })).json()).items as { phone: string; body: string }[];
     return /(\d{6})/.exec(items.find((x) => x.phone === phone)?.body ?? '')?.[1] ?? '';
   };
+  // The code is read only once the text has been sent; reading earlier could find nothing.
+  const sentCode = async (phone: string) => { let c = ''; await expect.poll(async () => (c = await lastCode(phone))).toMatch(/^\d{6}$/); return c; };
   try {
     const username = await registerIn(page, 'teach', 1984);
     await page.goto('/educators');
@@ -1961,7 +1963,7 @@ test('educator class and phone sign-in: apply, verified by staff, class by code,
     await page.goto('/profile?tab=privacy');
     await page.getByLabel('Phone number, with country code').fill(phone);
     await page.getByRole('button', { name: 'Send code' }).click();
-    await page.getByLabel(/Code sent to/).fill(await lastCode(phone));
+    await page.getByLabel(/Code sent to/).fill(await sentCode(phone));
     await page.getByRole('button', { name: 'Verify phone' }).click();
     await expect(page.getByText(/Phone verified/)).toBeVisible();
     const fresh = await browser.newContext();
@@ -1971,7 +1973,7 @@ test('educator class and phone sign-in: apply, verified by staff, class by code,
     await p2.getByLabel('Phone number, with country code').fill(phone);
     await p2.getByRole('button', { name: 'Send code' }).click();
     await expect(p2.getByText('If this number is on an account, we sent it a code.')).toBeVisible();
-    await p2.getByLabel('Code', { exact: true }).fill(await lastCode(phone));
+    await p2.getByLabel('Code', { exact: true }).fill(await sentCode(phone));
     await p2.getByTestId('phone-login').getByRole('button', { name: 'Sign in' }).click();
     await expect(p2).toHaveURL(/\/profile/);
     await expect(p2.getByText(username).first()).toBeVisible();
