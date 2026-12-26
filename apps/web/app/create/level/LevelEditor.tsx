@@ -1,6 +1,5 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { useHydrated } from '@/lib/useHydrated';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/client-api';
 
@@ -36,9 +35,8 @@ export function LevelEditor() {
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
   };
   const bricks = rows.join('').replace(/\./g, '').length;
-  const hydrated = useHydrated();
   return (
-    <fieldset className="stack" disabled={!hydrated} aria-busy={!hydrated} style={{ maxWidth: 640, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+    <div className="stack" style={{ maxWidth: 640 }}>
       <h1>{id ? 'Edit your level' : 'Make a Prism Breaker level'}</h1>
       <p className="muted">Pick a brick, then click or tap the grid to place it. Click a brick again to clear it. Up to {MAX_ROWS} rows and 12 prisms.</p>
       <div className="field"><label htmlFor="lvl-title">Level name</label><input id="lvl-title" required minLength={3} maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
@@ -74,6 +72,6 @@ export function LevelEditor() {
         <button className="btn ghost" onClick={() => void save(true)}>Save and share</button>
       </div>
       <p className="small muted">Sharing sends your level to a moderator. Players under 16 can make and play levels but not share them.</p>
-    </fieldset>
+    </div>
   );
 }

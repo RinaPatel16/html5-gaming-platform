@@ -24,20 +24,25 @@ export function SwipeFeed({ games }: { games: GameCard[] }) {
   const go = (i: number) => {
     const el = ref.current?.querySelector<HTMLElement>(`[data-i="${Math.max(0, Math.min(games.length, i))}"]`);
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    el?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' }); el?.focus({ preventScroll: true });
+    // Scroll the feed only: scrollIntoView would also move the page and slide the card under the sticky header.
+    if (el && ref.current) ref.current.scrollTo({ top: el.offsetTop, behavior: reduced ? 'auto' : 'smooth' });
+    el?.focus({ preventScroll: true });
   };
   const onKey = (e: React.KeyboardEvent) => {
     if (playing) return;
     if (e.key === 'ArrowDown' || e.key === 'PageDown' || e.key === 'j') { e.preventDefault(); go(active + 1); }
     if (e.key === 'ArrowUp' || e.key === 'PageUp' || e.key === 'k') { e.preventDefault(); go(active - 1); }
   };
-  const start = async (g: GameCard) => setPlaying(await api<GameDetail>(`/games/${g.slug}`));
+  const start = async (g: GameCard, i: number) => {
+    if (i !== active) { setActive(i); go(i); } // Play on a card that is only partly on screen brings it fully into view first
+    setPlaying(await api<GameDetail>(`/games/${g.slug}`));
+  };
   return (
     <div className="stack" style={{ gap: 8 }}>
       <h1 className="sr-only">Swipe to play</h1>
       <p className="small muted" style={{ margin: 0 }}>Swipe up or press ↓ for the next game. <Link href="/games">See all games as a list</Link></p>
       <div ref={ref} className="swipe-feed" onKeyDown={onKey} data-testid="swipe-feed" role="feed" aria-label="Games, one at a time" aria-busy="false"
-        style={{ height: 'min(80vh, 760px)', overflowY: 'auto', scrollSnapType: 'y mandatory', borderRadius: 16, background: 'var(--card)' }}>
+        style={{ position: 'relative', height: 'min(80vh, 760px)', overflowY: 'auto', scrollSnapType: 'y mandatory', borderRadius: 16, background: 'var(--card)' }}>
         {games.map((g, i) => (
           <article key={g.slug} data-i={i} tabIndex={0} aria-posinset={i + 1} aria-setsize={games.length + 1} aria-labelledby={`sw-${g.slug}`}
             style={{ height: '100%', scrollSnapAlign: 'start', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, padding: 16, textAlign: 'center' }}>
@@ -51,7 +56,7 @@ export function SwipeFeed({ games }: { games: GameCard[] }) {
                 <p style={{ margin: 0, maxWidth: 420 }}>{g.shortDescription}</p>
                 <p className="small muted" style={{ margin: 0 }}>About {g.sessionMinutes} min · {g.moods.join(', ')}</p>
                 <div className="row" style={{ justifyContent: 'center' }}>
-                  <button className="btn" onClick={() => start(g)} disabled={active !== i}>▶ Play {g.title}</button>
+                  <button className="btn" onClick={() => void start(g, i)}>▶ Play {g.title}</button>
                   <Link className="btn ghost" href={`/game/${g.slug}`}>Details</Link>
                 </div>
               </>

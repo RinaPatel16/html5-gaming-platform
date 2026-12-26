@@ -1153,7 +1153,7 @@ test('community: forum thread and reply, a review after playing, a poll vote and
 
   // Polls and ideas (SOC-014).
   await page.goto('/community');
-  const poll = page.locator('fieldset', { hasText: `Favourite puzzle ${tag}?` });
+  const poll = page.locator('fieldset:not(.hydration-gate)', { hasText: `Favourite puzzle ${tag}?` });
   await poll.getByRole('button', { name: 'Pair Bloom' }).click();
   await expect(poll.getByText('Pair Bloom (your vote)')).toBeVisible();
   await expect(poll.getByText('100%')).toBeVisible();

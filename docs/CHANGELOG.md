@@ -5,6 +5,9 @@
 - The games site now lets builds compile WebAssembly and run blob: scripts and workers, which Unity and other engines need. Inline scripts, JavaScript eval and outside requests are still blocked.
 - The SDK says hello when it starts, and the platform answers by sending the session again, so engines that start after the page has loaded no longer miss it.
 - The SDK is also published as a module (h5-sdk-v1.mjs).
+- Fix: fields and buttons typed into or pressed before a page had finished loading lost their input (seen in WebKit: a sign-in and a level name arrived empty). Page controls now stay disabled until the page is ready; links work straight away.
+- Fix: the swipe feed scrolls only itself (it used to move the whole page and slide the card under the header), and Play works on any card.
+- Fix: content scrolled into view lands below the sticky header (WCAG 2.4.11).
 - Fix: "Send a test" for push notifications now arrives during quiet hours too, because the player just asked for it.
 
 ## Phase 8: innovation

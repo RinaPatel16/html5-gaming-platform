@@ -28,6 +28,9 @@
 html, body { margin: 0; }
 /* Anything scrolled into view (keyboard focus, links to #anchors) lands below the sticky header, not under it (WCAG 2.4.11). */
 html { scroll-padding-top: calc(var(--header-h) + 8px); }
+/* HydrationGate: no box of its own, and no greyed-out flash while the page gets ready. */
+.hydration-gate { display: contents; }
+.hydration-gate[disabled] :disabled { opacity: 1; cursor: progress; }
 body { font-family: var(--font); background: var(--bg); color: var(--text); line-height: 1.5; -webkit-font-smoothing: antialiased; }
 a { color: inherit; }
 img { max-width: 100%; display: block; }

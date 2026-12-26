@@ -1,3 +1,4 @@
+import { HydrationGate } from '@/components/HydrationGate';
 import type { Metadata, Viewport } from 'next';
 import Link from 'next/link';
 import { ServiceWorker } from '@/components/ServiceWorker';
@@ -67,7 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <LocaleProvider locale={locale}>
-        {bare ? <main id="main" className="bare">{children}</main> : <>
+        {bare ? <main id="main" className="bare"><HydrationGate>{children}</HydrationGate></main> : <>
         <a className="skip" href="#main">{t('skip')}</a>
         <ServiceWorker />
         <PageViews />
@@ -83,7 +84,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Sidebar />
           <div>
             {/* Page bodies are English for now: say so, so screen readers and text direction stay right (I18N-001). */}
-            <main id="main" {...(locale !== 'en' ? { lang: 'en', dir: 'ltr' } : {})}>{children}</main>
+            <main id="main" {...(locale !== 'en' ? { lang: 'en', dir: 'ltr' } : {})}><HydrationGate>{children}</HydrationGate></main>
             <footer className="footer">
               <nav aria-label={t('footer.nav')}>
                 {FOOTER.map(([href, key]) => <Link key={href} href={h(href)}>{t(key)}</Link>)}

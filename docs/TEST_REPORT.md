@@ -20,6 +20,12 @@ Skipped by design: the Web Vitals tests on Firefox and WebKit (those engines do 
 ## Docker compose
 Run 2026-12-24: `docker build` of api.Dockerfile and web.Dockerfile (through this environment's proxy, with its CA passed as the optional `ca` build secret), then `docker compose up` with ports moved off the local dev stack. Postgres became healthy; the API applied all 31 migrations and seeded; `/health` 200, `/api/v1/games` listed the catalogue; the games origin served `prism-breaker/index.html` (200); the web container rendered `/` and `/games` with the catalogue from the API. Stack and volume removed afterwards.
 
+## WebKit and Firefox CI failures (2026-12-26)
+CI now prints, on failure, what each failed test saw (console and page errors, failed requests, from the Playwright traces) and the API's error lines, because artifacts cannot be downloaded here. A manual "Browser debug" workflow runs one browser or all three, on any commit.
+- WebKit alone on today's code: 68 / 68 passed twice (rate limits on: run 51911249842; off: 51911252030). All three browsers on the commit before today's changes (6e2588d): 215 passed (51916579949).
+- Failing full runs showed one cause: actions before the page had hydrated. WebKit, "player creations": POST /creations returned 400 (the level name typed before hydration was lost). WebKit, "admin users": POST /auth/login returned 400 (empty sign-in). Firefox, "swipe": the feed's own scrolling moved the page and the Play button went under the sticky header, then the card was no longer the active one and its button stayed disabled. The live room failure (WebKit, 51906689406) had no trace (it ran before the diagnostics existed); its pattern, a game frame that never got going right after the page loaded, fits the same cause, but that is not proven.
+- Fixed in the product (see CHANGELOG), not by longer waits; the 15 s waits added earlier were removed. One test locator was narrowed (`fieldset:not(.hydration-gate)`).
+
 ## Developer kits (2026-12-26)
 - API: `developers.test.ts` DEV-014 now has 3 tests: the starters as before; the games-site policy; Unity and Construct stand-in builds through file checks and browser certification. Before the policy change the Unity stand-in failed certification ("Loading the script 'blob:…' violates … script-src 'self'"). A Construct stand-in that starts after the page has loaded got no session without the new hello answer, and became ready with it (checked by hand in Chromium).
 - SDK: 2 new tests for the hello handshake (22 / 22).
