@@ -5,7 +5,7 @@
 - [x] Cloud-save bridge in games
 - [x] Challenge Links
 - [x] Password reset and change
-- [ ] Email verification on sign-up (uses the same mailer)
+- [x] Email verification on sign-up (USR-023: built and tested earlier; this line had not been ticked)
 - [ ] Real Gmail delivery (needs owner app password)
 - [x] Firefox/WebKit E2E (CI)
 - [x] Nonce-based CSP for web (done in apps/web/proxy.ts)

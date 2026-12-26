@@ -147,8 +147,10 @@ async function certifyNow(entryUrl: string, gamesOrigin: string): Promise<CertRe
   const host = express();
   host.get('/', (_req, res) => {
     res.type('html').send(`<!doctype html><html><body style="margin:0"><iframe id="f" sandbox="allow-scripts allow-same-origin allow-pointer-lock" style="width:360px;height:640px;border:0"></iframe><script>
-      window.log=[];addEventListener('message',e=>{if(e.origin===${JSON.stringify(gamesOrigin)})log.push({at:performance.now(),type:e.data&&e.data.type,data:e.data});});
-      const f=document.getElementById('f');f.onload=()=>{window.loadedAt=performance.now();f.contentWindow.postMessage({protocol:'h5p',v:1,type:'HOST_INIT',payload:{sessionNonce:'cert',mode:'practice',seed:12345,muted:true,reducedMotion:false,locale:'en'}},${JSON.stringify(gamesOrigin)});};
+      const INIT={protocol:'h5p',v:1,type:'HOST_INIT',payload:{sessionNonce:'cert',mode:'practice',seed:12345,muted:true,reducedMotion:false,locale:'en'}};let loaded=false;
+      window.log=[];addEventListener('message',e=>{if(e.origin!==${JSON.stringify(gamesOrigin)})return;log.push({at:performance.now(),type:e.data&&e.data.type,data:e.data});
+        if(loaded&&e.data&&e.data.type==='GAME_HELLO')f.contentWindow.postMessage(INIT,${JSON.stringify(gamesOrigin)});});
+      const f=document.getElementById('f');f.onload=()=>{window.loadedAt=performance.now();loaded=true;f.contentWindow.postMessage(INIT,${JSON.stringify(gamesOrigin)});};
       f.src=${JSON.stringify(entryUrl)}+'?host='+encodeURIComponent(location.origin);
     </script></body></html>`);
   });
@@ -176,7 +178,7 @@ async function certifyNow(entryUrl: string, gamesOrigin: string): Promise<CertRe
     const msgs = await page.evaluate(() => (window as unknown as { log: { data: unknown }[] }).log.map((m) => m.data));
     const malformed = msgs.filter((m) => !m || typeof m !== 'object' || (m as { protocol?: string }).protocol !== 'h5p').length;
     // The player drops anything sent before the session starts (it carries no session nonce), so a game that does that looks broken to players.
-    const early = msgs.filter((m) => m && typeof m === 'object' && (m as { protocol?: string }).protocol === 'h5p' && (m as { nonce?: string }).nonce !== 'cert').length;
+    const early = msgs.filter((m) => m && typeof m === 'object' && (m as { protocol?: string }).protocol === 'h5p' && (m as { type?: string }).type !== 'GAME_HELLO' && (m as { nonce?: string }).nonce !== 'cert').length;
     checks.push({ id: 'protocol', ok: malformed === 0 && early === 0, detail: malformed ? `${malformed} messages were not valid SDK messages` : early ? `${early} messages were sent before the session started; the player ignores them. Wait for init before calling the SDK.` : `${msgs.length} SDK messages, all valid` });
     // Pause and resume must not break the game.
     await page.evaluate((o) => { const f = document.getElementById('f') as HTMLIFrameElement; f.contentWindow!.postMessage({ protocol: 'h5p', v: 1, type: 'HOST_PAUSE', payload: {} }, o); f.contentWindow!.postMessage({ protocol: 'h5p', v: 1, type: 'HOST_RESUME', payload: {} }, o); }, gamesOrigin);

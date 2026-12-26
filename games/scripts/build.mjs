@@ -56,6 +56,8 @@ writeFileSync(join(root, 'dist', 'perf.json'), JSON.stringify({ builtAt: new Dat
 // Developer SDK (DEV-014): one self-contained file developers include in their own builds as sdk/h5-sdk-v1.js.
 mkdirSync(join(root, 'dist', 'sdk'), { recursive: true });
 await build({ entryPoints: [join(root, '..', 'packages', 'sdk', 'src', 'client.ts')], bundle: true, minify: true, format: 'iife', globalName: 'JoyloopSDK', target: ['es2020'], outfile: join(root, 'dist', 'sdk', 'h5-sdk-v1.js'), legalComments: 'none' });
+// The same SDK as an ES module, for engines whose scripts are modules (Construct 3).
+await build({ entryPoints: [join(root, '..', 'packages', 'sdk', 'src', 'client.ts')], bundle: true, minify: true, format: 'esm', target: ['es2020'], outfile: join(root, 'dist', 'sdk', 'h5-sdk-v1.mjs'), legalComments: 'none' });
 console.log('Built games:\n  ' + report.join('\n  '));
 
 // Starter games for the developer academy (DEV-014), zipped ready to upload: the SDK (and Phaser for the Phaser one)
@@ -71,6 +73,16 @@ console.log('Built games:\n  ' + report.join('\n  '));
     if (name === 'phaser') files['lib/phaser.min.js'] = new Uint8Array(phaser);
     const out = join(root, 'dist', 'starters', name);
     for (const [f, data] of Object.entries(files)) { mkdirSync(dirname(join(out, f)), { recursive: true }); writeFileSync(join(out, f), data); }
+    writeFileSync(join(root, 'dist', 'starters', `${name}.zip`), zipSync(files, { level: 9 }));
+  }
+  // Engine kits (DEV-014): project files for Unity and Construct, with the SDK in the place each engine needs it.
+  const walk = (dir, pre = '') => readdirSync(dir, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(join(dir, e.name), `${pre}${e.name}/`) : [[`${pre}${e.name}`, new Uint8Array(readFileSync(join(dir, e.name)))]]);
+  const kits = {
+    'unity-kit': { 'Assets/WebGLTemplates/Joyloop/sdk/h5-sdk-v1.js': new Uint8Array(sdkFile) },
+    'construct-kit': { 'h5-sdk-v1.mjs': new Uint8Array(readFileSync(join(root, 'dist', 'sdk', 'h5-sdk-v1.mjs'))) },
+  };
+  for (const [name, extra] of Object.entries(kits)) {
+    const files = { ...Object.fromEntries(walk(join(root, 'starters', name))), ...extra };
     writeFileSync(join(root, 'dist', 'starters', `${name}.zip`), zipSync(files, { level: 9 }));
   }
 }

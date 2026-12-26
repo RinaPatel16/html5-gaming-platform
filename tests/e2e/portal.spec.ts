@@ -1580,9 +1580,9 @@ test('SDK inspector: frames a build, logs every message, simulates the host and 
   await expect(page.getByText('Use https:// or a localhost address')).toBeVisible();
 });
 
-test('developer academy: the starter downloads exist and the starter game runs in the inspector', async ({ page, request }) => {
+test('developer academy: the starter and engine kit downloads exist and the starter game runs in the inspector', async ({ page, request }) => {
   await page.goto('/developers/academy');
-  for (const id of ['starter-plain', 'starter-phaser']) {
+  for (const id of ['starter-plain', 'starter-phaser', 'kit-unity', 'kit-construct']) {
     const href = await page.getByTestId(id).getAttribute('href');
     const res = await request.get(href!);
     expect(res.ok(), href!).toBe(true);

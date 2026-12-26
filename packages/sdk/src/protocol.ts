@@ -6,6 +6,16 @@
 export const PROTOCOL = 'h5p' as const;
 export const PROTOCOL_VERSION = 1 as const;
 export const MAX_MESSAGE_BYTES = 64 * 1024;
+/**
+ * GAME_HELLO: the one message a game sends before it has a session. The SDK sends it when it is created, so an engine
+ * that creates the SDK late (after the frame's load event, when the host has already sent HOST_INIT) still gets its
+ * session: the host answers a hello by sending the current HOST_INIT again. It carries nothing else.
+ */
+export const GAME_HELLO = 'GAME_HELLO' as const;
+export function isHello(raw: unknown): boolean {
+  return typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.keys(raw).length === 3
+    && (raw as Record<string, unknown>).protocol === PROTOCOL && (raw as Record<string, unknown>).v === PROTOCOL_VERSION && (raw as Record<string, unknown>).type === GAME_HELLO;
+}
 export const MAX_SAVE_BYTES = 16 * 1024;
 export const MAX_REPLAY_BYTES = 48 * 1024;
 /** A player-made level or mini game (STU-011, STU-013): plain settings our own games read, never code. */

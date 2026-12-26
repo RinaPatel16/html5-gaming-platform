@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{{ PRODUCT_NAME }}}</title>
+  <link rel="stylesheet" href="TemplateData/style.css">
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1" data-loader="Build/{{{ LOADER_FILENAME }}}" data-data="Build/{{{ DATA_FILENAME }}}"
+    data-framework="Build/{{{ FRAMEWORK_FILENAME }}}" data-code="Build/{{{ CODE_FILENAME }}}"
+    data-company="{{{ COMPANY_NAME }}}" data-product="{{{ PRODUCT_NAME }}}" data-version="{{{ PRODUCT_VERSION }}}"></canvas>
+  <!-- No inline scripts: the games site only runs script files from the build. -->
+  <script src="sdk/h5-sdk-v1.js"></script>
+  <script src="TemplateData/joyloop.js"></script>
+</body>
+</html>

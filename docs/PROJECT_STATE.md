@@ -1,6 +1,6 @@
 # Project state
 
-Last updated: 2026-12-24 (Phase 8 complete: all 13 innovation requirements tested. Every phase is now built; what is left needs the owner or an outside party)
+Last updated: 2026-12-26 (Unity and Construct developer kits added and tested in stand-in builds; email verification confirmed done. Every phase is built; what is left needs the owner or an outside party)
 
 ## Progress (count-based, see ADR-010)
 **Overall: 92.9% complete** (364 of 392 requirements tested; 14 more implemented but not yet fully tested; 4 intentionally excluded and tracked)
@@ -39,6 +39,7 @@ Last updated: 2026-12-24 (Phase 8 complete: all 13 innovation requirements teste
 Brand Joyloop · localhost hosting until complete · owner does legal review · owner Gmail as temporary sender (app password needed for real delivery).
 
 ## Recently added
+2026-12-26: Unity and Construct kits for developers (DEV-014 still Implemented: tested with stand-in builds, not real exports). The games site now allows WebAssembly and blob: scripts (ADR-019); the SDK re-asks for its session when an engine starts late.
 2026-12-24: Phase 8 complete (100%, 13/13): plain-language search, Play Concierge, yearbook, skill journey, practice coach, adaptive help, replay sharing, portable profile codes, phone as controller, co-play recommendations, licensed retro collections, swipe feed, React Native readiness.
 2026-12-24: Phase 7 complete (90.5%; DIS-043 and MKT-011 deferred for legal review). Search benchmark in docs/perf/SEARCH_BENCHMARK.md.
 2026-12-24: Phase 6 complete (94.7%). Docker check, competitor rechecks, Phase 7 and Phase 8 are next.

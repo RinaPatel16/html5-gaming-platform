@@ -62,6 +62,10 @@ describe('OPS-010: web push', () => {
     expect(states.find((s) => s.title === 'Achievement unlocked')!.push_state).toBe('kind-off');
     expect(states.find((s) => s.title === 'Sleep tight')!.push_state).toBe('quiet-hours');
     expect(hits.filter((x) => x.url === '/push/one')).toHaveLength(1);
+    // A test the player asks for is sent even in quiet hours (they just pressed the button).
+    await as(tok).post('/me/push/test').expect(200);
+    expect((await pool.query("SELECT push_state FROM notifications WHERE user_id=$1 AND dedupe_key LIKE 'push-test:%'", [id])).rows[0].push_state).toBe('sent');
+    expect(hits.filter((x) => x.url === '/push/one')).toHaveLength(2);
     // A browser that dropped its subscription (410) is removed.
     await as(tok).put('/me/notification-prefs', { quietStart: 0, quietEnd: 0 }).expect(200);
     status = 410;

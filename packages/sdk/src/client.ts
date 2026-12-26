@@ -4,7 +4,7 @@
  * Works standalone (no parent) so a game can be developed and tested on its own.
  */
 import { selectBridge, toBridgeEvents, type PortalBridge } from './bridge';
-import { PAD_KEYS, PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation, type Skin } from './protocol';
+import { GAME_HELLO, PAD_KEYS, PROTOCOL, PROTOCOL_VERSION, validateHostMessage, type Capability, type GameEventType, type HostMessage, type HostPayloadMap, type PayloadMap, type PlayMode, type ControlSettings, type Ghost, type RequestOp, type Creation, type Skin } from './protocol';
 
 /** token is null when the game runs on its own, outside the platform. */
 export interface Identity { token: string | null; playerId: string; name: string | null; guest: boolean }
@@ -72,6 +72,8 @@ export class H5Game {
       else if (c === 'resume') this.handlers.resume?.();
       else { this.muted = c === 'mute'; this.handlers.settings?.({ muted: this.muted, reducedMotion: this.reducedMotion }); }
     });
+    // Say hello, so a host that already sent HOST_INIT (before this SDK existed) sends it again.
+    if (this.embedded) this.win.parent.postMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: GAME_HELLO }, this.parentOrigin);
     if (!this.embedded) {
       // Standalone: simulate host init on next tick so games have one code path.
       setTimeout(() => this.handlers.init?.({ sessionNonce: 'standalone', mode: 'practice', seed: this.seed, muted: false, reducedMotion: this.reducedMotion, locale: 'en' }), 0);
@@ -87,6 +89,7 @@ export class H5Game {
     switch (msg.type) {
       case 'HOST_INIT': {
         const p = msg.payload as HostPayloadMap['HOST_INIT'];
+        if (p.sessionNonce === this.nonce) break; // the same session again (an answer to our hello): already started
         this.nonce = p.sessionNonce; this.mode = p.mode; this.seed = p.seed; this.muted = p.muted; this.reducedMotion = p.reducedMotion;
         this.serverReveal = !!p.reveal; this.fixedVariant = p.variant; this.ghost = p.ghost; this.startLevel = p.startLevel; this.creation = p.creation; this.skin = p.skin; this.applyControls(p.controls ?? {});
         this.handlers.init?.(p); break;

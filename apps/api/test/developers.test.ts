@@ -255,3 +255,61 @@ describe('DEV-014: academy starter games', () => {
     }
   }, 120_000);
 });
+
+describe('DEV-014: Unity and Construct kits in export-shaped stand-in builds', () => {
+  const root = join(__dirname, '..', '..', '..');
+  const kit = (p: string) => readFileSync(join(root, 'games', 'starters', p), 'utf8');
+  const fx = (p: string) => readFileSync(join(__dirname, 'fixtures', 'engine-standins', p), 'utf8');
+  const sdk = (ext: string) => new Uint8Array(readFileSync(join(root, 'games', 'dist', 'sdk', `h5-sdk-v1.${ext}`)));
+  // (module (import "env" "JoyloopInit" (func)) (func (export "main") call 0)): real WebAssembly that calls the plugin.
+  const WASM = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+    0x02, 0x13, 0x01, 0x03, ...strToU8('env'), 0x0b, ...strToU8('JoyloopInit'), 0x00, 0x00,
+    0x03, 0x02, 0x01, 0x00, 0x07, 0x08, 0x01, 0x04, ...strToU8('main'), 0x00, 0x01, 0x0a, 0x06, 0x01, 0x04, 0x00, 0x10, 0x00, 0x0b]);
+
+  function unityBuild() {
+    const T = 'unity-kit/Assets/WebGLTemplates/Joyloop/';
+    // Unity fills in the template variables when it builds.
+    const vars: Record<string, string> = { PRODUCT_NAME: 'Stand-in', COMPANY_NAME: 'Example', PRODUCT_VERSION: '1.0', LOADER_FILENAME: 'standin.loader.js', DATA_FILENAME: 'standin.data', FRAMEWORK_FILENAME: 'standin.framework.js', CODE_FILENAME: 'standin.wasm' };
+    const index = kit(`${T}index.html`).replace(/\{\{\{ (\w+) \}\}\}/g, (_, k: string) => vars[k]!);
+    return zip({
+      'index.html': index, 'TemplateData/style.css': kit(`${T}TemplateData/style.css`), 'TemplateData/joyloop.js': kit(`${T}TemplateData/joyloop.js`),
+      'sdk/h5-sdk-v1.js': sdk('js'), 'thumb.svg': THUMB,
+      'Build/standin.loader.js': fx('unity.loader.js'),
+      'Build/standin.framework.js': fx('unity.framework.js').replace('/*JSLIB*/', kit('unity-kit/Assets/Plugins/WebGL/Joyloop.jslib')),
+      'Build/standin.data': new Uint8Array(4096).fill(7), 'Build/standin.wasm': WASM,
+    });
+  }
+  function constructBuild() {
+    return zip({
+      'index.html': fx('construct.index.html'), 'style.css': 'html,body{margin:0;height:100%;background:#000}',
+      'appmanifest.json': JSON.stringify({ name: 'Stand-in', short_name: 'Stand-in', start_url: 'index.html', display: 'fullscreen', icons: [] }),
+      'data.json': JSON.stringify({ mainScript: 'scripts/project/joyloop.js' }),
+      'scripts/supportcheck.js': 'window.supportOk = typeof WebAssembly === "object";', 'scripts/main.js': fx('construct.main.js'),
+      'workermain.js': 'onmessage = function () { postMessage("pong"); };',
+      'scripts/project/joyloop.js': kit('construct-kit/joyloop.js'), 'scripts/project/h5-sdk-v1.mjs': sdk('mjs'), 'thumb.svg': THUMB,
+    });
+  }
+
+  it('the games origin lets builds run WebAssembly, blob: scripts and workers, and still blocks inline and outside scripts', async () => {
+    const res = await request(createGamesApp()).get('/health');
+    const csp = res.headers['content-security-policy'] as string;
+    expect(csp).toContain("script-src 'self' blob: 'wasm-unsafe-eval'");
+    expect(csp).toContain("worker-src 'self' blob:");
+    expect(csp).not.toMatch(/'unsafe-inline'[^;]*;[^;]*worker|script-src[^;]*'unsafe-(inline|eval)'/);
+  });
+
+  it('both stand-ins pass the file checks and browser certification with the kits as shipped', async () => {
+    await pool.query("UPDATE feature_flags SET enabled=true WHERE key='developer-portal'");
+    const p = await player('enginekits');
+    await as(p.token).post('/dev/register', { slug: 'engine-kits', displayName: 'Engine Kits', agreeTerms: true }).expect(201);
+    const studio = (await as(p.token).get('/dev/me').expect(200)).body.studios[0].id;
+    for (const [name, build] of [['unity', unityBuild()], ['construct', constructBuild()]] as const) {
+      expect(checkBuild(new Uint8Array(build)).report, name).toMatchObject({ ok: true, sdk: true });
+      const gameId = (await as(p.token).post(`/dev/studios/${studio}/games`, { ...GAME, slug: `standin-${name}`, title: `Stand-in ${name}` }).expect(201)).body.id;
+      const b = (await upload(p.token, gameId, '1.0.0', build).expect(201)).body;
+      expect(b.status, name).toBe('ready');
+      const cert = (await as(p.token).post(`/dev/builds/${b.id}/certify`).expect(200)).body;
+      expect(cert.checks.filter((c: { ok: boolean }) => !c.ok), name).toEqual([]);
+    }
+  }, 120_000);
+});

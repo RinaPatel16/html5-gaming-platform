@@ -8,13 +8,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 const Code = ({ children }: { children: string }) => <pre style={{ overflowX: 'auto', background: 'var(--panel, #11182a)', padding: 12, borderRadius: 8 }}><code>{children}</code></pre>;
 
-/** Developer academy (DEV-014): tutorials and examples. The two starters are certified by the automated tests; the Construct and Unity guides are not tested with those tools yet and say so. */
+/** Developer academy (DEV-014): tutorials and examples. The two starters are certified by the automated tests; the Construct and Unity kits are certified in stand-in builds, not yet in real exports, and the page says so. */
 export default function Page() {
   return (
     <div className="stack" style={{ maxWidth: 860 }}>
       <h1>Developer academy</h1>
       <p>Everything you need to put an HTML5 game on the platform. Start from a working example, test it in the <a href="/developers/inspector">SDK inspector</a>, then upload it in the <a href="/developers">developer portal</a>.</p>
-      <nav aria-label="On this page"><ul><li><a href="#start">1. Start from an example</a></li><li><a href="#rules">2. The rules every build follows</a></li><li><a href="#sdk">3. The SDK</a></li><li><a href="#phaser">4. Phaser</a></li><li><a href="#construct">5. Construct</a></li><li><a href="#unity">6. Unity WebGL</a></li><li><a href="#release">7. Review and release</a></li></ul></nav>
+      <nav aria-label="On this page"><ul><li><a href="#start">1. Start from an example</a></li><li><a href="#rules">2. The rules every build follows</a></li><li><a href="#sdk">3. The SDK</a></li><li><a href="#phaser">4. Phaser</a></li><li><a href="#construct">5. Construct 3</a></li><li><a href="#unity">6. Unity WebGL</a></li><li><a href="#release">7. Review and release</a></li></ul></nav>
 
       <section id="start" aria-labelledby="a-start"><h2 id="a-start">1. Start from an example</h2>
         <p>Both examples are a complete 20-second game (Star Catch). They pass our file checks and browser certification exactly as you download them; our automated tests check that on every change.</p>
@@ -38,7 +38,7 @@ export default function Page() {
       </section>
 
       <section id="sdk" aria-labelledby="a-sdk"><h2 id="a-sdk">3. The SDK</h2>
-        <p>Download <a href={`${GAMES_ORIGIN}/sdk/h5-sdk-v1.js`}>h5-sdk-v1.js</a>, put it in your build (for example as <code>sdk/h5-sdk-v1.js</code>) and load it before your game. It works on its own too: opened outside the platform it starts a practice session by itself, so your game has one code path.</p>
+        <p>Download <a href={`${GAMES_ORIGIN}/sdk/h5-sdk-v1.js`}>h5-sdk-v1.js</a>, put it in your build (for example as <code>sdk/h5-sdk-v1.js</code>) and load it before your game. It works on its own too: opened outside the platform it starts a practice session by itself, so your game has one code path. For engines whose scripts are modules, use <a href={`${GAMES_ORIGIN}/sdk/h5-sdk-v1.mjs`}>h5-sdk-v1.mjs</a> and <code>{'import { H5Game } from "./h5-sdk-v1.mjs"'}</code>. Create the SDK as early as you can; if your engine starts after the page has loaded, the SDK asks the platform for the session again, so nothing is missed.</p>
         <Code>{`const sdk = new JoyloopSDK.H5Game();
 
 sdk.on('init', (p) => startRun(p.seed, p.mode));   // a session starts: p.seed, p.mode, p.muted, p.locale
@@ -70,21 +70,28 @@ await sdk.reportResult(0);                 // seat 0 won (1 = seat 1, -1 = draw)
         <p>Copy <code>phaser.min.js</code> into the build (the starter has it in <code>lib/</code>). Create the game inside <code>sdk.on(&apos;init&apos;)</code>, use <code>new Phaser.Math.RandomDataGenerator([String(seed)])</code> for randomness, and set <code>autoFocus: false</code>: the game runs in a frame and must not grab focus before the player taps. Pause with <code>game.loop.sleep()</code> and resume with <code>game.loop.wake()</code>.</p>
       </section>
 
-      <section id="construct" aria-labelledby="a-construct"><h2 id="a-construct">5. Construct</h2>
-        <p className="notice">This guide follows the SDK; we have not yet tested it with a Construct export.</p>
-        <p>Add <code>h5-sdk-v1.js</code> to the project&apos;s Scripts folder and set its purpose to &quot;Imports for events&quot; (or load it from your main script). In your main script create the SDK once, call <code>sdk.ready([...])</code> when the first layout starts and call <code>sdk.start()</code>, <code>sdk.score()</code> and <code>sdk.gameOver()</code> from &quot;Run JavaScript&quot; actions in your event sheets. Export with <strong>Web (HTML5)</strong> and zip the exported folder. Turn off any option that loads files from other sites.</p>
+      <section id="construct" aria-labelledby="a-construct"><h2 id="a-construct">5. Construct 3</h2>
+        <p className="notice">Tested with a stand-in build that loads the same way as a Construct export (its scripts start after the page has loaded, as modules). Not yet tested with a project exported from Construct.</p>
+        <p>Download the <a href={`${GAMES_ORIGIN}/starters/construct-kit.zip`} data-testid="kit-construct">Construct kit (.zip)</a>. It has <code>joyloop.js</code> and the SDK as a module, <code>h5-sdk-v1.mjs</code>.</p>
+        <ol>
+          <li>Add both files to the project&apos;s Scripts folder and set the purpose of <code>joyloop.js</code> to <strong>Main script</strong>.</li>
+          <li>Project properties &gt; Advanced: set <strong>Use worker</strong> to <strong>No</strong>. In a worker there is no page window, and the SDK needs it to talk to the platform.</li>
+          <li>Make an event sheet function <code>JoyloopRun</code> with parameters <code>seed</code> (number) and <code>mode</code> (string), and start your run there. Use the seed for anything random.</li>
+          <li>In script actions, call <code>joyloop.start()</code>, <code>joyloop.score(runtime.globalVars.Score)</code> and <code>joyloop.gameOver(score, durationMs)</code>. Pausing sets the time scale to 0 for you.</li>
+          <li>Export with <strong>Web (HTML5)</strong>, zip the exported folder and upload it.</li>
+        </ol>
       </section>
 
-      <section id="unity" aria-labelledby="a-unity"><h2 id="a-unity">6. Unity WebGL</h2>
-        <p className="notice">This guide follows the SDK; we have not yet tested it with a Unity build.</p>
-        <p>In Player Settings, set Publishing Settings &gt; Compression Format to <strong>Disabled</strong> (the platform does not serve .br or .gz files). Add the SDK script to the WebGL template&apos;s <code>index.html</code>, and a <code>.jslib</code> plugin so C# can call it:</p>
-        <Code>{`// Assets/Plugins/WebGL/Platform.jslib
-mergeInto(LibraryManager.library, {
-  PlatformReady: function () { window.platformSdk = new JoyloopSDK.H5Game(); window.platformSdk.ready(['pause', 'score']); },
-  PlatformStart: function () { window.platformSdk.start(); },
-  PlatformGameOver: function (score, ms) { window.platformSdk.gameOver({ score: score, durationMs: ms }); }
-});`}</Code>
-        <p>Declare them in C# with <code>[DllImport(&quot;__Internal&quot;)]</code>. Unity builds are often large: the limit is 25 MB zipped and 15 MB loaded before the game is ready.</p>
+      <section id="unity" aria-labelledby="a-unity"><h2 id="a-unity">6. Unity WebGL (2020.1 or later)</h2>
+        <p className="notice">Tested with a stand-in build that has the same files and loading steps as a Unity export (a loader, a framework script started from a blob: address, a data file and WebAssembly). Not yet tested with a build made in the Unity Editor.</p>
+        <p>Download the <a href={`${GAMES_ORIGIN}/starters/unity-kit.zip`} data-testid="kit-unity">Unity kit (.zip)</a>. It has a WebGL template with the SDK, a <code>.jslib</code> plugin and a <code>JoyloopPlatform</code> component.</p>
+        <ol>
+          <li>Copy the kit&apos;s <code>Assets</code> folder into your project, and choose the <strong>Joyloop</strong> WebGL template in Player Settings.</li>
+          <li>Publishing Settings: <strong>Compression Format: Disabled</strong> and <strong>Decompression Fallback</strong> off. The platform serves files as they are and does not take .unityweb, .br or .gz files.</li>
+          <li>Add the <code>JoyloopPlatform</code> component to one object in your first scene. Start a run when <code>RunRequested(seed, mode)</code> fires, and call <code>RunStarted()</code>, <code>ReportScore(score)</code> and <code>GameOver(score, durationMs)</code>. Pausing sets the time scale to 0 and pauses audio for you.</li>
+          <li>Build, zip the build folder and upload it. Keep it under 25 MB zipped and 15 MB loaded before the game is ready.</li>
+        </ol>
+        <p>Why a template: the games site runs only script files from your build, so Unity&apos;s default template (which has a script written inside the page) won&apos;t start. The Joyloop template uses script files only, and creates the SDK before Unity loads, so the session is not missed.</p>
       </section>
 
       <section id="release" aria-labelledby="a-release"><h2 id="a-release">7. Review and release</h2>

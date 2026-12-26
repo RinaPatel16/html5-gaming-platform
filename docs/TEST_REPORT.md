@@ -20,6 +20,11 @@ Skipped by design: the Web Vitals tests on Firefox and WebKit (those engines do 
 ## Docker compose
 Run 2026-12-24: `docker build` of api.Dockerfile and web.Dockerfile (through this environment's proxy, with its CA passed as the optional `ca` build secret), then `docker compose up` with ports moved off the local dev stack. Postgres became healthy; the API applied all 31 migrations and seeded; `/health` 200, `/api/v1/games` listed the catalogue; the games origin served `prism-breaker/index.html` (200); the web container rendered `/` and `/games` with the catalogue from the API. Stack and volume removed afterwards.
 
+## Developer kits (2026-12-26)
+- API: `developers.test.ts` DEV-014 now has 3 tests: the starters as before; the games-site policy; Unity and Construct stand-in builds through file checks and browser certification. Before the policy change the Unity stand-in failed certification ("Loading the script 'blob:…' violates … script-src 'self'"). A Construct stand-in that starts after the page has loaded got no session without the new hello answer, and became ready with it (checked by hand in Chromium).
+- SDK: 2 new tests for the hello handshake (22 / 22).
+- Local run 2026-12-26: typecheck passed; API 236 / 236 (+1 later: a push test the player asks for is sent in quiet hours); SDK 22 / 22; games-core 36 / 36; E2E desktop Chromium 76 / 76 (8.4 min). Two earlier E2E runs that day stopped on the local sign-up rate limit (left by repeated runs) and on the push test, which failed only during quiet hours; the second was a product bug and is fixed.
+
 ## Phase 8 notes
 - CI runs 51584933696 (65e6208) and 51588485298 (d25aea7): API, unit and most E2E passed; failures were the phone step of the educator test (Chromium and Firefox: the test read the text code before it was sent) and the kiosk idle reset on Firefox (the clock was moved once while the idle timer was still being set). Both tests now wait properly and passed locally on Chromium; the next CI run checks Firefox and WebKit.
 - New E2E tests: plain-language search, concierge, swipe feed and retro page; coach tip and adaptive help after practice runs, yearbook, journey and shared replays; phone as controller (two browser contexts); React Native WebView (Android WebView profile with a stand-in app bridge, not a real device).

@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased (Phase 8: innovation)
+## Unreleased (developer kits)
+- Unity and Construct kits in the developer academy: a Joyloop WebGL template, plugin and component for Unity; a main script and the SDK as a module for Construct 3. Both are certified in stand-in builds that load like real exports; the guides say they have not been tried with a real export yet.
+- The games site now lets builds compile WebAssembly and run blob: scripts and workers, which Unity and other engines need. Inline scripts, JavaScript eval and outside requests are still blocked.
+- The SDK says hello when it starts, and the platform answers by sending the session again, so engines that start after the page has loaded no longer miss it.
+- The SDK is also published as a module (h5-sdk-v1.mjs).
+- Fix: "Send a test" for push notifications now arrives during quiet hours too, because the player just asked for it.
+
+## Phase 8: innovation
 - Plain-language search (SRC-012): "relaxing puzzle games" is read into filters shown as chips under "We read this as"; each chip says which words it came from and can be removed; "search exactly" turns it off.
 - Play Concierge (/concierge, INN-001): describe what you feel like playing and get real catalogue games with the reason for each. If nothing fits, it says which condition it dropped; if it can't tell, it says so. Rule-based, no AI service.
 - Yearbook (/yearbook, INN-002, opt-in), skill journey (/journey, INN-003) from verified scores, a coach tip after practice runs only (INN-009), and help when stuck (PLY-031: how-to and an easier variant, only if the player turns it on).

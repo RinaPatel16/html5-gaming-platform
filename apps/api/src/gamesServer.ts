@@ -23,8 +23,10 @@ export function createGamesApp(dist = GAMES_DIST, extraAncestors: () => string[]
     // CSP on every response (HTML, scripts, SVG thumbnails), not just pages (review Info).
     {
       res.setHeader('Content-Security-Policy', [
-        "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
-        "media-src 'self' blob:", "connect-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
+        // blob: and 'wasm-unsafe-eval' are what engines need (Unity starts its framework from a blob: URL and compiles
+        // WebAssembly; Construct uses workers). Both only run code the build itself already has: no inline scripts, no JavaScript eval, nothing from other sites.
+        "default-src 'self'", "script-src 'self' blob: 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+        "media-src 'self' blob:", "connect-src 'self'", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'none'",
         `frame-ancestors ${[config.webOrigin, `http://127.0.0.1:${config.certPort}`, ...extraAncestors()].join(' ')}`,
       ].join('; '));
       res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');

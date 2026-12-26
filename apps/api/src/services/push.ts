@@ -47,14 +47,14 @@ export async function dispatchPush(db: pg.Pool, now = new Date(), send: typeof s
   if (!k || (config.isProd && !process.env.VAPID_SUBJECT)) return { sent: 0 };
   const due = (await db.query(`UPDATE notifications SET push_state='sending' WHERE id IN (
       SELECT id FROM notifications WHERE push_state IS NULL AND created_at > $1::timestamptz - make_interval(mins => $2) ORDER BY created_at LIMIT $3 FOR UPDATE SKIP LOCKED)
-    RETURNING id, user_id, kind, title, body, link`, [now, PUSH_LIMITS.maxAgeMinutes, PUSH_LIMITS.batch])).rows;
+    RETURNING id, user_id, kind, title, body, link, dedupe_key`, [now, PUSH_LIMITS.maxAgeMinutes, PUSH_LIMITS.batch])).rows;
   let sent = 0;
   for (const n of due) {
     const pr = (await db.query('SELECT p.prefs, u.managed_by, u.age_band FROM users u LEFT JOIN notification_prefs p ON p.user_id=u.id WHERE u.id=$1', [n.user_id])).rows[0];
     const parsed = notificationPrefsSchema.partial().safeParse(pr?.prefs ?? {});
     const prefs = { ...DEFAULT_NOTIFICATION_PREFS, ...(parsed.success ? parsed.data : {}) };
     const subs = (await db.query('SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id=$1', [n.user_id])).rows;
-    const state = !subs.length ? 'no-subscription' : !prefs.push || pr?.managed_by ? 'off' : KIND_PREF[n.kind] && !prefs[KIND_PREF[n.kind]!] ? 'kind-off' : inQuietHours(prefs, now) ? 'quiet-hours' : 'sent';
+    const state = !subs.length ? 'no-subscription' : !prefs.push || pr?.managed_by ? 'off' : KIND_PREF[n.kind] && !prefs[KIND_PREF[n.kind]!] ? 'kind-off' : inQuietHours(prefs, now) && !String(n.dedupe_key ?? '').startsWith('push-test:') ? 'quiet-hours' : 'sent'; // a test the player just asked for is sent even in quiet hours
     if (state === 'sent') {
       const payload = JSON.stringify({ title: String(n.title).slice(0, 120), body: String(n.body ?? '').slice(0, 200), link: n.link && String(n.link).startsWith('/') ? n.link : '/notifications', tag: n.id });
       for (const s of subs) {

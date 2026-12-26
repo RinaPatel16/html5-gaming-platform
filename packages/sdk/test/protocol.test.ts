@@ -174,3 +174,35 @@ describe('platform services (DEV-007, DEV-009, DEV-010)', () => {
     expect(host({ requestId: 1, ok: 'yes' })).toBe(false);
   });
 });
+
+describe('DEV-014: late-created SDK (engines that start after the frame has loaded)', () => {
+  it('the host answers GAME_HELLO from its own frame by repeating the current HOST_INIT, and nothing else', () => {
+    const sent: { type: string; payload: { sessionNonce?: string } }[] = [];
+    const frame = { postMessage: (m: { type: string; payload: { sessionNonce?: string } }) => sent.push(m) } as unknown as Window;
+    const bridge = new HostBridge({ frame: () => frame, gamesOrigin: 'https://games.test', onEvent: () => undefined, win: { addEventListener() {}, removeEventListener() {} } as unknown as Window });
+    const hello = { protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'GAME_HELLO' };
+    expect(bridge.receive(hello, 'https://games.test', frame)).toBe(true);
+    expect(sent).toEqual([]); // no session yet: nothing to repeat
+    bridge.send('HOST_INIT', { sessionNonce: 's1', mode: 'practice', seed: 7, muted: false, reducedMotion: false, locale: 'en' });
+    expect(bridge.receive(hello, 'https://games.test', frame)).toBe(true);
+    expect(sent.map((m) => [m.type, m.payload.sessionNonce])).toEqual([['HOST_INIT', 's1'], ['HOST_INIT', 's1']]);
+    expect(bridge.receive(hello, 'https://evil.test', frame)).toBe(false);
+    expect(bridge.receive({ ...hello, extra: 1 }, 'https://games.test', frame)).toBe(false);
+    expect(sent).toHaveLength(2);
+  });
+  it('an SDK created after HOST_INIT was sent says hello, gets its session once, and ignores the same session again', async () => {
+    const { H5Game } = await import('../src/client');
+    const listeners: ((e: MessageEvent) => void)[] = [];
+    const toParent: { type: string }[] = [];
+    const parent = { postMessage: (m: { type: string }) => toParent.push(m) };
+    const win = { parent, location: { search: '?host=https://portal.test', pathname: '/g/index.html' }, addEventListener: (t: string, f: (e: MessageEvent) => void) => { if (t === 'message') listeners.push(f); }, matchMedia: () => ({ matches: false }) } as unknown as Window;
+    const sdk = new H5Game({ win });
+    const inits: number[] = [];
+    sdk.on('init', (p) => { inits.push(p.seed); sdk.ready(['score']); });
+    expect(toParent[0]).toEqual({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'GAME_HELLO' });
+    const init = { protocol: PROTOCOL, v: PROTOCOL_VERSION, type: 'HOST_INIT', payload: { sessionNonce: 's1', mode: 'practice', seed: 42, muted: false, reducedMotion: false, locale: 'en' } };
+    for (let i = 0; i < 2; i++) listeners.forEach((f) => f({ source: parent, origin: 'https://portal.test', data: init } as unknown as MessageEvent));
+    expect(inits).toEqual([42]);
+    expect(toParent.filter((m) => m.type === 'GAME_READY')).toHaveLength(1);
+  });
+});

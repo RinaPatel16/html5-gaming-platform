@@ -3,7 +3,7 @@
  * expected frame window AND the expected games origin, validates schema, nonce,
  * sequence ordering and rate, and exposes a typed event stream plus an inspector log.
  */
-import { PROTOCOL, PROTOCOL_VERSION, TokenBucket, validateGameMessage, type GameMessage, type HostCommandType, type HostPayloadMap } from './protocol';
+import { PROTOCOL, PROTOCOL_VERSION, TokenBucket, isHello, validateGameMessage, type GameMessage, type HostCommandType, type HostPayloadMap } from './protocol';
 
 export interface InspectorEntry { at: number; direction: 'in' | 'out'; type: string; ok: boolean; error?: string; payload?: unknown }
 
@@ -19,6 +19,8 @@ export interface HostBridgeOptions {
 export class HostBridge {
   private nonce = '';
   private lastSeq = -1;
+  /** The last HOST_INIT sent, repeated when a late-created SDK says hello. */
+  private lastInit: unknown = null;
   private readonly bucket: TokenBucket;
   private readonly listener: (e: MessageEvent) => void;
   readonly rejected: { count: number } = { count: 0 };
@@ -44,6 +46,11 @@ export class HostBridge {
     };
     if (origin !== this.opts.gamesOrigin) return reject(`unexpected origin ${origin}`);
     if (!this.bucket.take()) return reject('rate limited');
+    if (isHello(data)) {
+      this.opts.onInspect?.({ at: Date.now(), direction: 'in', type: 'GAME_HELLO', ok: true });
+      if (this.lastInit) this.send('HOST_INIT', this.lastInit as HostPayloadMap['HOST_INIT']);
+      return true;
+    }
     const res = validateGameMessage(data);
     if (!res.ok) return reject(res.error);
     const msg = res.value;
@@ -60,6 +67,7 @@ export class HostBridge {
       this.nonce = (payload as { sessionNonce: string }).sessionNonce;
       this.lastSeq = -1;
     }
+    if (type === 'HOST_INIT') this.lastInit = payload;
     const frame = this.opts.frame();
     frame?.postMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type, payload }, this.opts.gamesOrigin);
     this.opts.onInspect?.({ at: Date.now(), direction: 'out', type, ok: true, payload });

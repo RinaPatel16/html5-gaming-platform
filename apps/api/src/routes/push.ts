@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Router } from 'express';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -39,7 +40,7 @@ export function pushRoutes(db: pg.Pool) {
   });
   r.post('/me/push/test', rateLimit('push-test', 3, 60_000), async (req, res) => {
     const u = requirePlayer(req);
-    await notify(db, u.id, { kind: 'system', title: 'Push notifications are on', body: 'This is a test. You can turn push off in your notification settings.', link: '/notifications' });
+    await notify(db, u.id, { kind: 'system', title: 'Push notifications are on', body: 'This is a test. You can turn push off in your notification settings.', link: '/notifications', dedupeKey: `push-test:${randomUUID()}` });
     res.json(await dispatchPush(db));
   });
   return r;
