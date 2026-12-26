@@ -51,6 +51,9 @@ jobs:
           sleep 5
       - run: npx playwright test
         env: { PW_CHANNEL: chromium, PW_ALL_BROWSERS: 1 }
+      # What failed tests saw (console, page errors, failed requests) and the API's error lines, in the log itself.
+      - if: failure()
+        run: node apps/api/scripts/ci-diagnose.mjs
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

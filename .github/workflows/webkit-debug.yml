@@ -1,0 +1,61 @@
+# Manual run to investigate browser-test failures: one browser, optional older commit, traces summarised in the log.
+name: Browser debug
+on:
+  workflow_dispatch:
+    inputs:
+      ref: { description: 'Commit or branch to test', default: 'main' }
+      project: { description: 'Playwright project', default: 'desktop-webkit' }
+      grep: { description: 'Only tests matching (empty = all)', default: '' }
+      repeat: { description: 'Repeat each test', default: '1' }
+      ratelimit: { description: 'Rate limits on (1) or off (0)', default: '1' }
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: h5test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+      meilisearch:
+        image: getmeili/meilisearch:v1.12
+        ports: ["7700:7700"]
+        env: { MEILI_MASTER_KEY: ci-meili-master-key-0123456789, MEILI_NO_ANALYTICS: "true" }
+    env:
+      MEILI_URL: http://localhost:7700
+      MEILI_KEY: ci-meili-master-key-0123456789
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/h5test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/h5dev
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools }
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.ref }}", path: app }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: app/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm --filter @h5/games build
+          npx playwright install --with-deps chromium ${{ inputs.project == 'desktop-firefox' && 'firefox' || 'webkit' }}
+          cp ../tools/apps/api/scripts/ci-diagnose.mjs apps/api/scripts/ci-diagnose.mjs
+      - name: Start stack
+        working-directory: app
+        run: |
+          PGPASSWORD=postgres createdb -h localhost -U postgres h5dev
+          DEV_ADMIN_EMAIL=admin@example.test DEV_ADMIN_PASSWORD='dev admin password' pnpm db:seed
+          if [ "${{ inputs.ratelimit }}" = "0" ]; then export H5_DISABLE_RATE_LIMIT=1; fi
+          nohup pnpm --filter @h5/api start > api.log 2>&1 &
+          sleep 5
+          pnpm --filter @h5/web build
+          nohup pnpm --filter @h5/web start > web.log 2>&1 &
+          sleep 5
+      - working-directory: app
+        run: npx playwright test --project=${{ inputs.project }} --repeat-each=${{ inputs.repeat }} --trace=retain-on-failure ${{ inputs.grep != '' && format('-g "{0}"', inputs.grep) || '' }}
+        env: { PW_CHANNEL: chromium, PW_ALL_BROWSERS: 1 }
+      - if: always()
+        working-directory: app
+        run: node apps/api/scripts/ci-diagnose.mjs
