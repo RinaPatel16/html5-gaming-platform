@@ -23,6 +23,7 @@ Run 2026-12-24: `docker build` of api.Dockerfile and web.Dockerfile (through thi
 ## Developer kits (2026-12-26)
 - API: `developers.test.ts` DEV-014 now has 3 tests: the starters as before; the games-site policy; Unity and Construct stand-in builds through file checks and browser certification. Before the policy change the Unity stand-in failed certification ("Loading the script 'blob:…' violates … script-src 'self'"). A Construct stand-in that starts after the page has loaded got no session without the new hello answer, and became ready with it (checked by hand in Chromium).
 - SDK: 2 new tests for the hello handshake (22 / 22).
+- CI run 51902897596 (ca02084): API 236, SDK 22, games-core 36 passed; E2E 202 passed, 1 failed: "player creations" on WebKit did not reach the saved creation page within 5 s (it failed the same way once before, on 2026-12-24, and passed in other runs). The waits after saving are now 15 s; if it fails again it needs a closer look on WebKit.
 - Local run 2026-12-26: typecheck passed; API 236 / 236 (+1 later: a push test the player asks for is sent in quiet hours); SDK 22 / 22; games-core 36 / 36; E2E desktop Chromium 76 / 76 (8.4 min). Two earlier E2E runs that day stopped on the local sign-up rate limit (left by repeated runs) and on the push test, which failed only during quiet hours; the second was a product bug and is fixed.
 
 ## Phase 8 notes
