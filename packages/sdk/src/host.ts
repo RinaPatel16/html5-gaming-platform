@@ -19,8 +19,9 @@ export interface HostBridgeOptions {
 export class HostBridge {
   private nonce = '';
   private lastSeq = -1;
-  /** The last HOST_INIT sent, repeated when a late-created SDK says hello. */
+  /** The last HOST_INIT sent, repeated when a late-created SDK says hello, but only while the game hasn't spoken in that session. */
   private lastInit: unknown = null;
+  private heard = false;
   private readonly bucket: TokenBucket;
   private readonly listener: (e: MessageEvent) => void;
   readonly rejected: { count: number } = { count: 0 };
@@ -48,7 +49,7 @@ export class HostBridge {
     if (!this.bucket.take()) return reject('rate limited');
     if (isHello(data)) {
       this.opts.onInspect?.({ at: Date.now(), direction: 'in', type: 'GAME_HELLO', ok: true });
-      if (this.lastInit) this.send('HOST_INIT', this.lastInit as HostPayloadMap['HOST_INIT']);
+      if (this.lastInit && !this.heard) this.send('HOST_INIT', this.lastInit as HostPayloadMap['HOST_INIT']);
       return true;
     }
     const res = validateGameMessage(data);
@@ -57,6 +58,7 @@ export class HostBridge {
     if (msg.nonce !== this.nonce) return reject('stale or foreign session nonce');
     if (msg.seq <= this.lastSeq) return reject('replayed or out-of-order seq');
     this.lastSeq = msg.seq;
+    this.heard = true;
     this.opts.onInspect?.({ at: Date.now(), direction: 'in', type: msg.type, ok: true, payload: msg.payload });
     this.opts.onEvent(msg);
     return true;
@@ -67,7 +69,7 @@ export class HostBridge {
       this.nonce = (payload as { sessionNonce: string }).sessionNonce;
       this.lastSeq = -1;
     }
-    if (type === 'HOST_INIT') this.lastInit = payload;
+    if (type === 'HOST_INIT' || type === 'HOST_RESTART') { this.lastInit = type === 'HOST_INIT' ? payload : null; this.heard = false; }
     const frame = this.opts.frame();
     frame?.postMessage({ protocol: PROTOCOL, v: PROTOCOL_VERSION, type, payload }, this.opts.gamesOrigin);
     this.opts.onInspect?.({ at: Date.now(), direction: 'out', type, ok: true, payload });

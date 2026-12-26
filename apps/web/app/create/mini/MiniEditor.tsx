@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
+import { useHydrated } from '@/lib/useHydrated';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api } from '@/lib/client-api';
 
@@ -31,8 +32,9 @@ export function MiniEditor() {
     } catch (e) { setMsg((e as Error).message); }
   };
   const setQ = (i: number, q: Partial<Q>) => cfg.template === 'quiz' && setCfg({ ...cfg, questions: cfg.questions.map((x, j) => (j === i ? { ...x, ...q } : x)) });
+  const hydrated = useHydrated();
   return (
-    <div className="stack" style={{ maxWidth: 640 }}>
+    <fieldset className="stack" disabled={!hydrated} aria-busy={!hydrated} style={{ maxWidth: 640, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <h1>{id ? 'Edit your mini game' : 'Make a mini game'}</h1>
       <div className="field"><label htmlFor="mini-title">Name</label><input id="mini-title" required minLength={3} maxLength={60} value={title} onChange={(e) => setTitle(e.target.value)} /></div>
       <fieldset className="row" style={{ border: 0, padding: 0 }} disabled={!!id}>
@@ -75,6 +77,6 @@ export function MiniEditor() {
         <button className="btn ghost" onClick={() => void save(true)}>Save and share</button>
       </div>
       <p className="small muted">Sharing sends your mini game to a moderator. Please don&apos;t include names, contact details or anything personal.</p>
-    </div>
+    </fieldset>
   );
 }

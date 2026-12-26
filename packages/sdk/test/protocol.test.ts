@@ -189,6 +189,12 @@ describe('DEV-014: late-created SDK (engines that start after the frame has load
     expect(bridge.receive(hello, 'https://evil.test', frame)).toBe(false);
     expect(bridge.receive({ ...hello, extra: 1 }, 'https://games.test', frame)).toBe(false);
     expect(sent).toHaveLength(2);
+    // Once the game has spoken in the session, or after a restart, a hello changes nothing.
+    expect(bridge.receive(msg('GAME_READY', { capabilities: [] }, 0, 's1'), 'https://games.test', frame)).toBe(true);
+    expect(bridge.receive(hello, 'https://games.test', frame)).toBe(true);
+    bridge.send('HOST_RESTART', { sessionNonce: 's2', mode: 'practice', seed: 8 });
+    expect(bridge.receive(hello, 'https://games.test', frame)).toBe(true);
+    expect(sent.map((m) => m.type)).toEqual(['HOST_INIT', 'HOST_INIT', 'HOST_RESTART']);
   });
   it('an SDK created after HOST_INIT was sent says hello, gets its session once, and ignores the same session again', async () => {
     const { H5Game } = await import('../src/client');

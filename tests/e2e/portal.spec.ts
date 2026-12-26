@@ -1605,7 +1605,7 @@ test('player creations: build a level and a quiz, play them in the sandboxed gam
   await page.getByRole('gridcell', { name: 'Row 3, column 1: Tough brick (2 hits)' }).click();
   await expect(page.getByRole('gridcell', { name: 'Row 3, column 1: Prism (worth 50)' })).toBeVisible();
   await page.getByRole('button', { name: 'Save and play' }).click();
-  await expect(page).toHaveURL(/\/creations\/[0-9a-f-]+\?saved=private/, { timeout: 15_000 }); // the first server render of a creation page can be slow on WebKit in CI
+  await expect(page).toHaveURL(/\/creations\/[0-9a-f-]+\?saved=private/);
   await expect(page.getByRole('heading', { name: 'Rainbow wall', level: 1 })).toBeVisible();
   await page.getByRole('button', { name: '▶ Play now' }).click();
   const frame = page.frameLocator('iframe[title$="game"]');
@@ -1622,7 +1622,7 @@ test('player creations: build a level and a quiz, play them in the sandboxed gam
   await page.getByLabel('Question 1, answer 2').fill('Blue');
   await page.getByLabel('Answer 2 is correct').check();
   await page.getByRole('button', { name: 'Save and share' }).click();
-  await expect(page).toHaveURL(/\?saved=pending/, { timeout: 15_000 });
+  await expect(page).toHaveURL(/\?saved=pending/);
   const quizUrl = page.url().split('?')[0]!;
   await page.getByRole('button', { name: '▶ Play now' }).click();
   const qf = page.frameLocator('iframe[title$="game"]');

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       ref: { description: 'Commit or branch to test', default: 'main' }
-      project: { description: 'Playwright project', default: 'desktop-webkit' }
+      project: { description: 'Playwright project, or all (Chromium, Firefox and WebKit in turn, like CI)', default: 'desktop-webkit' }
       grep: { description: 'Only tests matching (empty = all)', default: '' }
       repeat: { description: 'Repeat each test', default: '1' }
       ratelimit: { description: 'Rate limits on (1) or off (0)', default: '1' }
@@ -40,7 +40,7 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm --filter @h5/games build
-          npx playwright install --with-deps chromium ${{ inputs.project == 'desktop-firefox' && 'firefox' || 'webkit' }}
+          npx playwright install --with-deps chromium firefox webkit
           cp ../tools/apps/api/scripts/ci-diagnose.mjs apps/api/scripts/ci-diagnose.mjs
       - name: Start stack
         working-directory: app
@@ -54,7 +54,7 @@ jobs:
           nohup pnpm --filter @h5/web start > web.log 2>&1 &
           sleep 5
       - working-directory: app
-        run: npx playwright test --project=${{ inputs.project }} --repeat-each=${{ inputs.repeat }} --trace=retain-on-failure ${{ inputs.grep != '' && format('-g "{0}"', inputs.grep) || '' }}
+        run: npx playwright test ${{ inputs.project != 'all' && format('--project={0}', inputs.project) || '' }} --repeat-each=${{ inputs.repeat }} --trace=retain-on-failure ${{ inputs.grep != '' && format('-g "{0}"', inputs.grep) || '' }}
         env: { PW_CHANNEL: chromium, PW_ALL_BROWSERS: 1 }
       - if: always()
         working-directory: app
