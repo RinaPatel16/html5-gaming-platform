@@ -6,6 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 [ ! -e .env ] || { echo "This server is already set up (.env exists). Not testing here." >&2; exit 1; }
 [ ! -e /etc/cron.d/joyloop-backup ] || { echo "A Joyloop backup job is already scheduled here. Not testing here." >&2; exit 1; }
+busy="$(ss -Hltnp '( sport = :80 or sport = :443 )')"
+[ -z "$busy" ] || { printf 'Ports 80 and 443 must be free for this test. In use by:\n%s\n' "$busy" >&2; exit 1; }
 TEST_DIR="$(mktemp -d)"; export TEST_DIR
 export COMPOSE_PROJECT_NAME=joyloop-test
 export COMPOSE_FILE="compose.yml:test/compose.test.yml${EXTRA_COMPOSE_FILE:+:$EXTRA_COMPOSE_FILE}"
