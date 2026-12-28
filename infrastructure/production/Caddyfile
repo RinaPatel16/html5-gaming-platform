@@ -1,0 +1,38 @@
+# HTTPS certificates are requested and renewed automatically.
+{
+	{$CADDY_GLOBAL_OPTIONS}
+}
+
+(common) {
+	header ?Strict-Transport-Security "max-age=31536000"
+	header -Server
+}
+
+{$SITE_HOST} {
+	import common
+	encode zstd gzip
+	# White-label sites use the API through the website's address. Going straight to the API keeps the visitor's own
+	# address, which rate limits depend on.
+	handle /api/v1/* {
+		reverse_proxy api:4000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+api.{$SITE_HOST} {
+	import common
+	# Only compress JSON: compressing live event streams would hold messages back.
+	encode zstd gzip {
+		match header Content-Type application/json*
+	}
+	reverse_proxy api:4000
+}
+
+# Games get a name of their own, so a game can never reach the website's cookies.
+{$GAMES_HOST} {
+	import common
+	encode zstd gzip
+	reverse_proxy api:4100
+}

@@ -61,3 +61,16 @@ jobs:
           path: |
             *.log
             test-results
+  # The one-server production setup, on the same kind of processor (Arm) as the free Oracle server (docs/DEPLOYMENT.md).
+  production-setup:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env: { PLAYWRIGHT_BROWSERS_PATH: /tmp/pw-browsers }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: npx playwright install --with-deps chromium
+      - run: sudo --preserve-env=PLAYWRIGHT_BROWSERS_PATH env "PATH=$PATH" infrastructure/production/test/run.sh

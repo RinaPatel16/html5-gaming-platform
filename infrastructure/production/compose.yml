@@ -1,0 +1,93 @@
+# Joyloop on one server: website, API, games, database and HTTPS (docs/DEPLOYMENT.md).
+# Settings come from .env beside this file, which setup.sh writes. Only Caddy is reachable from the internet.
+name: joyloop
+
+x-service: &service
+  restart: unless-stopped
+  init: true
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+
+services:
+  db:
+    <<: *service
+    image: postgres:16
+    environment:
+      POSTGRES_USER: joyloop
+      POSTGRES_DB: joyloop
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run setup.sh first}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    shm_size: 256mb
+    healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, joyloop], interval: 5s, retries: 20 }
+
+  api:
+    <<: *service
+    image: joyloop-api
+    build: { context: ../.., dockerfile: infrastructure/production/Dockerfile, target: api }
+    environment:
+      DATABASE_URL: postgres://joyloop:${POSTGRES_PASSWORD}@db:5432/joyloop
+      WEB_ORIGIN: https://${SITE_HOST:?run setup.sh first}
+      GAMES_ORIGIN: https://${GAMES_HOST:?run setup.sh first}
+      TOKEN_SECRET: ${TOKEN_SECRET:?run setup.sh first}
+      DAILY_SEED_SECRET: ${DAILY_SEED_SECRET:?run setup.sh first}
+      SMTP_URL: ${SMTP_URL:?run setup.sh first}
+      BRAND_NAME: ${BRAND_NAME:-Joyloop}
+      MAIL_FROM: ${BRAND_NAME:-Joyloop} <${MAIL_ADDRESS:?run setup.sh first}>
+      REQUIRE_STAFF_MFA: "1"
+      SEED_ON_START: "0" # deploy.sh loads the games list once per update
+    volumes: [media:/data/media, builds:/data/builds]
+    depends_on: { db: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, node, -e, "Promise.all([4000,4100].map(p=>fetch(`http://127.0.0.1:$${p}/health`))).then(r=>process.exit(r.every(x=>x.ok)?0:1),()=>process.exit(1))"]
+      interval: 10s
+      retries: 12
+      start_period: 20s
+
+  web:
+    <<: *service
+    image: joyloop-web
+    build:
+      context: ../..
+      dockerfile: infrastructure/production/Dockerfile
+      target: web
+      args:
+        NEXT_PUBLIC_SITE_URL: https://${SITE_HOST}
+        NEXT_PUBLIC_API_URL: https://api.${SITE_HOST}
+        NEXT_PUBLIC_GAMES_ORIGIN: https://${GAMES_HOST}
+        NEXT_PUBLIC_BRAND_NAME: ${BRAND_NAME:-Joyloop}
+    environment: { PLAYER_SITE_ORIGIN: "https://${SITE_HOST}" }
+    depends_on: { api: { condition: service_healthy } }
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3000/robots.txt').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      retries: 12
+      start_period: 20s
+
+  caddy:
+    <<: *service
+    image: caddy:2
+    environment: { SITE_HOST: "${SITE_HOST}", GAMES_HOST: "${GAMES_HOST}" }
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates: keep them, issuing is rate limited
+      - caddy_config:/config
+    depends_on: { web: { condition: service_healthy } }
+
+  # Run on demand by backup.sh and restore.sh; never started with the site.
+  tools:
+    image: postgres:16
+    profiles: [tools]
+    environment:
+      DATABASE_URL: postgres://joyloop:${POSTGRES_PASSWORD}@db:5432/joyloop
+      TARGET_DATABASE_URL: postgres://joyloop:${POSTGRES_PASSWORD}@db:5432/joyloop
+      MAINTENANCE_URL: postgres://joyloop:${POSTGRES_PASSWORD}@db:5432/postgres
+      BACKUP_DIR: /backups
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ../../scripts:/scripts:ro
+      - ./backups:/backups
+      - media:/data/media
+      - builds:/data/builds
+    depends_on: { db: { condition: service_healthy } }
+
+volumes: { pgdata: {}, media: {}, builds: {}, caddy_data: {}, caddy_config: {} }

@@ -1,0 +1,19 @@
+# Added by run.sh: certificates from a throwaway authority and a mail catcher instead of Gmail.
+services:
+  caddy:
+    environment:
+      CADDY_GLOBAL_OPTIONS: |
+        local_certs
+        skip_install_trust
+        pki {
+          ca local {
+            root {
+              cert /test-ca/ca.crt
+              key /test-ca/ca.key
+            }
+          }
+        }
+    volumes: ["${TEST_DIR:?}/ca:/test-ca:ro"]
+  mail:
+    image: axllent/mailpit
+    ports: ["127.0.0.1:8025:8025"]
