@@ -18,7 +18,7 @@ DATABASE_URL=postgres://... BACKUP_DIR=/var/backups/joyloop scripts/backup.sh   
 TARGET_DATABASE_URL=postgres://.../joyloop_restore scripts/restore.sh <dump>          # restore into an empty database
 ```
 `restore.sh` refuses a dump whose checksum does not match and refuses a non-empty target unless `RESTORE_FORCE=1`.
-Copy dumps off the machine (object storage in another region) once hosting is chosen (OPS-001); until then backups stay local, which ADR-011 accepts for localhost.
+On the one-server production setup, `infrastructure/production/backup.sh` does this nightly with uploads included and copies the result to Object Storage; `restore.sh` beside it puts a backup back (docs/DEPLOYMENT.md).
 
 ## Restore drill
 The automated test `backups and restore (SEC-015)` runs on every CI build: it backs up the test database, restores into a new empty database, compares row counts for users, games, sessions, ledger, audit log, saves and migrations, and checks the two refusals. Do a manual drill monthly after launch and record the time taken here.

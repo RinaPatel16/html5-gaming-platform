@@ -10,3 +10,5 @@ backups/
 apps/api/data/
 games/export
 games/export-e2e
+infrastructure/production/.env.new
+infrastructure/production/.lock

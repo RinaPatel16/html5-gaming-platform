@@ -56,6 +56,13 @@ test('typo-tolerant autocomplete navigates to the game', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Glowworm' })).toBeVisible();
 });
 
+test('search text typed while the page is still loading is kept', async ({ page }) => {
+  await page.route('**/_next/static/**/*.js', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await page.goto('/', { waitUntil: 'commit' });
+  await page.getByRole('combobox', { name: 'Search games' }).fill('glowwrm');
+  await expect(page.getByRole('option', { name: 'Glowworm' })).toBeVisible({ timeout: 15_000 });
+});
+
 test('guest plays Glowworm; replay-verified score reaches the leaderboard', async ({ page }) => {
   const frame = await startGame(page, 'glowworm');
   await frame.getByRole('button', { name: 'Play' }).click();
@@ -1051,6 +1058,24 @@ test('live room: two players take turns in Stack Four, a spectator watches, the 
   await pb.getByRole('button', { name: 'Accept rematch' }).click();
   await expect(pb.getByRole('status')).toHaveText('Your turn'); // the other player starts the rematch
   await ctxB.close(); await ctxS.close();
+});
+
+test('live room: the board appears even when the game frame loads before the page has caught up', async ({ page, browser }) => {
+  await page.goto('/game/stack-four');
+  await page.getByRole('button', { name: 'Create a room' }).click();
+  await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
+  const code = page.url().slice(-6);
+
+  const ctxB = await browser.newContext(); const pb = await ctxB.newPage();
+  // React schedules its later work through a MessageChannel. Delaying it stands in for a busy device.
+  await pb.addInitScript(() => {
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) { setTimeout(() => Reflect.apply(post, this, args), 400); };
+  });
+  await pb.goto(`/room/${code}`);
+  await expect(pb.getByRole('status')).toHaveText(/turn$/);
+  await expect(pb.frameLocator('iframe[title$="game"]').getByRole('button', { name: /^Column 2:/ })).toBeVisible();
+  await ctxB.close();
 });
 
 test('live ops: season points, events calendar, community goal, tournament registration, cosmetics and rankings', async ({ page, browser, playwright }) => {

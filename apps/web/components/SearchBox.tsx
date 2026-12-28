@@ -3,6 +3,7 @@ import { track } from '@/lib/analytics';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { api } from '@/lib/client-api';
+import { useHydrated } from '@/lib/useHydrated';
 import { useT } from './LocaleProvider';
 
 interface Suggest { games: { slug: string; title: string }[]; categories: { slug: string; name: string }[]; tags: string[] }
@@ -13,6 +14,7 @@ const RECENT_KEY = 'h5recentSearches';
 /** Accessible combobox with typo-tolerant suggestions and recent searches (stored on this device only). */
 export function SearchBox() {
   const t = useT();
+  const ready = useHydrated(); // text typed before React runs would be wiped
   const router = useRouter();
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -69,7 +71,7 @@ export function SearchBox() {
       <span className="glass" aria-hidden>🔍</span>
       <label htmlFor="site-search" className="sr-only">{t('search.label')}</label>
       <input
-        id="site-search" name="q" type="search" placeholder={t('search.placeholder')} autoComplete="off"
+        id="site-search" name="q" type="search" placeholder={t('search.placeholder')} autoComplete="off" readOnly={!ready}
         value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)} onKeyDown={onKey}
         role="combobox" aria-expanded={open && options.length > 0} aria-controls={listId} aria-autocomplete="list"

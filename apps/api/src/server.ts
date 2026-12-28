@@ -5,7 +5,8 @@ import { config } from './config';
 import { createPool } from './db';
 import { createGamesApp } from './gamesServer';
 import { migrate } from './migrate';
-import { seedCatalogue } from './seed';
+import { seedCatalogue, seedOncePerVersion } from './seed';
+import { ensureFirstAdmin } from './services/createAdmin';
 import { startDigestJob } from './services/digest';
 import { startRetentionJob } from './services/analytics';
 import { captureError } from './logger';
@@ -25,7 +26,10 @@ const pool = createPool();
 async function main() {
   const applied = await migrate(pool);
   if (applied.length) console.log(`[db] applied migrations: ${applied.join(', ')}`);
-  if (process.env.SEED_ON_START !== '0') await seedCatalogue(pool);
+  // 'version': hosts that sleep and wake often load the games list once per deployed version (APP_VERSION).
+  if (process.env.SEED_ON_START === 'version') await seedOncePerVersion(pool, process.env.APP_VERSION);
+  else if (process.env.SEED_ON_START !== '0') await seedCatalogue(pool);
+  if (await ensureFirstAdmin(pool)) console.log('[db] created the first admin account from ADMIN_EMAIL and ADMIN_PASSWORD');
   if (process.env.DIGEST_JOB !== '0') startDigestJob(pool);
   if (process.env.RETENTION_JOB !== '0') startRetentionJob(pool);
   // LIC-002/PRV-004: daily rights enforcement and provider game health checks.

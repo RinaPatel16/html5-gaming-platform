@@ -142,6 +142,14 @@ export async function seedCatalogue(pool: pg.Pool): Promise<void> {
   });
 }
 
+/** Seeds unless this version already did. Without a version it always seeds. */
+export async function seedOncePerVersion(pool: pg.Pool, version?: string): Promise<boolean> {
+  if (version && (await pool.query("SELECT 1 FROM settings WHERE key='seeded_version' AND value=to_jsonb($1::text)", [version])).rowCount) return false;
+  await seedCatalogue(pool);
+  if (version) await pool.query("INSERT INTO settings(key,value) VALUES ('seeded_version',to_jsonb($1::text)) ON CONFLICT (key) DO UPDATE SET value=EXCLUDED.value, updated_at=now()", [version]);
+  return true;
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const pool = createPool();
   (async () => {

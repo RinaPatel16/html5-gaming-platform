@@ -8,6 +8,7 @@
     "start": "tsx src/server.ts",
     "migrate": "tsx src/migrate.ts",
     "seed": "tsx src/seed.ts",
+    "games:site": "tsx scripts/games-site.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"
   },
