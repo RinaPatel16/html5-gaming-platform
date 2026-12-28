@@ -4,8 +4,9 @@
 #   sudo infrastructure/render/test/run.sh        BROWSERS="chromium webkit" also tries Safari's engine
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
-busy="$(ss -Hltnp '( sport = :80 or sport = :443 )' 2>/dev/null || true)"
-[ -z "$busy" ] || { printf 'Ports 80 and 443 must be free for this test. In use by:\n%s\n' "$busy" >&2; exit 1; }
+# Other loopback addresses may be taken: GitHub's runners have a proxy of their own on 127.0.0.2.
+busy="$(ss -Hltnp '( sport = :80 or sport = :443 )' 2>/dev/null | awk '$4 ~ /^(127\.0\.0\.1|0\.0\.0\.0|\*|\[::\]):/' || true)"
+[ -z "$busy" ] || { printf 'Ports 80 and 443 on 127.0.0.1 must be free for this test. In use by:\n%s\n' "$busy" >&2; exit 1; }
 TEST_DIR="$(mktemp -d)"; export TEST_DIR
 export SITE_HOST=joyloop-site.test GAMES_HOST=joyloop-games.test ADMIN_EMAIL=owner@example.test
 net=joyloop-render-test
