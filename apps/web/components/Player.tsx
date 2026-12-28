@@ -4,7 +4,7 @@
  * All communication goes through the validated HostBridge; scores are sent to the API, which
  * verifies them before anything is ranked or rewarded.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HostBridge, type InspectorEntry } from '@h5/sdk/host';
 import type { GameMessage, HostPayloadMap, PayloadMap, PlayMode } from '@h5/sdk/protocol';
 import { api, ensureUser, refreshMe } from '@/lib/client-api';
@@ -245,8 +245,8 @@ export function Player({ slug, title, entryUrl: liveEntryUrl, gamesOrigin, orien
     return () => window.removeEventListener('h5:pad', onPad);
   }, []);
 
-  // Create the bridge once the iframe exists.
-  useEffect(() => {
+  // Create the bridge once the iframe exists. A layout effect, so it is listening before the frame can load.
+  useLayoutEffect(() => {
     if (phase === 'idle') return;
     if (bridgeRef.current) return;
     bridgeRef.current = new HostBridge({

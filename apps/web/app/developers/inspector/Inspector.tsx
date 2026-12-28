@@ -4,7 +4,7 @@
  * Every message is shown with its validation result; host commands, ads, identity, data and room results are simulated
  * locally, and score checks show what the platform would think of a run. Nothing is sent to the platform.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HostBridge, type InspectorEntry } from '@h5/sdk/host';
 import { DATA_LIMITS, type GameMessage, type PayloadMap, type PlayMode } from '@h5/sdk/protocol';
 
@@ -80,7 +80,8 @@ export function Inspector() {
     }
   }, [note]);
 
-  useEffect(() => {
+  // A layout effect, so the bridge exists before the frame's load event sends HOST_INIT.
+  useLayoutEffect(() => {
     if (!src) return;
     const origin = new URL(src).origin;
     const b = new HostBridge({ frame: () => frameRef.current?.contentWindow ?? null, gamesOrigin: origin, onEvent, onInspect: (e) => {

@@ -1060,6 +1060,24 @@ test('live room: two players take turns in Stack Four, a spectator watches, the 
   await ctxB.close(); await ctxS.close();
 });
 
+test('live room: the board appears even when the game frame loads before the page has caught up', async ({ page, browser }) => {
+  await page.goto('/game/stack-four');
+  await page.getByRole('button', { name: 'Create a room' }).click();
+  await expect(page).toHaveURL(/\/room\/[A-Z2-9]{6}$/);
+  const code = page.url().slice(-6);
+
+  const ctxB = await browser.newContext(); const pb = await ctxB.newPage();
+  // React schedules its later work through a MessageChannel. Delaying it stands in for a busy device.
+  await pb.addInitScript(() => {
+    const post = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) { setTimeout(() => Reflect.apply(post, this, args), 400); };
+  });
+  await pb.goto(`/room/${code}`);
+  await expect(pb.getByRole('status')).toHaveText(/turn$/);
+  await expect(pb.frameLocator('iframe[title$="game"]').getByRole('button', { name: /^Column 2:/ })).toBeVisible();
+  await ctxB.close();
+});
+
 test('live ops: season points, events calendar, community goal, tournament registration, cosmetics and rankings', async ({ page, browser, playwright }) => {
   const API = process.env.E2E_API_URL ?? 'http://localhost:4000';
   const api = await playwright.request.newContext({ baseURL: API, extraHTTPHeaders: { 'x-h5-client': 'web' } });

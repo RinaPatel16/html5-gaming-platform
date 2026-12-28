@@ -1,6 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { HostBridge } from '@h5/sdk/host';
 import type { GameMessage, RoomState } from '@h5/sdk/protocol';
 import { SITE_URL } from '@/lib/config';
@@ -90,7 +90,9 @@ export function RoomPlayer({ code, games: preloaded }: { code: string; games: Re
     }
   }, [code, push]);
 
-  useEffect(() => {
+  // A layout effect, so the bridge exists before the frame can load: an ordinary effect can run later than the frame's
+  // load event on a busy device, HOST_INIT is then never sent, and the board stays empty.
+  useLayoutEffect(() => {
     if (!game) return;
     bridgeRef.current = new HostBridge({ frame: () => frameRef.current?.contentWindow ?? null, gamesOrigin: game.gamesOrigin, onEvent });
     return () => { bridgeRef.current?.destroy(); bridgeRef.current = null; };
