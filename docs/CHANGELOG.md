@@ -6,6 +6,7 @@
 - Fix: the API stopped when the database closed an idle connection (a restart, or a hosted database going to sleep).
 - Admin accounts for production are made on the server with a random password (`apps/api/src/services/createAdmin.ts`), and an existing account is taken over safely.
 - Fix: text typed in the search box before a page had finished loading was wiped, so no suggestions appeared (seen in WebKit CI).
+- Fix: a wrong `SMTP_URL` stopped emails and wrote its value, the mail key, into the server log. The API now refuses to start with a clear message that doesn't repeat it, and logs emails it couldn't deliver.
 - Fix: a live room's board could stay blank when the game loaded faster than the page around it, as on a busy device (seen in WebKit CI). The game player and the developer inspector had the same gap.
 
 ## Unreleased (developer kits)
