@@ -40,6 +40,15 @@ export const config = {
   mediaDir: env.MEDIA_DIR ?? new URL('../data/media/', import.meta.url).pathname,
 };
 
+const smtpProblem = config.smtpUrl ? smtpUrlProblem(config.smtpUrl) : null;
+if (smtpProblem) throw new Error(smtpProblem);
 if (isProd && !config.smtpUrl) throw new Error('SMTP_URL is required in production (emails must be delivered, and reset links must never be stored readable)');
 if (config.gamesOrigin === config.webOrigin) throw new Error('GAMES_ORIGIN must differ from WEB_ORIGIN, otherwise games could escape the sandbox');
 if (isProd && config.tokenSecret.length < 32) throw new Error('TOKEN_SECRET must be at least 32 characters in production');
+
+/** Says what is wrong with an SMTP_URL without repeating it, because it holds the mail password. */
+export function smtpUrlProblem(value: string): string | null {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (url && (url.protocol === 'smtp:' || url.protocol === 'smtps:') && url.hostname) return null;
+  return 'SMTP_URL must be a whole line like smtp://LOGIN:KEY@mail.example.com:587, not only the key (its value is not shown here)';
+}
