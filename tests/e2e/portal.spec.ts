@@ -56,6 +56,13 @@ test('typo-tolerant autocomplete navigates to the game', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Glowworm' })).toBeVisible();
 });
 
+test('search text typed while the page is still loading is kept', async ({ page }) => {
+  await page.route('**/_next/static/**/*.js', async (route) => { await new Promise((r) => setTimeout(r, 1500)); await route.continue(); });
+  await page.goto('/', { waitUntil: 'commit' });
+  await page.getByRole('combobox', { name: 'Search games' }).fill('glowwrm');
+  await expect(page.getByRole('option', { name: 'Glowworm' })).toBeVisible({ timeout: 15_000 });
+});
+
 test('guest plays Glowworm; replay-verified score reaches the leaderboard', async ({ page }) => {
   const frame = await startGame(page, 'glowworm');
   await frame.getByRole('button', { name: 'Play' }).click();

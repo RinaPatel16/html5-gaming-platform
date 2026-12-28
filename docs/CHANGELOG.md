@@ -3,6 +3,7 @@
 ## Unreleased (free one-server hosting)
 - Production setup for one Oracle Always Free (Arm) server: `infrastructure/production/` with a guided `setup.sh`, automatic HTTPS, nightly backups with an off-server copy, restore, update and admin recovery. Tested end to end by `test/run.sh`, in CI on Arm. Not deployed.
 - Admin accounts for production are made on the server with a random password (`apps/api/scripts/create-admin.ts`), and an existing account is taken over safely.
+- Fix: text typed in the search box before a page had finished loading was wiped, so no suggestions appeared (seen in WebKit CI).
 
 ## Unreleased (developer kits)
 - Unity and Construct kits in the developer academy: a Joyloop WebGL template, plugin and component for Unity; a main script and the SDK as a module for Construct 3. Both are certified in stand-in builds that load like real exports; the guides say they have not been tried with a real export yet.
