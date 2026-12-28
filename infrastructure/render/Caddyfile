@@ -1,0 +1,22 @@
+# Render handles HTTPS and compression at its edge; this only splits requests between the API and the website.
+{
+	admin off
+	auto_https off
+}
+
+:{$PORT:10000} {
+	header ?Strict-Transport-Security "max-age=31536000"
+	header -Server
+	handle /healthz {
+		respond "ok"
+	}
+	handle /api/v1/* {
+		# The visitor's address, which rate limits depend on. Cloudflare, in front of Render, always sets this header itself.
+		reverse_proxy 127.0.0.1:4000 {
+			header_up X-Forwarded-For {header.CF-Connecting-IP}
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}

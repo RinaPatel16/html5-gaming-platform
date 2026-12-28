@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import type { Express } from 'express';
 import type pg from 'pg';
-import { createAdmin } from '../scripts/create-admin';
+import { createAdmin, ensureFirstAdmin } from '../src/services/createAdmin';
 import { auth, setup } from './helpers';
 
 let pool: pg.Pool; let app: Express;
@@ -11,7 +11,16 @@ const login = (email: string, password: string) => request(app).post('/api/v1/au
 beforeAll(async () => { ({ pool, app } = await setup()); });
 afterAll(async () => { await pool.end(); });
 
-describe('production admin account (scripts/create-admin.ts)', () => {
+describe('production admin account', () => {
+  it('makes the first admin from the settings once, and never again', async () => {
+    await expect(ensureFirstAdmin(pool, 'first@example.com', 'short')).rejects.toThrow();
+    expect(await ensureFirstAdmin(pool, undefined, 'a generated password')).toBe(false);
+    expect(await ensureFirstAdmin(pool, 'first@example.com', 'a generated password')).toBe(true);
+    await login('first@example.com', 'a generated password').expect(200);
+    expect(await ensureFirstAdmin(pool, 'other@example.com', 'another generated one')).toBe(false);
+    await pool.query("DELETE FROM audit_logs WHERE action='admin.create'");
+  });
+
   it('creates an admin with a random password and records it in the audit log', async () => {
     const a = await createAdmin(pool, ' Owner@Example.com ');
     expect(a).toMatchObject({ email: 'owner@example.com', created: true });

@@ -7,6 +7,10 @@ import { BUILDS_DIR } from './services/devbuilds';
 
 export const GAMES_DIST = join(dirname(fileURLToPath(import.meta.url)), '../../../games/dist');
 
+/** Offline Game Vault (PRF-005): a tiny page that stores a game for offline play. The portal origin is passed in
+ * a data attribute so the script only ever returns to the portal. */
+export const vaultPage = (portal: string) => `<!doctype html><html lang="en" data-portal="${portal}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saving for offline play</title></head><body style="font:16px system-ui;padding:24px"><p id="msg" role="status">Saving this game for offline play…</p><script src="/vault.js"></script></body></html>`;
+
 /**
  * Serves game builds from a SEPARATE origin (charter §10/§37). Games cannot read the portal's
  * cookies or storage, can only be framed by the portal, and get no network access beyond their own origin.
@@ -33,11 +37,9 @@ export function createGamesApp(dist = GAMES_DIST, extraAncestors: () => string[]
     }
     next();
   });
-  // Offline Game Vault (PRF-005): a tiny page that stores a game for offline play. The portal origin is passed in
-  // a data attribute so the script only ever returns to the portal.
   app.get('/vault.html', (_req, res) => {
     res.type('html').setHeader('Cache-Control', 'no-store');
-    res.send(`<!doctype html><html lang="en" data-portal="${config.webOrigin}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Saving for offline play</title></head><body style="font:16px system-ui;padding:24px"><p id="msg" role="status">Saving this game for offline play…</p><script src="/vault.js"></script></body></html>`);
+    res.send(vaultPage(config.webOrigin));
   });
   // The vault service worker must control the whole games origin.
   app.get('/sw.js', (_req, res, next) => { res.setHeader('Service-Worker-Allowed', '/'); res.setHeader('Cache-Control', 'no-cache'); next(); });

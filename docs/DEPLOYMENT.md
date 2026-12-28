@@ -1,6 +1,42 @@
 # Deployment
 
-Status: **prepared, not live.** The one-server setup below is built and tested, but no server exists yet and nothing is public. Going live needs the owner's approval (charter §2) and, before inviting the public, a legal review of the policy pages.
+Status: **prepared, not live.** Two free setups are built and tested, but neither has been put online. Going live needs the owner's approval (charter §2) and, before inviting the public, a legal review of the policy pages.
+
+| | Render + Neon (chosen for now, 2026-12-28) | One Oracle server (kept for later) |
+|---|---|---|
+| Card needed | No | Yes, for Oracle's identity check |
+| Good for | A demo | A small real launch |
+| Files | `render.yaml`, `infrastructure/render/` | `infrastructure/production/` |
+
+# Render + Neon
+
+## Shape
+- **`playjoyloop.onrender.com`**: one free Docker service in Singapore with the website and the API behind a small Caddy proxy. The API answers under `/api/v1` on the website's own address. That is deliberate: `onrender.com` is on the Public Suffix List, so a second address would count as another site and Safari would block its sign-in cookies.
+- **`playjoyloop-games.onrender.com`**: the games as a free static site. Its security headers are in `render.yaml`, and a test keeps them equal to the games server's.
+- **Neon** (AWS Singapore): the Postgres database.
+- **Brevo**: sends email on port 2525, because Render's free plan blocks 25, 465 and 587.
+
+## First setup
+1. Neon: create a project in AWS Singapore. Copy the **direct** connection string (connection pooling switched off).
+2. Brevo: verify the sender address, then create an SMTP key. The setting is `SMTP_URL=smtp://<login, with @ written as %40>:<SMTP key>@smtp-relay.brevo.com:2525?requireTLS=true`.
+3. Render: **New → Blueprint**, pick this repository, and fill in `ADMIN_EMAIL`, `DATABASE_URL`, `SMTP_URL` and `MAIL_ADDRESS` (the verified sender). Applying the Blueprint puts the site online.
+4. If Render adds letters to an address because the name is taken, change `SITE_HOST`, `GAMES_HOST`, `WEB_ORIGIN` and `frame-ancestors` in `render.yaml` to match, and push.
+5. Sign in with `ADMIN_EMAIL` and the `ADMIN_PASSWORD` that Render generated (service → Environment), change the password, and turn on two-step sign-in. Admin pages stay closed until then. Both settings are ignored once an admin exists.
+
+Updates: Render deploys each new version of `main` after CI passes.
+
+## Limits to know
+- The service sleeps after 15 minutes without visitors. The next visitor waits about a minute.
+- Uploaded pictures and clips are lost at every restart or sleep. Their entries stay in the database without a file.
+- Neon's free plan gives 100 compute hours a month (about 400 hours awake at the smallest size) and 5 GB of transfer. When they run out, the site is down until the next month. Render's free plan gives 750 hours a month.
+- Neon keeps 6 hours of history to go back to, and there are no other backups. Use `scripts/backup.sh` with the Neon connection string for a copy; its `pg_dump` must be at least as new as the database.
+- Brevo's free plan sends 300 emails a day, and mail from a Gmail address goes out under a Brevo address. Brevo may need to activate sending first.
+- Developer uploads are not served by the static games site. The developer portal must stay off here.
+
+## Testing this setup
+`sudo infrastructure/render/test/run.sh` runs the real image with 512 MB of memory and two unrelated site names. It checks playing, sign-in, email, rate limits, a dropped database connection, and sleeping and waking. With `APP_CPUS=0.1` (Render's free size) waking took 36 seconds. CI runs it in Chromium and WebKit (job `render-setup`). Not covered until the accounts exist: Render, Neon and Brevo themselves.
+
+# One Oracle server
 
 ## Shape
 One Arm server on Oracle Cloud's Always Free tier (2 CPUs, 12 GB memory) runs everything with Docker Compose. Files: `infrastructure/production/`. (`infrastructure/docker/` is for local development only.)

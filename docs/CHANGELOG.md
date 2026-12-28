@@ -2,7 +2,9 @@
 
 ## Unreleased (free one-server hosting)
 - Production setup for one Oracle Always Free (Arm) server: `infrastructure/production/` with a guided `setup.sh`, automatic HTTPS, nightly backups with an off-server copy, restore, update and admin recovery. Tested end to end by `test/run.sh`, in CI on Arm. Not deployed.
-- Admin accounts for production are made on the server with a random password (`apps/api/scripts/create-admin.ts`), and an existing account is taken over safely.
+- Free setup without a card: `render.yaml` and `infrastructure/render/` run the website and API in one Render service, the games as a static site, and Postgres on Neon. Tested in CI, including WebKit. Not deployed.
+- Fix: the API stopped when the database closed an idle connection (a restart, or a hosted database going to sleep).
+- Admin accounts for production are made on the server with a random password (`apps/api/src/services/createAdmin.ts`), and an existing account is taken over safely.
 - Fix: text typed in the search box before a page had finished loading was wiped, so no suggestions appeared (seen in WebKit CI).
 
 ## Unreleased (developer kits)

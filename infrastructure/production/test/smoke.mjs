@@ -1,11 +1,13 @@
-// Checks the running production stack the way a visitor and the owner use it. Started by run.sh.
+// Checks a running hosted stack the way a visitor and the owner use it. Started by run.sh here and in infrastructure/render/test.
+// The site's names must resolve to this machine (run.sh adds them to /etc/hosts).
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
-const { chromium } = createRequire(new URL('../../../package.json', import.meta.url))('@playwright/test');
+const playwright = createRequire(new URL('../../../package.json', import.meta.url))('@playwright/test');
 
 const { SITE_HOST, GAMES_HOST, ADMIN_EMAIL, ADMIN_PASSWORD } = process.env;
-const site = `https://${SITE_HOST}`; const api = `https://api.${SITE_HOST}/api/v1`;
+const site = `https://${SITE_HOST}`; const apiOrigin = process.env.API_ORIGIN ?? `https://api.${SITE_HOST}`; const api = `${apiOrigin}/api/v1`;
+const engine = process.env.BROWSER ?? 'chromium';
 const step = (name) => console.log(`  ok  ${name}`);
 const totp = (secret) => {
   const bits = [...secret].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
@@ -15,8 +17,8 @@ const totp = (secret) => {
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, '0');
 };
 
-const browser = await chromium.launch({ args: ['--ignore-certificate-errors', // also covers the service worker, which ignoreHTTPSErrors does not
-  `--host-resolver-rules=MAP ${SITE_HOST} 127.0.0.1, MAP *.${SITE_HOST} 127.0.0.1, MAP ${GAMES_HOST} 127.0.0.1`],
+const browser = await playwright[engine].launch({
+  args: engine === 'chromium' ? ['--ignore-certificate-errors'] : [], // also covers the service worker, which ignoreHTTPSErrors does not
   ...(process.env.PW_EXECUTABLE ? { executablePath: process.env.PW_EXECUTABLE } : {}) });
 try {
   const player = await browser.newContext({ ignoreHTTPSErrors: true });
@@ -42,7 +44,7 @@ try {
   await page.frameLocator('iframe[title$="game"]').getByRole('button', { name: 'Play' }).click();
   await page.getByText('✓ Verified score').waitFor({ timeout: 25_000 });
   const cookie = (await player.cookies()).find((c) => c.name === 'h5_session');
-  assert.ok(cookie?.secure && cookie.httpOnly && cookie.domain === `api.${SITE_HOST}`);
+  assert.ok(cookie?.secure && cookie.httpOnly && cookie.domain === new URL(apiOrigin).hostname);
   step('a guest plays a game from the separate games address and the score is verified');
   assert.deepEqual(problems, []);
   step('no browser errors');

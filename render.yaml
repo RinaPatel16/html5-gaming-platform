@@ -1,0 +1,53 @@
+# Free hosting on Render with a Neon database (docs/DEPLOYMENT.md). Creating this Blueprint puts the site online.
+# If Render gives a service another address than the ones here, change SITE_HOST, GAMES_HOST and the games site's
+# frame-ancestors to match.
+services:
+  - type: web
+    name: playjoyloop
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./infrastructure/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeployTrigger: checksPass
+    envVars:
+      - { key: SITE_HOST, value: playjoyloop.onrender.com }
+      - { key: GAMES_HOST, value: playjoyloop-games.onrender.com }
+      - { key: BRAND_NAME, value: Joyloop }
+      - { key: TOKEN_SECRET, generateValue: true }
+      - { key: DAILY_SEED_SECRET, generateValue: true }
+      - { key: REQUIRE_STAFF_MFA, value: "1" }
+      - { key: SEED_ON_START, value: version } # load the games list once per version, not at every wake-up
+      # Off because their features are off; they would query the database every 15 seconds.
+      - { key: PUSH_JOB, value: "0" }
+      - { key: WEBHOOK_JOB, value: "0" }
+      # Used once, while there is no admin account yet.
+      - { key: ADMIN_PASSWORD, generateValue: true }
+      # Typed in by the owner in the Render dashboard, never saved here.
+      - { key: ADMIN_EMAIL, sync: false }
+      - { key: DATABASE_URL, sync: false }
+      - { key: SMTP_URL, sync: false }
+      - { key: MAIL_ADDRESS, sync: false }
+
+  - type: web
+    name: playjoyloop-games
+    runtime: static
+    branch: main
+    buildCommand: npx --yes pnpm@10.28.0 install --frozen-lockfile && npx --yes pnpm@10.28.0 --filter @h5/games build && npx --yes pnpm@10.28.0 --filter @h5/api games:site
+    staticPublishPath: ./games/dist
+    autoDeployTrigger: checksPass
+    envVars:
+      - { key: NODE_VERSION, value: "22" }
+      - { key: SKIP_INSTALL_DEPS, value: "true" }
+      - { key: WEB_ORIGIN, value: https://playjoyloop.onrender.com }
+    # The same protections as the games server (apps/api/src/gamesServer.ts); a test keeps the two in step.
+    headers:
+      - { path: /*, name: X-Content-Type-Options, value: nosniff }
+      - { path: /*, name: Referrer-Policy, value: no-referrer }
+      - { path: /*, name: Cross-Origin-Resource-Policy, value: cross-origin }
+      - { path: /*, name: Permissions-Policy, value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" }
+      - { path: /*, name: Content-Security-Policy, value: "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors https://playjoyloop.onrender.com" }
+      - { path: /sw.js, name: Service-Worker-Allowed, value: / }
+      - { path: /sw.js, name: Cache-Control, value: no-cache }
