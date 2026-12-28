@@ -32,7 +32,7 @@ jobs:
         with: { path: tools }
       - uses: actions/checkout@v4
         with: { ref: "${{ inputs.ref }}", path: app }
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: { package_json_file: app/package.json }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
